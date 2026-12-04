@@ -28,6 +28,9 @@ public sealed class WorkspaceState : IDisposable
 
     public event Action? WorldReloaded;
     public event Action? TacticsStateChanged;
+    public event Action<string, bool>? ToastRequested;
+
+    public void NotifyToast(string message, bool isWarning = false) => ToastRequested?.Invoke(message, isWarning);
 
     public WorkspaceState(WorldSnapshot? initial = null)
     {

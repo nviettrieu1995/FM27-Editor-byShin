@@ -161,6 +161,7 @@ public sealed class ScoutingHubView : UserControl
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity> _openPlayer;
     readonly TabControl _tabs = new();
+    readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
 
     public ScoutingHubView(WorkspaceState state, Action<PlayerEntity> openPlayer)
     {
@@ -180,6 +181,7 @@ public sealed class ScoutingHubView : UserControl
             Children =
             {
                 new TextBlock { Text = Loc.T("Scouting & Recruitment Hub", "Trung tâm Tuyển trạch & Shortlist"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                _kpiStrip,
                 _tabs,
             },
         };
@@ -204,6 +206,19 @@ public sealed class ScoutingHubView : UserControl
         {
             if (wkGrid.SelectedItem is WonderkidRowVm row) _openPlayer(row.Player);
         };
+
+        var youthListPreview = ScoutingAnalytics.FindWonderkids(_state.World.Players, _state.World.GameDate, 18, 140);
+        int trackedIds = _state.ShortlistVault.LoadBuckets().SelectMany(b => b.PlayerIds).Distinct().Count();
+        int peakPa = _state.World.Players.Count > 0 ? _state.World.Players.Max(p => (int)p.Pa) : 0;
+
+        _kpiStrip.Children.Clear();
+        _kpiStrip.Children.Add(OriginTheme.KpiTile(Loc.T("Wonderkids U21", "Thần đồng U21"), wonderkids.Count.ToString("N0"), OriginTheme.AccentEmerald, Loc.T("PA >= 155", "Tiềm năng PA >= 155")));
+        var kYth = OriginTheme.KpiTile(Loc.T("U18 Youth Intake", "Lứa trẻ U18"), youthListPreview.Count.ToString("N0"), OriginTheme.AccentCyan, Loc.T("PA >= 140", "Tiềm năng PA >= 140"));
+        Grid.SetColumn(kYth, 1); _kpiStrip.Children.Add(kYth);
+        var kPeak = OriginTheme.KpiTile(Loc.T("Peak World PA", "Đỉnh PA Thế giới"), peakPa.ToString(), OriginTheme.AccentViolet, Loc.T("Across database", "Toàn bộ cơ sở dữ liệu"));
+        Grid.SetColumn(kPeak, 2); _kpiStrip.Children.Add(kPeak);
+        var kTrack = OriginTheme.KpiTile(Loc.T("Shortlist Tracked", "Đang theo dõi"), trackedIds.ToString("N0"), OriginTheme.AccentAmber, Loc.T("Unique targets", "Cầu thủ trong danh sách"));
+        Grid.SetColumn(kTrack, 3); _kpiStrip.Children.Add(kTrack);
 
         // Tab 2: Youth Intake U18 Radar (with Personality Archetype & Professionalism)
         var youthGrid = MakeGrid();
@@ -310,9 +325,11 @@ public sealed class ScoutingHubView : UserControl
         createBucketBtn.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(newBucketBox.Text)) return;
-            _state.ShortlistVault.CreateBucket(newBucketBox.Text);
+            string name = newBucketBox.Text.Trim();
+            _state.ShortlistVault.CreateBucket(name);
             newBucketBox.Text = "";
             RebuildShortlistBuckets();
+            _state.NotifyToast(Loc.T($"Created shortlist '{name}'.", $"Đã tạo shortlist '{name}'."));
         };
         exportJsonBtn.Click += (_, _) =>
         {
@@ -322,6 +339,7 @@ public sealed class ScoutingHubView : UserControl
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, ShinryoOrigin.Core.Storage.ShortlistVault.ExportPlayersJson(playersInBucket, _state.World.GameDate));
             slStatus.Text = Loc.T($"Exported JSON -> {path}", $"Đã xuất JSON -> {path}");
+            _state.NotifyToast(Loc.T("Exported Shortlist JSON.", "Đã xuất file Shortlist JSON."));
         };
         RebuildShortlistBuckets();
 

@@ -53,7 +53,7 @@ public sealed class TacticalPitchControl : Border
         bool compact = h < 395 || w < 340;
         double circleSize = compact ? 22 : 30;
         double tokenW = compact ? Math.Clamp(w * 0.24, 62, 74) : 90;
-        double tokenH = compact ? 52 : 60;
+        double tokenH = compact ? 54 : 66;
 
         var placed = new List<(SlotAssignment Pick, double Left, double Top)>(_lastPicks.Count);
         foreach (var pick in _lastPicks)

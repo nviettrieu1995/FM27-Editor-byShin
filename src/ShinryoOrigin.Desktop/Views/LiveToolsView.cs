@@ -21,6 +21,8 @@ public sealed class LiveToolsView : UserControl
     readonly CheckBox _autoFreezeCheck = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _profileStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _freezeStatus = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
+    readonly TextBlock _freezeEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
+    readonly TextBlock _ledgerEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
 
     CalibrationReport? _lastReport;
 
@@ -51,6 +53,7 @@ public sealed class LiveToolsView : UserControl
         {
             Fm27RuntimeScanner.ExportUserProfileTemplate();
             _profileStatus.Text = Loc.T($"Exported template to {Fm27RuntimeScanner.UserProfilePath}", $"Đã xuất mẫu cấu hình ra: {Fm27RuntimeScanner.UserProfilePath}");
+            _state.NotifyToast(Loc.T("Exported clean-room schema template.", "Đã xuất file mẫu JSON sạch bản quyền."));
         };
 
         var saveCalibratedBtn = new Button { Content = Loc.T("Save Calibrated Profile", "Lưu hồ sơ vừa quét"), Height = 30, IsEnabled = false };
@@ -61,9 +64,24 @@ public sealed class LiveToolsView : UserControl
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, _lastReport.GeneratedProfileJson);
             _profileStatus.Text = Loc.T($"Saved calibrated build profile -> {path}", $"Đã lưu hồ sơ build -> {path}");
+            _state.NotifyToast(Loc.T("Saved calibrated memory profile.", "Đã lưu hồ sơ bộ nhớ vừa hiệu chuẩn."));
         };
 
         runScanBtn.Click += (_, _) => saveCalibratedBtn.IsEnabled = _lastReport is not null;
+
+        var stepPipeline = new WrapPanel
+        {
+            ItemSpacing = 8,
+            LineSpacing = 6,
+            Children =
+            {
+                OriginTheme.Pill(Loc.T("1. Scan PE32+ & MSVC RTTI", "1. Quét PE32+ / RTTI"), OriginTheme.AccentCyan, 11),
+                new TextBlock { Text = "→", Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                OriginTheme.Pill(Loc.T("2. Resolve Vtables & Vector Roots", "2. Giải Vtable & Vector Roots"), OriginTheme.AccentViolet, 11),
+                new TextBlock { Text = "→", Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                OriginTheme.Pill(Loc.T("3. Save Local Build Profile", "3. Lưu hồ sơ cục bộ"), OriginTheme.AccentEmerald, 11),
+            },
+        };
 
         var calCard = OriginTheme.Card(
             Loc.T("Clean-Room Runtime Auto-Calibrator (PE32+ -> MSVC RTTI -> Vtable -> Vector Roots)", "Bộ tự động hiệu chuẩn bộ nhớ (PE32+ -> MSVC RTTI -> Vtable -> Vector Roots)"),
@@ -72,6 +90,7 @@ public sealed class LiveToolsView : UserControl
                 Spacing = 8,
                 Children =
                 {
+                    stepPipeline,
                     new WrapPanel
                     {
                         ItemSpacing = 8,
@@ -115,12 +134,20 @@ public sealed class LiveToolsView : UserControl
         _freezeList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<FreezeEntry>((fe, _) =>
             fe is null ? new TextBlock() : new TextBlock { Text = $"{fe.PlayerName} · {fe.FieldLabel} @ 0x{fe.Address:X}", Foreground = OriginTheme.TextPrimary });
 
+        _freezeEmptyHint.Text = Loc.T(
+            "No attributes frozen yet. Click 'Freeze Target Club XI at 100% Fit' above or 'Freeze 100% Fit' inside any player profile.",
+            "Chưa có chỉ số nào đang đóng băng. Bấm 'Đóng băng đội hình CLB' ở trên hoặc nút 'Đóng băng 100%' trong hồ sơ cầu thủ.");
+        _ledgerEmptyHint.Text = Loc.T(
+            "No pending memory patches. Edit any player CA/PA, attributes, traits or use Mass Edit to inspect live diffs and Undo/Redo here.",
+            "Chưa có thay đổi nào đang chờ ghi. Khi sửa CA/PA, chỉ số hoặc chỉnh sửa hàng loạt, nhật ký Undo/Redo sẽ hiện tại đây.");
+
         var freezeCard = OriginTheme.Card(Loc.T("Attribute Freeze Registry", "Quản lý Đóng băng chỉ số (Freezer)"), new StackPanel
         {
             Spacing = 8,
             Children =
             {
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { freezeTeamBtn, enforceNowBtn, removeFreezeBtn, _autoFreezeCheck, _freezeStatus } },
+                _freezeEmptyHint,
                 _freezeList,
             },
         });
@@ -135,7 +162,11 @@ public sealed class LiveToolsView : UserControl
         redoBtn.Click += (_, _) => _state.Ledger.Redo(_state.LiveSession?.Memory);
 
         var commitBtn = new Button { Content = Loc.T("Commit All Pending", "Ghi toàn bộ"), Height = 30, Classes = { "accent" } };
-        commitBtn.Click += (_, _) => _state.SaveAllEdits();
+        commitBtn.Click += (_, _) =>
+        {
+            _state.SaveAllEdits();
+            _state.NotifyToast(Loc.T("Committed pending edits.", "Đã ghi toàn bộ thay đổi."));
+        };
 
         var clearBtn = new Button { Content = Loc.T("Clear History", "Xóa lịch sử"), Height = 30 };
         clearBtn.Click += (_, _) => _state.Ledger.Clear();
@@ -146,6 +177,7 @@ public sealed class LiveToolsView : UserControl
             Children =
             {
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { undoBtn, redoBtn, commitBtn, clearBtn } },
+                _ledgerEmptyHint,
                 _ledgerList,
             },
         });
@@ -178,8 +210,20 @@ public sealed class LiveToolsView : UserControl
             ? Loc.T($"External user profile active: {Fm27RuntimeScanner.UserProfilePath}", $"Đang nạp hồ sơ người dùng tại: {Fm27RuntimeScanner.UserProfilePath}")
             : Loc.T($"Clean-room mode (zero external offsets bundled). Profile path: {Fm27RuntimeScanner.UserProfilePath}", $"Chế độ sạch bản quyền (chưa nạp hồ sơ ngoài). Đường dẫn lưu: {Fm27RuntimeScanner.UserProfilePath}");
 
+        if (_lastReport is null && string.IsNullOrWhiteSpace(_scanLogBox.Text))
+        {
+            _scanLogBox.Text = Loc.T(
+                "Ready for clean-room runtime calibration.\n• Step 1: Enter the in-game date (e.g. 2026-09-12) and click 'Run Runtime PE/RTTI Scan'.\n• Step 2: The scanner inspects PE sections (.rdata / .data), MSVC TypeDescriptors, CompleteObjectLocators, and static heap vector roots directly in memory.\n• Step 3: Save your discovered build profile to AppData without relying on third-party offset tables.",
+                "Sẵn sàng quét và tự hiệu chuẩn trực tiếp trên Windows (100% clean-room).\n• Bước 1: Nhập ngày hiện tại trong save game (ví dụ 2026-09-12) rồi bấm 'Quét PE32+ / MSVC RTTI trực tiếp'.\n• Bước 2: Bộ quét tự phân tích header PE32+, bảng RTTI MSVC x64, con trỏ Vtable[-1] và Vector Root.\n• Bước 3: Lưu hồ sơ build ra AppData để tái sử dụng cho các lần gắn RAM sau.");
+        }
+
         _freezeList.ItemsSource = _state.Freezes.Entries;
+        _freezeEmptyHint.IsVisible = _state.Freezes.Entries.Count == 0;
+        _freezeList.IsVisible = _state.Freezes.Entries.Count > 0;
+
         _ledgerList.ItemsSource = _state.Ledger.PendingPatches.Reverse().ToArray();
+        _ledgerEmptyHint.IsVisible = _state.Ledger.PendingCount == 0;
+        _ledgerList.IsVisible = _state.Ledger.PendingCount > 0;
     }
 
     void RunCalibrationScan()
@@ -232,6 +276,7 @@ public sealed class LiveToolsView : UserControl
             _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, addr, TransactionLedger.Int16Bytes(10000), "Condition=100%"));
         }
         _freezeStatus.Text = Loc.T($"Frozen {squad.Length} players.", $"Đã thêm {squad.Length} cầu thủ vào Freezer.");
+        _state.NotifyToast(Loc.T($"Frozen {squad.Length} squad players at 100% fit.", $"Đã đóng băng {squad.Length} cầu thủ CLB ở mức 100% thể lực."));
         RefreshAll();
     }
 
@@ -239,5 +284,6 @@ public sealed class LiveToolsView : UserControl
     {
         int n = _state.Freezes.Enforce(_state.LiveSession?.Memory);
         _freezeStatus.Text = Loc.T($"Enforced {n} frozen entries ({DateTime.Now:HH:mm:ss}).", $"Đã ghi giữ {n} mục lúc {DateTime.Now:HH:mm:ss}.");
+        _state.NotifyToast(Loc.T($"Applied {n} frozen attributes.", $"Đã giữ nguyên {n} mục chỉ số đóng băng."));
     }
 }

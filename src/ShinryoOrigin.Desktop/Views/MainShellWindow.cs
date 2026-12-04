@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Storage;
 using ShinryoOrigin.Desktop.Theme;
@@ -22,6 +23,22 @@ public sealed class MainShellWindow : Window
     readonly ContentControl _sectionHost = new();
     readonly TextBlock _statusText = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _dirtyBadge = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _toastText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    readonly Border _toastBanner = new()
+    {
+        IsVisible = false,
+        IsHitTestVisible = false,
+        CornerRadius = new CornerRadius(8),
+        BorderThickness = new Thickness(1.5),
+        Padding = new Thickness(14, 9),
+        Margin = new Thickness(0, 0, 18, 40),
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Bottom,
+    };
+    readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(3.2) };
+    Button? _undoBtn;
+    Button? _redoBtn;
+    Button? _saveBtn;
     Avalonia.Controls.Shapes.Ellipse? _modeDot;
 
     int _activeSectionIdx = 3; // Tactics & Data Hub default
@@ -56,6 +73,12 @@ public sealed class MainShellWindow : Window
         State.Ledger.Changed += RefreshStatusBar;
         State.TacticsStateChanged += RefreshSidebarFooter;
         State.WorldReloaded += RefreshSidebarFooter;
+        State.ToastRequested += ShowToast;
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            _toastBanner.IsVisible = false;
+        };
 
         KeyDown += (_, e) =>
         {
@@ -100,7 +123,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v1.2", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v1.3", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -149,10 +172,12 @@ public sealed class MainShellWindow : Window
             {
                 State.LoadLiveWindows();
                 _statusText.Text = State.World.SourceLabel;
+                State.NotifyToast(Loc.T("Attached to live FM27 memory.", "Đã kết nối RAM FM27 đang chạy."));
             }
             catch (Exception ex)
             {
                 _statusText.Text = ex.Message;
+                State.NotifyToast(ex.Message, isWarning: true);
             }
         };
 
@@ -161,19 +186,22 @@ public sealed class MainShellWindow : Window
         {
             State.LoadSandbox();
             _statusText.Text = State.World.SourceLabel;
+            State.NotifyToast(Loc.T("Loaded Sandbox Demo dataset.", "Đã nạp lại dữ liệu Sandbox Demo."));
         };
 
-        var undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
-        undoBtn.Click += (_, _) => State.Ledger.Undo(State.LiveSession?.Memory);
+        _undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
+        _undoBtn.Click += (_, _) => State.Ledger.Undo(State.LiveSession?.Memory);
 
-        var redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
-        redoBtn.Click += (_, _) => State.Ledger.Redo(State.LiveSession?.Memory);
+        _redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
+        _redoBtn.Click += (_, _) => State.Ledger.Redo(State.LiveSession?.Memory);
 
-        var saveBtn = new Button { Content = Loc.T("Save Edits", "Lưu vào Game"), Height = 30, Classes = { "accent" } };
-        saveBtn.Click += (_, _) =>
+        _saveBtn = new Button { Content = Loc.T("Save Edits", "Lưu vào Game"), Height = 30, Classes = { "accent" } };
+        _saveBtn.Click += (_, _) =>
         {
             int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
-            _statusText.Text = Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi.");
+            string msg = Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game.");
+            _statusText.Text = msg;
+            State.NotifyToast(msg);
         };
 
         var langBtn = new Button { Content = Loc.IsVi ? "VI" : "EN", Height = 30, MinWidth = 44 };
@@ -211,7 +239,7 @@ public sealed class MainShellWindow : Window
                 {
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { brandBadge, loadLiveBtn, loadSandboxBtn } },
                     SetCol(searchBtn, 1),
-                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { undoBtn, redoBtn, saveBtn, langBtn, themeBtn } }, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _undoBtn, _redoBtn, _saveBtn, langBtn, themeBtn } }, 2),
                 },
             },
         };
@@ -260,10 +288,13 @@ public sealed class MainShellWindow : Window
             },
         };
 
+        _toastBanner.Child = _toastText;
+        Grid.SetRowSpan(_toastBanner, 3);
+
         Content = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            Children = { topBar, SetRow(body, 1), SetRow(statusBar, 2) },
+            Children = { topBar, SetRow(body, 1), SetRow(statusBar, 2), _toastBanner },
         };
     }
 
@@ -483,11 +514,31 @@ public sealed class MainShellWindow : Window
         await dlg.ShowDialog(this);
     }
 
+    void ShowToast(string message, bool isWarning)
+    {
+        var accent = isWarning ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald;
+        _toastBanner.Background = OriginTheme.CardElevatedBg;
+        _toastBanner.BorderBrush = accent;
+        _toastText.Foreground = accent;
+        _toastText.Text = $"{(isWarning ? "!" : "✓")} {message}";
+        _toastBanner.IsVisible = true;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
     void RefreshStatusBar()
     {
         _statusText.Text = $"{State.World.SourceLabel} · {State.World.GameDate:dd-MM-yyyy} · {State.World.Players.Count:N0} players · {State.World.Clubs.Count} clubs";
         int pending = State.Ledger.PendingCount;
         _dirtyBadge.Text = pending > 0 ? Loc.T($"{pending} unsaved patch(es)", $"{pending} thay đổi chưa lưu") : Loc.T("Ready", "Sẵn sàng");
+        if (_undoBtn is not null) _undoBtn.IsEnabled = State.Ledger.CanUndo;
+        if (_redoBtn is not null) _redoBtn.IsEnabled = State.Ledger.CanRedo;
+        if (_saveBtn is not null)
+        {
+            _saveBtn.Content = pending > 0
+                ? Loc.T($"Save Edits ({pending})", $"Lưu vào Game ({pending})")
+                : Loc.T("Save Edits", "Lưu vào Game");
+        }
     }
 
     static Control SetCol(Control c, int col) { Grid.SetColumn(c, col); return c; }

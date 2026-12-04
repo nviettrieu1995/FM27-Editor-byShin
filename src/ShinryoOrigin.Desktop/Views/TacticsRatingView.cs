@@ -255,6 +255,8 @@ public sealed class TacticsRatingView : UserControl
         foreach (var note in (vi ? mySum.KeyTakeawaysVi : mySum.KeyTakeawaysEn))
         {
             bool isRisk = note.Contains("Weakest", StringComparison.OrdinalIgnoreCase)
+                       || note.Contains("reinforce", StringComparison.OrdinalIgnoreCase)
+                       || note.Contains("Lowest-rated", StringComparison.OrdinalIgnoreCase)
                        || note.Contains("yếu", StringComparison.OrdinalIgnoreCase)
                        || note.Contains("cần gia cố", StringComparison.OrdinalIgnoreCase)
                        || note.Contains("thấp", StringComparison.OrdinalIgnoreCase);
@@ -500,6 +502,54 @@ public sealed class TacticsRatingView : UserControl
             phaseGrid.Children.Add(card);
         }
 
+        var adviceHost = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.AccentCyan,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(12, 9),
+        };
+        var tileButtons = new List<(Button Btn, InstructionRecommendation Item)>();
+
+        void SelectInstruction(InstructionRecommendation item)
+        {
+            IBrush col = item.Verdict switch
+            {
+                InstructionVerdict.Recommended => OriginTheme.AccentEmerald,
+                InstructionVerdict.Caution => OriginTheme.AccentAmber,
+                _ => OriginTheme.TextMuted,
+            };
+            string tag = item.Verdict switch
+            {
+                InstructionVerdict.Recommended => vi ? "KHUYÊN DÙNG" : "RECOMMENDED",
+                InstructionVerdict.Caution => vi ? "CÂN NHẮC" : "CAUTION",
+                _ => vi ? "HẠN CHẾ" : "AVOID",
+            };
+            adviceHost.BorderBrush = col;
+            adviceHost.Child = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        Children =
+                        {
+                            OriginTheme.Pill(tag, col, 10.5),
+                            new TextBlock { Text = vi ? item.NameVi : item.NameEn, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                            OriginTheme.Pill($"{item.FitScore:0}/100", col, 11),
+                        },
+                    },
+                    new TextBlock { Text = vi ? item.ReasonVi : item.ReasonEn, FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                },
+            };
+            foreach (var (b, it) in tileButtons)
+                b.BorderBrush = ReferenceEquals(it, item) ? col : OriginTheme.BorderSubtle;
+        }
+
         Control InstructionCard(string title, IReadOnlyList<InstructionRecommendation> items)
         {
             var wrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
@@ -511,29 +561,87 @@ public sealed class TacticsRatingView : UserControl
                     InstructionVerdict.Caution => OriginTheme.AccentAmber,
                     _ => OriginTheme.TextMuted,
                 };
-                string prefix = it.Verdict switch
+                string badge = it.Verdict switch
                 {
                     InstructionVerdict.Recommended => "✓",
                     InstructionVerdict.Caution => "!",
                     _ => "×",
                 };
-                var pill = OriginTheme.Pill($"{prefix} {(vi ? it.NameVi : it.NameEn)} ({it.FitScore:0})", col, 11.5);
-                ToolTip.SetTip(pill, vi ? it.ReasonVi : it.ReasonEn);
-                wrap.Children.Add(pill);
+                var tileContent = new Grid { ColumnDefinitions = new ColumnDefinitions("3,*"), ColumnSpacing = 7, Width = 228 };
+                tileContent.Children.Add(new Border { Width = 3, Background = col, CornerRadius = new CornerRadius(2) });
+                var body = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new Grid
+                        {
+                            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                            Children =
+                            {
+                                new TextBlock { Text = vi ? it.NameVi : it.NameEn, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                                SetCol(new TextBlock { Text = $"{badge} {it.FitScore:0}", FontSize = 11, FontWeight = FontWeight.Bold, Foreground = col }, 1),
+                            },
+                        },
+                        new MetricBar(it.FitScore, 100, col) { Height = 5 },
+                    },
+                };
+                Grid.SetColumn(body, 1);
+                tileContent.Children.Add(body);
+
+                var btn = new Button
+                {
+                    Content = tileContent,
+                    Background = OriginTheme.SurfaceBg,
+                    BorderBrush = OriginTheme.BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(7, 6),
+                };
+                InstructionRecommendation captured = it;
+                btn.Click += (_, _) => SelectInstruction(captured);
+                ToolTip.SetTip(btn, vi ? it.ReasonVi : it.ReasonEn);
+                tileButtons.Add((btn, captured));
+                wrap.Children.Add(btn);
             }
             return OriginTheme.Card(title, wrap);
         }
 
-        var diagStack = new StackPanel { Spacing = 6 };
+        var diagStack = new StackPanel { Spacing = 8 };
         foreach (var d in deep.Diagnostics.DefaultIfEmpty(new PlayerDiagnosticItem("-", "XI", "Ok", "No major tactical warnings across XI.", "Không phát hiện rủi ro chiến thuật lớn trong XI.")))
         {
             IBrush col = d.Severity == "Danger" ? OriginTheme.AccentRed : d.Severity == "Warn" ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald;
-            diagStack.Children.Add(new TextBlock
+            string sevLabel = d.Severity switch
             {
-                Text = $"[{d.PlayerName} · {d.SlotCode}] {(vi ? d.MessageVi : d.MessageEn)}",
-                FontSize = 12,
-                Foreground = col,
-                TextWrapping = TextWrapping.Wrap,
+                "Danger" => vi ? "NGUY HIỂM" : "RISK",
+                "Warn" => vi ? "CẢNH BÁO" : "CAUTION",
+                _ => vi ? "ỔN ĐỊNH" : "OK",
+            };
+            diagStack.Children.Add(new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 7),
+                Child = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 8,
+                            Children =
+                            {
+                                OriginTheme.Pill(sevLabel, col, 10),
+                                OriginTheme.Pill($"{d.PlayerName} · {d.SlotCode}", OriginTheme.AccentCyan, 10.5),
+                            },
+                        },
+                        new TextBlock { Text = vi ? d.MessageVi : d.MessageEn, FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                    },
+                },
             });
         }
 
@@ -543,6 +651,9 @@ public sealed class TacticsRatingView : UserControl
         Grid.SetColumn(outCard, 1);
         instrGrid.Children.Add(outCard);
 
+        var topInstruction = deep.InPossessionInstructions.Concat(deep.OutOfPossessionInstructions).OrderByDescending(x => x.FitScore).FirstOrDefault();
+        if (topInstruction is not null) SelectInstruction(topInstruction);
+
         return new StackPanel
         {
             Spacing = 10,
@@ -550,6 +661,7 @@ public sealed class TacticsRatingView : UserControl
             {
                 phaseGrid,
                 instrGrid,
+                OriginTheme.Card(Loc.T("Selected Instruction Tactical Brief (click any card above)", "Chi tiết chỉ đạo chiến thuật (bấm vào thẻ bất kỳ phía trên)"), adviceHost),
                 OriginTheme.Card(Loc.T("Player-Named Diagnostics & Team Traits Audit", "Chẩn đoán đích danh cầu thủ & Rà soát Traits toàn đội"), diagStack),
             },
         };
@@ -567,6 +679,8 @@ public sealed class TacticsRatingView : UserControl
                 Axes = b.Axes.Select(a => vi ? a.AxisVi : a.AxisEn).ToArray(),
                 PrimaryValues = b.Axes.Select(a => a.TeamValue).ToArray(),
                 SecondaryValues = b.Axes.Select(a => a.LeagueAvgValue).ToArray(),
+                PrimaryLegend = myClub.ShortName.Length > 0 ? myClub.ShortName : myClub.Name,
+                SecondaryLegend = Loc.T("League Avg", "TB Giải"),
                 MaxScale = 100,
                 PrimaryColor = Color.Parse("#22C55E"),
                 SecondaryColor = Color.Parse("#94A3B8"),
@@ -608,12 +722,27 @@ public sealed class TacticsRatingView : UserControl
                 SecondaryColor = Color.Parse("#64748B"),
                 MinHeight = 155,
             };
+            var standoutHead = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+            standoutHead.Children.Add(OriginTheme.AvatarMonogram(s.PlayerName, s.PosCode, OriginTheme.AccentCyan, 36));
+            var standoutMeta = new StackPanel
+            {
+                Spacing = 2,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = s.PlayerName, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, TextTrimming = TextTrimming.CharacterEllipsis },
+                    OriginTheme.Pill(Loc.T("Standout", "Nổi bật"), OriginTheme.AccentEmerald, 9.5),
+                },
+            };
+            Grid.SetColumn(standoutMeta, 1);
+            standoutHead.Children.Add(standoutMeta);
+
             var c = OriginTheme.Card(vi ? s.CategoryVi : s.CategoryEn, new StackPanel
             {
                 Spacing = 4,
                 Children =
                 {
-                    new TextBlock { Text = $"{s.PlayerName} ({s.PosCode})", FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan },
+                    standoutHead,
                     new TextBlock { Text = vi ? s.HeadlineVi : s.HeadlineEn, FontSize = 11, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
                     miniRadar,
                 },

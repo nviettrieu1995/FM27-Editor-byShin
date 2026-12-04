@@ -39,6 +39,8 @@ public sealed class SquadBuilderView : UserControl
     readonly TextBlock _slotRoleHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary };
     readonly WrapPanel _slotTraitsPreview = new() { ItemSpacing = 6, LineSpacing = 6 };
     readonly TextBlock _fmfStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
+    readonly Grid _lineTelemetryGrid = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 6 };
+    readonly List<(string Name, Button Btn)> _quickFormationBtns = [];
 
     bool _suppress;
 
@@ -239,18 +241,61 @@ public sealed class SquadBuilderView : UserControl
 
         mainGrid.Children.Add(OriginTheme.Card(Loc.T("Squad Setup", "Thiết lập đội hình"), leftConfig));
 
+        var quickFormStrip = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        _quickFormationBtns.Clear();
+        foreach (string fname in new[] { "4-2-3-1", "4-3-3", "3-4-3", "4-4-2", "3-5-2" })
+        {
+            var fb = new Button { Content = fname, Classes = { "chip" }, Height = 26 };
+            string capturedForm = fname;
+            fb.Click += (_, _) =>
+            {
+                _state.SelectedFormationName = capturedForm;
+                _state.CustomSlotRoles.Clear();
+                _state.PinnedStarters.Clear();
+                _selectedSlotIndex = 10;
+                _state.NotifyTacticsChanged();
+            };
+            _quickFormationBtns.Add((capturedForm, fb));
+            quickFormStrip.Children.Add(fb);
+        }
+
         var centerStack = new StackPanel
         {
-            Spacing = 10,
+            Spacing = 8,
             Children =
             {
+                quickFormStrip,
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { autoXiBtn, syncTacticsBtn, _summaryHeader } },
+                _lineTelemetryGrid,
                 _pitch,
             },
         };
         var centerCard = OriginTheme.Card(Loc.T("Formation & Roles on Pitch", "Sơ đồ & Vai trò trên sân"), centerStack);
         Grid.SetColumn(centerCard, 1);
         mainGrid.Children.Add(centerCard);
+
+        var candHeader = new Border
+        {
+            Background = OriginTheme.RailBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1, 1, 1, 0),
+            CornerRadius = new CornerRadius(6, 6, 0, 0),
+            Padding = new Thickness(12, 5, 22, 5),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,110,55,48,48,44"),
+                ColumnSpacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("Candidate", "Ứng viên"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted },
+                    SetColSimple(new TextBlock { Text = Loc.T("Club", "CLB"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 1),
+                    SetColSimple(new TextBlock { Text = Loc.T("Fit", "Điểm"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Right }, 2),
+                    SetColSimple(new TextBlock { Text = "+/-", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Right }, 3),
+                    SetColSimple(new TextBlock { Text = "CA", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 4),
+                    SetColSimple(new TextBlock { Text = Loc.T("Grd", "Hạng"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 5),
+                },
+            },
+        };
 
         var rightStack = new StackPanel
         {
@@ -273,7 +318,7 @@ public sealed class SquadBuilderView : UserControl
                     Children =
                     {
                         new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _candidateSearch, compareBtn } },
-                        _candidatesList,
+                        new StackPanel { Spacing = 0, Children = { candHeader, _candidatesList } },
                     },
                 }),
             },
@@ -319,6 +364,41 @@ public sealed class SquadBuilderView : UserControl
                 _state.PinnedStarters);
 
             _summaryHeader.Text = $"XI: {_currentSummary.OverallScore:0.0} ({_currentSummary.Grade}) · {formation.Name}";
+            foreach (var (fname, fb) in _quickFormationBtns)
+            {
+                fb.Classes.Clear();
+                fb.Classes.Add("chip");
+                if (string.Equals(fname, formation.Name, StringComparison.OrdinalIgnoreCase))
+                    fb.Classes.Add("chip-active");
+            }
+
+            _lineTelemetryGrid.Children.Clear();
+            void AddMiniStat(int col, string lbl, double val)
+            {
+                var box = new Border
+                {
+                    Background = OriginTheme.SurfaceBg,
+                    BorderBrush = OriginTheme.BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(8, 4),
+                    Child = new StackPanel
+                    {
+                        Children =
+                        {
+                            new TextBlock { Text = lbl, FontSize = 10, Foreground = OriginTheme.TextMuted },
+                            new TextBlock { Text = $"{val:0.0}", FontSize = 14, FontWeight = FontWeight.Bold, Foreground = OriginTheme.ScoreBrush(val) },
+                        },
+                    },
+                };
+                Grid.SetColumn(box, col);
+                _lineTelemetryGrid.Children.Add(box);
+            }
+            AddMiniStat(0, Loc.T("Overall", "Tổng XI"), _currentSummary.OverallScore);
+            AddMiniStat(1, Loc.T("Attack", "Tấn công"), _currentSummary.AttackScore);
+            AddMiniStat(2, Loc.T("Midfield", "Tuyến giữa"), _currentSummary.MidfieldScore);
+            AddMiniStat(3, Loc.T("Defence", "Phòng ngự"), _currentSummary.DefenceScore);
+
             _pitch.RenderAssignments(_currentSummary.Picks, _selectedSlotIndex, idx =>
             {
                 _selectedSlotIndex = idx;

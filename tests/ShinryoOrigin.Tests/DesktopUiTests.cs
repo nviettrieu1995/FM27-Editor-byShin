@@ -93,9 +93,13 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "01-tactics-overview.png"));
 
-            // Switch Tactics View inner TabControl to tab 4 (FM27 Deep Analysis & Data Hub), toggle Data Hub visual mode
+            // Switch Tactics View inner TabControl to tab 4 (FM27 Deep Analysis & Data Hub), click an instruction tile & toggle Data Hub
             var innerTabs = tactics.GetVisualDescendants().OfType<TabControl>().First();
             innerTabs.SelectedIndex = 4;
+            ForceLayout(shell);
+            var instrTileBtn = tactics.GetVisualDescendants().OfType<Button>()
+                .FirstOrDefault(b => b.Content is Grid g && g.Children.OfType<Border>().Any());
+            instrTileBtn?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             ForceLayout(shell);
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "02-tactics-fm27-deep.png"));
