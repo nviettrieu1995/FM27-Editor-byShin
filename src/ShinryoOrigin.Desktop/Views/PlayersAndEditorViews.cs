@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
+using ShinryoOrigin.Analytics.Tactics;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Storage;
 using ShinryoOrigin.Desktop.Controls;
@@ -133,11 +134,14 @@ public sealed class PlayersBrowserView : UserControl
         var exportCsvBtn = new Button { Content = "CSV", Height = 30 };
         exportCsvBtn.Click += async (_, _) => await ExportCsvAsync();
 
+        var comparePairBtn = new Button { Content = Loc.T("Compare 2 Selected", "So sánh 2 cầu thủ"), Height = 30 };
+        comparePairBtn.Click += async (_, _) => await CompareSelectedPairAsync();
+
         var bar = new WrapPanel
         {
             ItemSpacing = 8,
             LineSpacing = 8,
-            Children = { _queryBox, _clubFilter, _posFilter, resetBtn, exportCsvBtn, _massActionBox, applyMassBtn, _countLabel },
+            Children = { _queryBox, _clubFilter, _posFilter, resetBtn, comparePairBtn, exportCsvBtn, _massActionBox, applyMassBtn, _countLabel },
         };
 
         var chipsRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -237,6 +241,24 @@ public sealed class PlayersBrowserView : UserControl
         _countLabel.Text = Loc.T($"{_filtered.Count:N0} player(s)", $"{_filtered.Count:N0} cầu thủ");
     }
 
+    async Task CompareSelectedPairAsync()
+    {
+        var targets = _grid.SelectedItems.OfType<PlayerRowVm>().Select(x => x.Player).ToArray();
+        if (targets.Length < 2)
+        {
+            _state.NotifyToast(Loc.T("Select 2 players (Ctrl+Click) to compare.", "Giữ Ctrl chọn đúng 2 cầu thủ để so sánh."), isWarning: true);
+            return;
+        }
+        var topRole = RoleEvaluator.TopRoles(targets[0], 1).FirstOrDefault()?.Role ?? RoleCatalog.All[0];
+        PositionSlot primarySlot = topRole.ValidSlots.Count > 0 ? topRole.ValidSlots[0] : PositionSlot.Striker;
+        var slot = FormationCatalog.FindOrDefault(_state.SelectedFormationName).Slots.FirstOrDefault(s => s.Position == primarySlot)
+                   ?? new FormationSlot(0, EnumCatalog.ShortPosCode(primarySlot), primarySlot, PitchLine.Attack, topRole, 0.5, 0.2);
+        var report = TacticsEngine.BuildCandidateComparison(slot, topRole, _state.SelectedPreset, targets[0], targets[1], Loc.IsVi);
+        var dlg = new CandidateReviewDialog(report, _state.World.GameDate, _openPlayer);
+        if (TopLevel.GetTopLevel(this) is Window owner)
+            await dlg.ShowDialog(owner);
+    }
+
     async Task ExportCsvAsync()
     {
         var top = TopLevel.GetTopLevel(this);
@@ -293,6 +315,9 @@ public sealed class PlayerProfileEditorView : UserControl
             _state.ShortlistVault.AddPlayer("primary", _player.Id);
             _statusLabel.Text = Loc.T("Added to Primary Shortlist.", "Đã thêm vào Shortlist chính.");
         };
+
+        var compareVsBtn = new Button { Content = Loc.T("Compare vs…", "So sánh với…"), Height = 30 };
+        compareVsBtn.Click += async (_, _) => await CompareWithRivalAsync();
 
         var freezeBtn = new Button { Content = Loc.T("Freeze 100% Fit", "Đóng băng 100%"), Height = 30 };
         freezeBtn.Click += (_, _) =>
@@ -679,13 +704,54 @@ public sealed class PlayerProfileEditorView : UserControl
                             OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)}y · {_player.NationalityName}", OriginTheme.TextSecondary, 12),
                             new TextBlock { Text = "CA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, caBox,
                             new TextBlock { Text = "PA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, paBox,
-                            healBtn, maxPotBtn, freezeBtn, addShortlistBtn, _statusLabel,
+                            healBtn, maxPotBtn, freezeBtn, compareVsBtn, addShortlistBtn, _statusLabel,
                         },
                     }),
                     tabs,
                 },
             },
         };
+    }
+
+    async Task CompareWithRivalAsync()
+    {
+        var topRole = RoleEvaluator.TopRoles(_player, 1).FirstOrDefault()?.Role ?? RoleCatalog.All[0];
+        PositionSlot primarySlot = topRole.ValidSlots.Count > 0 ? topRole.ValidSlots[0] : PositionSlot.Striker;
+        var rivals = _state.World.Players
+            .Where(p => p.Id != _player.Id && p.GetPos(primarySlot) >= 13)
+            .OrderByDescending(p => p.Ca)
+            .Take(25)
+            .ToArray();
+        if (rivals.Length == 0) return;
+
+        var list = new ListBox { ItemsSource = rivals, MaxHeight = 320, SelectedIndex = 0 };
+        list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlayerEntity>((p, _) =>
+            p is null ? new TextBlock() : new TextBlock { Text = $"{p.DisplayName} · {p.ClubName} · {p.PrimaryPositionCode()} (CA {p.Ca}/PA {p.Pa})" });
+
+        PlayerEntity? chosen = null;
+        var okBtn = new Button { Content = Loc.T("Compare", "So sánh"), Classes = { "accent" }, Height = 30, HorizontalAlignment = HorizontalAlignment.Right };
+        var picker = new Window
+        {
+            Title = Loc.T($"Compare {_player.DisplayName} vs…", $"So sánh {_player.DisplayName} với…"),
+            Width = 520,
+            SizeToContent = SizeToContent.Height,
+            Background = OriginTheme.CardBg,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new StackPanel { Margin = new Thickness(14), Spacing = 10, Children = { list, okBtn } },
+        };
+        okBtn.Click += (_, _) => { chosen = list.SelectedItem as PlayerEntity; picker.Close(); };
+        list.DoubleTapped += (_, _) => { chosen = list.SelectedItem as PlayerEntity; picker.Close(); };
+
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            await picker.ShowDialog(owner);
+            if (chosen is null) return;
+            var slot = FormationCatalog.FindOrDefault(_state.SelectedFormationName).Slots.FirstOrDefault(s => s.Position == primarySlot)
+                       ?? new FormationSlot(0, EnumCatalog.ShortPosCode(primarySlot), primarySlot, PitchLine.Attack, topRole, 0.5, 0.2);
+            var report = TacticsEngine.BuildCandidateComparison(slot, topRole, _state.SelectedPreset, _player, chosen, Loc.IsVi);
+            var dlg = new CandidateReviewDialog(report, _state.World.GameDate);
+            await dlg.ShowDialog(owner);
+        }
     }
 
     static Control LabeledBox(string lbl, Control c) => new StackPanel

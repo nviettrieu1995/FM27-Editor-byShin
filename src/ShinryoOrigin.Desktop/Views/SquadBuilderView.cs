@@ -41,6 +41,11 @@ public sealed class SquadBuilderView : UserControl
     readonly TextBlock _fmfStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
     readonly Grid _lineTelemetryGrid = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 6 };
     readonly List<(string Name, Button Btn)> _quickFormationBtns = [];
+    readonly ContentControl _depthMatrixHost = new() { IsVisible = false };
+    Grid _mainGrid = null!;
+    Button _modePitchBtn = null!;
+    Button _modeDepthBtn = null!;
+    int _builderMode = 0;
 
     bool _suppress;
 
@@ -184,8 +189,6 @@ public sealed class SquadBuilderView : UserControl
             },
         };
 
-        static Control SetColSimple(Control c, int col) { Grid.SetColumn(c, col); return c; }
-
         _candidatesList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<CandidateRankItem>((item, _) =>
         {
             if (item is null) return new TextBlock();
@@ -233,13 +236,13 @@ public sealed class SquadBuilderView : UserControl
                 await OpenCandidateReviewAsync(item.Player);
         };
 
-        var mainGrid = new Grid
+        _mainGrid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("245,1.05*,1.25*"),
             ColumnSpacing = 12,
         };
 
-        mainGrid.Children.Add(OriginTheme.Card(Loc.T("Squad Setup", "Thiết lập đội hình"), leftConfig));
+        _mainGrid.Children.Add(OriginTheme.Card(Loc.T("Squad Setup", "Thiết lập đội hình"), leftConfig));
 
         var quickFormStrip = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         _quickFormationBtns.Clear();
@@ -272,7 +275,7 @@ public sealed class SquadBuilderView : UserControl
         };
         var centerCard = OriginTheme.Card(Loc.T("Formation & Roles on Pitch", "Sơ đồ & Vai trò trên sân"), centerStack);
         Grid.SetColumn(centerCard, 1);
-        mainGrid.Children.Add(centerCard);
+        _mainGrid.Children.Add(centerCard);
 
         var candHeader = new Border
         {
@@ -324,7 +327,22 @@ public sealed class SquadBuilderView : UserControl
             },
         };
         Grid.SetColumn(rightStack, 2);
-        mainGrid.Children.Add(rightStack);
+        _mainGrid.Children.Add(rightStack);
+
+        _modePitchBtn = new Button { Content = Loc.T("Pitch & Candidates", "Sân & Ứng viên"), Height = 30, Classes = { "accent" } };
+        _modeDepthBtn = new Button { Content = Loc.T("Squad Depth Matrix (11 Slots)", "Chiều sâu đội hình (11 vị trí)"), Height = 30 };
+        void SwitchBuilderMode(int mode)
+        {
+            _builderMode = mode;
+            _modePitchBtn.Classes.Clear();
+            _modeDepthBtn.Classes.Clear();
+            if (mode == 0) _modePitchBtn.Classes.Add("accent");
+            else _modeDepthBtn.Classes.Add("accent");
+            _mainGrid.IsVisible = mode == 0;
+            _depthMatrixHost.IsVisible = mode == 1;
+        }
+        _modePitchBtn.Click += (_, _) => SwitchBuilderMode(0);
+        _modeDepthBtn.Click += (_, _) => SwitchBuilderMode(1);
 
         Content = new ScrollViewer
         {
@@ -334,8 +352,18 @@ public sealed class SquadBuilderView : UserControl
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = Loc.T("Squad Builder · 98 FM27 Roles & Candidate Evaluation", "Xếp đội hình · 98 Vai trò FM27 & So sánh ứng viên"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
-                    mainGrid,
+                    new Grid
+                    {
+                        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                        ColumnSpacing = 10,
+                        Children =
+                        {
+                            new TextBlock { Text = Loc.T("Squad Builder · 98 FM27 Roles & Candidate Evaluation", "Xếp đội hình · 98 Vai trò FM27 & So sánh ứng viên"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                            SetColSimple(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _modePitchBtn, _modeDepthBtn } }, 1),
+                        },
+                    },
+                    _mainGrid,
+                    _depthMatrixHost,
                 },
             },
         };
@@ -433,12 +461,124 @@ public sealed class SquadBuilderView : UserControl
                     _slotTraitsPreview.Children.Add(OriginTheme.Pill(Loc.IsVi ? ev.NameVi : ev.NameEn, color, 11));
                 }
             }
+            RebuildDepthMatrix(squad);
         }
         finally
         {
             _suppress = false;
         }
         RefreshCandidates();
+    }
+
+    void RebuildDepthMatrix(IReadOnlyList<PlayerEntity> squad)
+    {
+        if (_currentSummary is null) return;
+        bool vi = Loc.IsVi;
+        var rowsStack = new StackPanel { Spacing = 6 };
+        rowsStack.Children.Add(new Border
+        {
+            Background = OriginTheme.RailBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(10, 6),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("155,*,*,*,115"),
+                ColumnSpacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("Slot & Role", "Vị trí & Vai trò"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted },
+                    SetColSimple(new TextBlock { Text = Loc.T("Starter (1st Choice)", "Đá chính (Hạng 1)"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 1),
+                    SetColSimple(new TextBlock { Text = Loc.T("2nd Choice (Backup)", "Dự bị (Hạng 2)"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 2),
+                    SetColSimple(new TextBlock { Text = Loc.T("3rd / Youth Cover", "Phương án 3 / Trẻ"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 3),
+                    SetColSimple(new TextBlock { Text = Loc.T("Depth", "Mức độ"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 4),
+                },
+            },
+        });
+
+        int strongCount = 0;
+        int thinOrCrit = 0;
+        int u21Cover = 0;
+        var usedStarterIds = _currentSummary.Picks.Where(p => p.Starter is not null).Select(p => p.Starter!.Id).ToHashSet();
+
+        Control PlayerSlotChip(PlayerEntity? p, double score, bool isStarter = false)
+        {
+            if (p is null || (!isStarter && score < 48))
+                return OriginTheme.Pill(Loc.T("Missing cover", "Thiếu dự bị"), OriginTheme.AccentRed, 11);
+
+            int age = p.AgeAt(_state.World.GameDate);
+            var btn = new Button
+            {
+                Content = $"{p.DisplayName} ({score:0.0} · {age}y)",
+                Classes = { "chip" },
+                Height = 26,
+                HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            if (score < 50) btn.BorderBrush = OriginTheme.AccentRed;
+            PlayerEntity captured = p;
+            btn.Click += (_, _) => _openPlayer(captured);
+            return btn;
+        }
+
+        foreach (var pick in _currentSummary.Picks)
+        {
+            var alternatives = TacticsEngine.RankCandidatesForSlot(
+                    squad.Where(p => p.Id != pick.Starter?.Id && !usedStarterIds.Contains(p.Id)),
+                    pick.Slot, pick.Role, pick.StarterScore, 2)
+                .Concat(TacticsEngine.RankCandidatesForSlot(
+                    squad.Where(p => p.Id != pick.Starter?.Id && usedStarterIds.Contains(p.Id)),
+                    pick.Slot, pick.Role, pick.StarterScore, 1))
+                .DistinctBy(x => x.Player.Id)
+                .OrderByDescending(x => x.Score)
+                .Take(2)
+                .ToArray();
+
+            var second = alternatives.ElementAtOrDefault(0);
+            var third = alternatives.ElementAtOrDefault(1);
+            if (second is not null && second.Player.AgeAt(_state.World.GameDate) <= 21) u21Cover++;
+            if (third is not null && third.Player.AgeAt(_state.World.GameDate) <= 21) u21Cover++;
+
+            bool isStrong = pick.Starter is not null && second is { Score: >= 62 };
+            bool isCritical = pick.Starter is null || second is null || second.Score < 52;
+            if (isStrong) strongCount++; else thinOrCrit++;
+
+            IBrush sevBrush = isStrong ? OriginTheme.AccentEmerald : isCritical ? OriginTheme.AccentRed : OriginTheme.AccentAmber;
+            string sevText = isStrong ? Loc.T("Strong", "Đủ dày") : isCritical ? Loc.T("Critical", "Báo động") : Loc.T("Thin", "Hơi mỏng");
+
+            rowsStack.Children.Add(new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 6),
+                Child = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("155,*,*,*,115"),
+                    ColumnSpacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = $"{pick.Slot.Label} · {pick.Role.ShortLabel}", FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, VerticalAlignment = VerticalAlignment.Center },
+                        SetColSimple(PlayerSlotChip(pick.Starter, pick.StarterScore, isStarter: true), 1),
+                        SetColSimple(PlayerSlotChip(second?.Player, second?.Score ?? 0), 2),
+                        SetColSimple(PlayerSlotChip(third?.Player, third?.Score ?? 0), 3),
+                        SetColSimple(OriginTheme.Pill(sevText, sevBrush, 11), 4),
+                    },
+                },
+            });
+        }
+
+        double avgXiAge = _currentSummary.Picks.Where(p => p.Starter is not null).DefaultIfEmpty().Average(p => p?.Starter?.AgeAt(_state.World.GameDate) ?? 25);
+        var kpiRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
+        kpiRow.Children.Add(OriginTheme.KpiTile(Loc.T("Well-Covered Slots", "Vị trí đủ dày"), $"{strongCount}/11", OriginTheme.AccentEmerald));
+        kpiRow.Children.Add(SetColSimple(OriginTheme.KpiTile(Loc.T("Thin / Critical", "Mỏng / Thiếu"), $"{thinOrCrit}/11", thinOrCrit > 3 ? OriginTheme.AccentAmber : OriginTheme.AccentCyan), 1));
+        kpiRow.Children.Add(SetColSimple(OriginTheme.KpiTile(Loc.T("Avg XI Age", "Tuổi TB XI"), $"{avgXiAge:0.0}", OriginTheme.AccentCyan), 2));
+        kpiRow.Children.Add(SetColSimple(OriginTheme.KpiTile(Loc.T("U21 Cover Slots", "Dự bị trẻ U21"), u21Cover.ToString(), OriginTheme.AccentViolet), 3));
+
+        _depthMatrixHost.Content = OriginTheme.Card(
+            Loc.T("11-Slot Squad Depth & Succession Matrix", "Ma trận chiều sâu & kế cận 11 vị trí"),
+            new StackPanel { Spacing = 10, Children = { kpiRow, rowsStack } });
     }
 
     void RefreshCandidates()
@@ -495,4 +635,6 @@ public sealed class SquadBuilderView : UserControl
         _fmfStatus.Text = $"{probe.FileName} -> {probe.FormationName ?? _state.SelectedFormationName} · {TacticalPresets.NameOf(_state.SelectedPreset, Loc.IsVi)}";
         _state.NotifyTacticsChanged();
     }
+
+    static Control SetColSimple(Control c, int col) { Grid.SetColumn(c, col); return c; }
 }

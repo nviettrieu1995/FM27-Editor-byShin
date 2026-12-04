@@ -120,6 +120,14 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "03-tactics-datahub.png"));
 
+            var dataHubPlayerBtn = tactics.GetVisualDescendants().OfType<Button>()
+                .First(b => (b.Content?.ToString() ?? "").Contains("Phân tích cầu thủ") || (b.Content?.ToString() ?? "").Contains("Player Analysis"));
+            dataHubPlayerBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.True(tactics.GetVisualDescendants().OfType<HexRadarChart>().Count() >= 2);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "18-datahub-player-analysis.png"));
+
             // Switch to Squad Builder (section 2)
             shell.SelectSection(2);
             ForceLayout(shell);
@@ -128,6 +136,13 @@ public class DesktopUiTests
             AssertZeroPitchTokenOverlap(sbPitch);
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "04-squad-builder.png"));
+
+            var depthBtn = sb.GetVisualDescendants().OfType<Button>()
+                .First(b => (b.Content?.ToString() ?? "").Contains("Chiều sâu đội hình") || (b.Content?.ToString() ?? "").Contains("Squad Depth Matrix"));
+            depthBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "17-squad-depth-matrix.png"));
 
             // Render Candidate Review Dialog (Pulisic vs Mbappé)
             var pulisic = shell.State.World.Players.First(p => p.DisplayName == "Christian Pulisic");

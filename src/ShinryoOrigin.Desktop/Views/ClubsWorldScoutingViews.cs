@@ -54,7 +54,7 @@ public sealed class ClubsAndWorldView : UserControl
         Grid.SetColumn(_clubDetail, 1);
         clubsGrid.Children.Add(_clubDetail);
 
-        var staffSearchBox = new TextBox { Watermark = Loc.T("Filter staff by name, role, or club…", "Lọc HLV/nhân sự theo tên, vai trò hoặc CLB…"), Width = 300, Height = 30 };
+        var staffSearchBox = new TextBox { Watermark = Loc.T("Filter staff by name, role, or club…", "Lọc HLV/nhân sự theo tên, vai trò hoặc CLB…"), Width = 320, Height = 30, HorizontalAlignment = HorizontalAlignment.Left };
         var staffGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 380, BorderThickness = new Thickness(0) };
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Name", "Họ tên"), Binding = new Binding("Name"), Width = new DataGridLength(195) });
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("Role"), Width = new DataGridLength(165) });
@@ -165,8 +165,8 @@ public sealed class ClubsAndWorldView : UserControl
         };
 
         var kpiRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
-        kpiRow.Children.Add(OriginTheme.KpiTile(Loc.T("Club Balance", "Số dư quỹ"), $"€{club.BalanceEur / 1_000_000.0:0.1}M", OriginTheme.AccentEmerald));
-        var kpiB = OriginTheme.KpiTile(Loc.T("Transfer Budget", "Ngân sách CN"), $"€{club.TransferBudgetEur / 1_000_000.0:0.1}M", OriginTheme.AccentCyan);
+        kpiRow.Children.Add(OriginTheme.KpiTile(Loc.T("Club Balance", "Số dư quỹ"), $"€{club.BalanceEur / 1_000_000.0:0.0}M", OriginTheme.AccentEmerald));
+        var kpiB = OriginTheme.KpiTile(Loc.T("Transfer Budget", "Ngân sách CN"), $"€{club.TransferBudgetEur / 1_000_000.0:0.0}M", OriginTheme.AccentCyan);
         Grid.SetColumn(kpiB, 1); kpiRow.Children.Add(kpiB);
         var kpiT = OriginTheme.KpiTile(Loc.T("Training", "Sân tập"), $"{club.TrainingFacilities}/20", OriginTheme.ScoreBrush(club.TrainingFacilities * 5.0));
         Grid.SetColumn(kpiT, 2); kpiRow.Children.Add(kpiT);

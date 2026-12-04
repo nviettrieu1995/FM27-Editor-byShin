@@ -629,20 +629,29 @@ public sealed class TacticsRatingView : UserControl
 
         var modeTacticsBtn = new Button { Content = Loc.T("FM27 Tactical & Instructions", "Phân tích chiến thuật & Chỉ đạo FM27"), Height = 30 };
         var modeDataHubBtn = new Button { Content = Loc.T("Data Hub · League Visuals", "Data Hub · Biểu đồ vs Giải đấu"), Height = 30 };
+        var modePlayerBtn = new Button { Content = Loc.T("Data Hub · Player Analysis", "Data Hub · Phân tích cầu thủ"), Height = 30 };
 
         void ApplyMode(int mode)
         {
             _deepSubMode = mode;
             modeTacticsBtn.Classes.Clear();
             modeDataHubBtn.Classes.Clear();
+            modePlayerBtn.Classes.Clear();
             if (mode == 0) modeTacticsBtn.Classes.Add("accent");
-            else modeDataHubBtn.Classes.Add("accent");
+            else if (mode == 1) modeDataHubBtn.Classes.Add("accent");
+            else modePlayerBtn.Classes.Add("accent");
 
-            bodyHost.Content = mode == 0 ? BuildDeepTacticalPanel(mySum, deep, vi) : BuildDataHubVisualsPanel(myClub, hub, vi);
+            bodyHost.Content = mode switch
+            {
+                0 => BuildDeepTacticalPanel(mySum, deep, vi),
+                1 => BuildDataHubVisualsPanel(myClub, hub, vi),
+                _ => BuildDataHubPlayerAnalysisPanel(myClub, mySum, vi),
+            };
         }
 
         modeTacticsBtn.Click += (_, _) => ApplyMode(0);
         modeDataHubBtn.Click += (_, _) => ApplyMode(1);
+        modePlayerBtn.Click += (_, _) => ApplyMode(2);
         ApplyMode(_deepSubMode);
 
         return new StackPanel
@@ -651,8 +660,136 @@ public sealed class TacticsRatingView : UserControl
             Margin = new Thickness(0, 8, 0, 0),
             Children =
             {
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { modeTacticsBtn, modeDataHubBtn } },
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { modeTacticsBtn, modeDataHubBtn, modePlayerBtn } },
                 bodyHost,
+            },
+        };
+    }
+
+    Control BuildDataHubPlayerAnalysisPanel(ClubEntity myClub, TacticalReviewSummary mySum, bool vi)
+    {
+        var squad = _state.SquadOf(myClub).OrderByDescending(p => p.Ca).ToArray();
+        var defaultPlayer = mySum.Picks.OrderByDescending(x => x.StarterScore).FirstOrDefault()?.Starter ?? squad.FirstOrDefault();
+
+        var picker = new ComboBox { ItemsSource = squad, SelectedItem = defaultPlayer, MinWidth = 260, Height = 30 };
+        picker.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlayerEntity>((p, _) =>
+            new TextBlock { Text = p is null ? "" : $"{p.DisplayName} · {p.PrimaryPositionCode()} (CA {p.Ca})" });
+
+        var detailHost = new ContentControl();
+
+        void RenderSelected()
+        {
+            if (picker.SelectedItem is not PlayerEntity p) return;
+            var bestRoleFit = RoleEvaluator.TopRoles(p, 6);
+            var topRole = bestRoleFit[0].Role;
+            PositionSlot primarySlot = topRole.ValidSlots.Count > 0 ? topRole.ValidSlots[0] : PositionSlot.Striker;
+            var peers = _state.World.Players.Where(x => x.GetPos(primarySlot) >= 15).ToArray();
+            if (peers.Length == 0) peers = squad;
+
+            double AvgAttr(Attr a) => peers.Average(x => x.GetAttr(a));
+            double AvgGrp(PlayerEntity src, AttrCategory cat) => EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == cat).Average(a => src.GetAttr(a));
+            double LeagueGrpAvg(AttrCategory cat) => peers.Average(x => AvgGrp(x, cat));
+
+            var arch = PersonalityClassifier.Classify(p);
+            double caDiff = p.Ca - peers.Average(x => x.Ca);
+            var hero = OriginTheme.Card(Loc.T("PLAYER DATA HUB PROFILE", "HỒ SƠ DATA HUB CẦU THỦ"), new WrapPanel
+            {
+                ItemSpacing = 12,
+                LineSpacing = 8,
+                Children =
+                {
+                    OriginTheme.AvatarMonogram(p.DisplayName, p.PrimaryPositionCode(), OriginTheme.ScoreBrush(bestRoleFit[0].Score), 48),
+                    new StackPanel
+                    {
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Spacing = 2,
+                        Children =
+                        {
+                            new TextBlock { Text = p.DisplayName, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                            new TextBlock { Text = $"{p.PrimaryPositionCode()} · {p.AgeAt(_state.World.GameDate)}y · CA {p.Ca} / PA {p.Pa}", FontSize = 12, Foreground = OriginTheme.TextMuted },
+                        },
+                    },
+                    OriginTheme.Pill(vi ? arch.NameVi : arch.NameEn, new SolidColorBrush(Color.Parse(arch.TierColorHex)), 11.5),
+                    OriginTheme.Pill(caDiff >= 0 ? Loc.T($"+{caDiff:0.0} CA vs league peers", $"Hơn TB giải +{caDiff:0.0} CA") : Loc.T($"{caDiff:0.0} CA vs league peers", $"Thấp hơn TB {caDiff:0.0} CA"),
+                        caDiff >= 0 ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber, 11.5),
+                },
+            });
+
+            var radarOverall = new HexRadarChart
+            {
+                Axes = [Loc.T("Pace", "Tốc độ"), Loc.T("Shooting", "Dứt điểm"), Loc.T("Passing", "Chuyền"), Loc.T("Dribbling", "Rê bóng"), Loc.T("Mental", "Tinh thần"), Loc.T("Physical", "Thể chất")],
+                PrimaryValues = [(p.GetAttr(Attr.Pace) + p.GetAttr(Attr.Acceleration)) / 2.0, (p.GetAttr(Attr.Finishing) + p.GetAttr(Attr.LongShots)) / 2.0, (p.GetAttr(Attr.Passing) + p.GetAttr(Attr.Vision)) / 2.0, (p.GetAttr(Attr.Dribbling) + p.GetAttr(Attr.FirstTouch)) / 2.0, AvgGrp(p, AttrCategory.Mental), AvgGrp(p, AttrCategory.Physical)],
+                SecondaryValues = [(AvgAttr(Attr.Pace) + AvgAttr(Attr.Acceleration)) / 2.0, (AvgAttr(Attr.Finishing) + AvgAttr(Attr.LongShots)) / 2.0, (AvgAttr(Attr.Passing) + AvgAttr(Attr.Vision)) / 2.0, (AvgAttr(Attr.Dribbling) + AvgAttr(Attr.FirstTouch)) / 2.0, LeagueGrpAvg(AttrCategory.Mental), LeagueGrpAvg(AttrCategory.Physical)],
+                PrimaryLegend = p.LastName,
+                SecondaryLegend = Loc.T("Peers Avg", "TB Giải"),
+                MaxScale = 20.0,
+                PrimaryColor = Color.Parse("#22C55E"),
+                SecondaryColor = Color.Parse("#94A3B8"),
+                MinHeight = 225,
+            };
+
+            var radarRole = new HexRadarChart
+            {
+                Axes = [Loc.T("Finishing", "Dứt điểm"), Loc.T("Vision", "Tầm nhìn"), Loc.T("First Touch", "Bước một"), Loc.T("Composure", "Bình tĩnh"), Loc.T("Decisions", "Ra QĐ"), Loc.T("Work Rate", "Chăm chỉ")],
+                PrimaryValues = [p.GetAttr(Attr.Finishing), p.GetAttr(Attr.Vision), p.GetAttr(Attr.FirstTouch), p.GetAttr(Attr.Composure), p.GetAttr(Attr.Decisions), p.GetAttr(Attr.WorkRate)],
+                SecondaryValues = [AvgAttr(Attr.Finishing), AvgAttr(Attr.Vision), AvgAttr(Attr.FirstTouch), AvgAttr(Attr.Composure), AvgAttr(Attr.Decisions), AvgAttr(Attr.WorkRate)],
+                PrimaryLegend = p.LastName,
+                SecondaryLegend = Loc.T("Peers Avg", "TB Giải"),
+                MaxScale = 20.0,
+                PrimaryColor = Color.Parse("#38BDF8"),
+                SecondaryColor = Color.Parse("#94A3B8"),
+                MinHeight = 225,
+            };
+
+            var radars = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
+            radars.Children.Add(OriginTheme.Card(Loc.T("Overall Attribute Profile (1-20)", "Tổng quan 6 nhóm chỉ số (1-20)"), radarOverall));
+            var rrCard = OriginTheme.Card(Loc.T("Role & Key Mental Radar (1-20)", "Radar chỉ số vai trò & bản lĩnh"), radarRole);
+            Grid.SetColumn(rrCard, 1);
+            radars.Children.Add(rrCard);
+
+            var rolesList = new StackPanel { Spacing = 6 };
+            foreach (var rf in bestRoleFit)
+                rolesList.Children.Add(MetricBar.Row($"{rf.Role.DisplayName(vi)}", rf.Score, $"{rf.Score:0.0} ({rf.Grade})", 100, OriginTheme.ScoreBrush(rf.Score), 195));
+
+            var traitsAudit = TraitFitEngine.EvaluateForSlot(p, primarySlot, topRole, mySum.Preset);
+            var traitsList = new StackPanel { Spacing = 6 };
+            traitsList.Children.Add(new TextBlock { Text = $"{topRole.DisplayName(vi)} · {traitsAudit.SummaryText(vi)}", FontSize = 12, Foreground = OriginTheme.AccentCyan });
+            foreach (var ev in traitsAudit.Evaluations)
+            {
+                IBrush col = ev.Fit == TraitFitLevel.Synergistic ? OriginTheme.AccentEmerald : ev.Fit == TraitFitLevel.Conflict ? OriginTheme.AccentRed : OriginTheme.TextMuted;
+                traitsList.Children.Add(new TextBlock { Text = $"• {(vi ? ev.NameVi : ev.NameEn)} — {(vi ? ev.ReasonVi : ev.ReasonEn)}", FontSize = 12, Foreground = col, TextWrapping = TextWrapping.Wrap });
+            }
+            if (traitsAudit.Evaluations.Count == 0)
+                traitsList.Children.Add(new TextBlock { Text = Loc.T("No special traits recorded.", "Chưa có Trait đặc biệt."), FontSize = 12, Foreground = OriginTheme.TextMuted });
+
+            var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
+            bottom.Children.Add(OriginTheme.Card(Loc.T("Top 6 FM27 Role Suitability", "Top 6 Vai trò FM27 hợp nhất"), rolesList));
+            var trCard = OriginTheme.Card(Loc.T("Traits Synergy for Best Role", "Đánh giá Traits cho vai trò sở trường"), traitsList);
+            Grid.SetColumn(trCard, 1);
+            bottom.Children.Add(trCard);
+
+            detailHost.Content = new StackPanel { Spacing = 10, Children = { hero, radars, bottom } };
+        }
+
+        picker.SelectionChanged += (_, _) => RenderSelected();
+        RenderSelected();
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = Loc.T("Select Squad Player:", "Chọn cầu thủ phân tích:"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary },
+                        picker,
+                    },
+                },
+                detailHost,
             },
         };
     }
