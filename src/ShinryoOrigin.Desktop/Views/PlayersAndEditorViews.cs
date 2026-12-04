@@ -543,6 +543,22 @@ public sealed class PlayerProfileEditorView : UserControl
                 LabeledBox(Loc.T("Value / Asking €", "Giá (€)"), priceNud),
             },
         }));
+        var applyModelCitizenBtn = new Button { Content = Loc.T("Apply Model Citizen", "Đặt tính cách Công dân gương mẫu"), Height = 28, Classes = { "accent" } };
+        applyModelCitizenBtn.Click += (_, _) =>
+        {
+            _player.SetAttr(Attr.Determination, 18);
+            _player.Personality[(int)PersonalityTrait.Professionalism] = 19;
+            _player.Personality[(int)PersonalityTrait.Ambition] = 17;
+            _player.Personality[(int)PersonalityTrait.Loyalty] = 17;
+            _player.Personality[(int)PersonalityTrait.Pressure] = 18;
+            _player.Personality[(int)PersonalityTrait.Sportsmanship] = 18;
+            _player.Personality[(int)PersonalityTrait.Temperament] = 18;
+            _player.Personality[(int)PersonalityTrait.Controversy] = 2;
+            _state.NotifyToast(Loc.T("Applied Model Citizen personality preset.", "Đã áp dụng tính cách Công dân gương mẫu."));
+            BuildUi();
+        };
+        persPanel.Children.Add(applyModelCitizenBtn);
+
         var persCard = OriginTheme.Card(Loc.T("Hidden Personality (8)", "Tính cách ẩn (8 chỉ số)"), persPanel);
         Grid.SetColumn(persCard, 1);
         bioGrid.Children.Add(persCard);
@@ -594,8 +610,50 @@ public sealed class PlayerProfileEditorView : UserControl
             },
         };
 
+        var quickBoostAllBtn = new Button { Content = Loc.T("+2 All Attributes", "+2 Toàn bộ chỉ số"), Classes = { "chip" }, Height = 26 };
+        quickBoostAllBtn.Click += (_, _) =>
+        {
+            MassEditEngine.ApplyBatch([_player], MassEditActionKind.BoostAllAttributes, 2, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyToast(Loc.T("Boosted all attributes by +2.", "Đã tăng +2 toàn bộ chỉ số."));
+            BuildUi();
+        };
+        var quickMentalBtn = new Button { Content = Loc.T("Peak Mentals (18+)", "Tinh thần 18+"), Classes = { "chip" }, Height = 26 };
+        quickMentalBtn.Click += (_, _) =>
+        {
+            foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Mental))
+            {
+                byte v = (byte)Math.Max(18, _player.GetAttr(a));
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, a, v);
+                else _player.SetAttr(a, v);
+            }
+            _state.NotifyToast(Loc.T("Mental attributes boosted to 18+.", "Đã nâng các chỉ số Tinh thần lên 18+."));
+            BuildUi();
+        };
+        var quickPhysicalBtn = new Button { Content = Loc.T("Peak Physicals (18+)", "Thể chất 18+"), Classes = { "chip" }, Height = 26 };
+        quickPhysicalBtn.Click += (_, _) =>
+        {
+            foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Physical))
+            {
+                byte v = (byte)Math.Max(18, _player.GetAttr(a));
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, a, v);
+                else _player.SetAttr(a, v);
+            }
+            _state.NotifyToast(Loc.T("Physical attributes boosted to 18+.", "Đã nâng các chỉ số Thể chất lên 18+."));
+            BuildUi();
+        };
+        var attrPresetBar = new WrapPanel
+        {
+            ItemSpacing = 8,
+            LineSpacing = 6,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Quick Presets:", "Tăng nhanh:"), FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                quickBoostAllBtn, quickMentalBtn, quickPhysicalBtn,
+            },
+        };
+
         var tabs = new TabControl();
-        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrGrid } } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrPresetBar, attrGrid } } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = posSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
         tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody) } });

@@ -167,6 +167,11 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "12-player-positions-map.png"));
 
+            pedTabs.SelectedIndex = 2;
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "16-player-bio-personality.png"));
+
             // Render Scouting Hub (section 4)
             shell.SelectSection(4);
             ForceLayout(shell);
@@ -183,9 +188,18 @@ public class DesktopUiTests
 
             shell.SelectSection(1);
             ForceLayout(shell);
-            Assert.NotEmpty(shell.GetVisualDescendants().OfType<ClubsAndWorldView>());
+            var clubsView = shell.GetVisualDescendants().OfType<ClubsAndWorldView>().First();
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "10-clubs-world.png"));
+
+            var clubTabs = clubsView.GetVisualDescendants().OfType<TabControl>().First();
+            clubTabs.SelectedIndex = 1;
+            ForceLayout(shell);
+            var staffGrid = clubsView.GetVisualDescendants().OfType<DataGrid>().First();
+            Assert.False(staffGrid.AutoGenerateColumns);
+            Assert.True(staffGrid.Columns.Count >= 6);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "15-clubs-staff.png"));
 
             shell.Close();
             HeadlessDispatcher.Pump();

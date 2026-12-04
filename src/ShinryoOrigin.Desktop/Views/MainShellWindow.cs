@@ -82,6 +82,12 @@ public sealed class MainShellWindow : Window
 
         KeyDown += (_, e) =>
         {
+            if (e.Key == Key.F1)
+            {
+                _ = OpenHelpShortcutsAsync();
+                e.Handled = true;
+                return;
+            }
             if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
             switch (e.Key)
             {
@@ -153,7 +159,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v1.4", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v1.5", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -253,7 +259,11 @@ public sealed class MainShellWindow : Window
             themeBtn.Content = OriginTheme.IsDark ? "Dark" : "Light";
             State.Preferences.Theme = next;
             State.Preferences.Save();
+            RebuildWorkspaceTabs();
         };
+
+        var helpBtn = new Button { Content = "?", Height = 30, Width = 32, Padding = new Thickness(0) };
+        helpBtn.Click += async (_, _) => await OpenHelpShortcutsAsync();
 
         var topBar = new Border
         {
@@ -269,7 +279,7 @@ public sealed class MainShellWindow : Window
                 {
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { brandBadge, loadLiveBtn, loadSandboxBtn } },
                     SetCol(searchBtn, 1),
-                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _undoBtn, _redoBtn, _saveBtn, langBtn, themeBtn } }, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _undoBtn, _redoBtn, _saveBtn, langBtn, themeBtn, helpBtn } }, 2),
                 },
             },
         };
@@ -340,7 +350,7 @@ public sealed class MainShellWindow : Window
     void RebuildWorkspaceTabs()
     {
         _playersView = new PlayersBrowserView(State, OpenPlayerProfile);
-        _clubsView = new ClubsAndWorldView(State);
+        _clubsView = new ClubsAndWorldView(State, OpenPlayerProfile);
         _squadBuilderView = new SquadBuilderView(State, OpenPlayerProfile, () => SelectSection(3));
         _tacticsView = new TacticsRatingView(State, OpenPlayerProfile);
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
@@ -581,6 +591,58 @@ public sealed class MainShellWindow : Window
             if (ke.Key == Key.Escape) { dlg.Close(); ke.Handled = true; }
             else if (ke.Key == Key.Enter) { ActivateEntry(list.SelectedItem as QuickJumpEntry ?? (list.ItemsSource as QuickJumpEntry[])?.FirstOrDefault()); ke.Handled = true; }
         };
+        await dlg.ShowDialog(this);
+    }
+
+    async Task OpenHelpShortcutsAsync()
+    {
+        var shortcuts = new (string Key, string Desc)[]
+        {
+            ("Ctrl + K", Loc.T("Open unified Players & Clubs Command Palette", "Mở Command Palette tìm nhanh Cầu thủ & CLB")),
+            ("Ctrl + S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
+            ("Ctrl + Z / Y", Loc.T("Undo / Redo the last memory patch", "Hoàn tác / Làm lại thay đổi gần nhất")),
+            ("Ctrl + 1 – 6", Loc.T("Switch between workspace sections", "Chuyển nhanh giữa 6 phân khu làm việc")),
+            ("F1", Loc.T("Open this Keyboard Shortcuts & Clean-Room guide", "Mở bảng phím tắt & thông tin clean-room")),
+        };
+        var rows = new StackPanel { Spacing = 8 };
+        foreach (var (k, d) in shortcuts)
+        {
+            var r = new Grid { ColumnDefinitions = new ColumnDefinitions("120,*"), ColumnSpacing = 10 };
+            r.Children.Add(OriginTheme.Pill(k, OriginTheme.AccentCyan, 11.5));
+            r.Children.Add(SetCol(new TextBlock { Text = d, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap }, 1));
+            rows.Children.Add(r);
+        }
+
+        var closeBtn = new Button { Content = Loc.T("Close", "Đóng"), Classes = { "accent" }, Height = 30, HorizontalAlignment = HorizontalAlignment.Right };
+        var dlg = new Window
+        {
+            Title = Loc.T("Keyboard Shortcuts & Clean-Room Architecture", "Phím tắt & Thông tin ShinryoFM27-Origin"),
+            Width = 540,
+            SizeToContent = SizeToContent.Height,
+            Background = OriginTheme.CanvasBg,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16),
+                Spacing = 12,
+                Children =
+                {
+                    OriginTheme.Card(Loc.T("Keyboard Shortcuts", "Phím tắt thao tác nhanh"), rows),
+                    OriginTheme.Card(Loc.T("100% Clean-Room MIT Architecture", "Kiến trúc Clean-Room MIT"), new TextBlock
+                    {
+                        Text = Loc.T(
+                            $"Built completely from scratch under the MIT License.\nZero third-party offsets bundled. External profiles, tactic vaults & shortlists are stored locally in:\n{OriginPaths.DataDirectory}",
+                            $"Xây dựng mới hoàn toàn dưới giấy phép MIT, không chứa mã hay bảng offset từ bên thứ ba.\nHồ sơ người dùng, thư viện chiến thuật & shortlist được lưu cục bộ tại:\n{OriginPaths.DataDirectory}"),
+                        FontSize = 12,
+                        Foreground = OriginTheme.TextMuted,
+                        TextWrapping = TextWrapping.Wrap,
+                    }),
+                    closeBtn,
+                },
+            },
+        };
+        closeBtn.Click += (_, _) => dlg.Close();
+        dlg.KeyDown += (_, ke) => { if (ke.Key == Key.Escape) { dlg.Close(); ke.Handled = true; } };
         await dlg.ShowDialog(this);
     }
 

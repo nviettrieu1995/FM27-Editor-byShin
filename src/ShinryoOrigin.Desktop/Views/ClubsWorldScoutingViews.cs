@@ -14,12 +14,15 @@ namespace ShinryoOrigin.Desktop.Views;
 public sealed class ClubsAndWorldView : UserControl
 {
     readonly WorkspaceState _state;
-    readonly ListBox _clubsList = new() { MinHeight = 360, MaxHeight = 520 };
+    readonly Action<PlayerEntity>? _openPlayer;
+    readonly TextBox _clubSearchBox = new() { Height = 30 };
+    readonly ListBox _clubsList = new() { MinHeight = 340, MaxHeight = 500 };
     readonly ContentControl _clubDetail = new();
 
-    public ClubsAndWorldView(WorkspaceState state)
+    public ClubsAndWorldView(WorkspaceState state, Action<PlayerEntity>? openPlayer = null)
     {
         _state = state;
+        _openPlayer = openPlayer;
         BuildUi();
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
@@ -27,6 +30,9 @@ public sealed class ClubsAndWorldView : UserControl
 
     void BuildUi()
     {
+        _clubSearchBox.Watermark = Loc.T("Search club or league…", "Tìm tên CLB hoặc giải đấu…");
+        _clubSearchBox.TextChanged += (_, _) => ApplyClubFilter();
+
         _clubsList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
             c is null ? new TextBlock() : new StackPanel
             {
@@ -42,29 +48,68 @@ public sealed class ClubsAndWorldView : UserControl
             if (_clubsList.SelectedItem is ClubEntity club) ShowClub(club);
         };
 
+        var clubsLeft = new StackPanel { Spacing = 8, Children = { _clubSearchBox, _clubsList } };
         var clubsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
-        clubsGrid.Children.Add(OriginTheme.Card(Loc.T("Clubs", "Câu lạc bộ"), _clubsList));
+        clubsGrid.Children.Add(OriginTheme.Card(Loc.T("Clubs", "Câu lạc bộ"), clubsLeft));
         Grid.SetColumn(_clubDetail, 1);
         clubsGrid.Children.Add(_clubDetail);
 
-        var staffGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 400 };
-        var compGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 360 };
-        var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 360 };
-        var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 360 };
+        var staffSearchBox = new TextBox { Watermark = Loc.T("Filter staff by name, role, or club…", "Lọc HLV/nhân sự theo tên, vai trò hoặc CLB…"), Width = 300, Height = 30 };
+        var staffGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 380, BorderThickness = new Thickness(0) };
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Name", "Họ tên"), Binding = new Binding("Name"), Width = new DataGridLength(195) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("Role"), Width = new DataGridLength(165) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(150) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(68) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(68) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pref Formation", "Sơ đồ ưa thích"), Binding = new Binding("Formation"), Width = new DataGridLength(135) });
+
+        var compGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Competition", "Tên giải đấu"), Binding = new Binding("Name"), Width = new DataGridLength(240) });
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(95) });
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Nation"), Width = new DataGridLength(165) });
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Reputation", "Danh tiếng"), Binding = new Binding("Reputation"), Width = new DataGridLength(110) });
+
+        var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Name"), Width = new DataGridLength(210) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(85) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Youth Rating", "Chỉ số đào tạo trẻ"), Binding = new Binding("YouthRating"), Width = new DataGridLength(145) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Rank", "Hạng FIFA"), Binding = new Binding("FifaRanking"), Width = new DataGridLength(110) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Points", "Điểm FIFA"), Binding = new Binding("FifaPoints"), Width = new DataGridLength(115) });
+
+        var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stadium", "Tên sân vận động"), Binding = new Binding("Name"), Width = new DataGridLength(240) });
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB chủ quản"), Binding = new Binding("Club"), Width = new DataGridLength(175) });
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Capacity", "Sức chứa"), Binding = new Binding("Capacity"), Width = new DataGridLength(120) });
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Seating", "Ghế ngồi"), Binding = new Binding("Seating"), Width = new DataGridLength(120) });
+
+        void BindStaff()
+        {
+            string q = staffSearchBox.Text?.Trim() ?? "";
+            staffGrid.ItemsSource = _state.World.Staff
+                .Where(s => string.IsNullOrEmpty(q)
+                         || s.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                         || s.RoleTitle.Contains(q, StringComparison.OrdinalIgnoreCase)
+                         || s.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .Select(s => new StaffRowVm(s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, s.PreferredFormation))
+                .ToArray();
+        }
 
         void BindWorldTables()
         {
-            staffGrid.ItemsSource = _state.World.Staff.Select(s => new { Name = s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, Formation = s.PreferredFormation }).ToArray();
-            compGrid.ItemsSource = _state.World.Competitions.Select(c => new { c.Name, c.ShortName, c.NationName, c.Reputation }).ToArray();
-            natGrid.ItemsSource = _state.World.Nations.Select(n => new { n.Name, n.ShortName, n.YouthRating, n.FifaRanking, n.FifaPoints }).ToArray();
-            stadGrid.ItemsSource = _state.World.Stadiums.Select(st => new { st.Name, st.ClubName, st.Capacity, st.SeatingCapacity }).ToArray();
+            BindStaff();
+            compGrid.ItemsSource = _state.World.Competitions.Select(c => new CompRowVm(c.Name, c.ShortName, c.NationName, c.Reputation)).ToArray();
+            natGrid.ItemsSource = _state.World.Nations.Select(n => new NationRowVm(n.Name, n.ShortName, n.YouthRating, n.FifaRanking, n.FifaPoints)).ToArray();
+            stadGrid.ItemsSource = _state.World.Stadiums.Select(st => new StadiumRowVm(st.Name, st.ClubName, st.Capacity, st.SeatingCapacity)).ToArray();
         }
+        staffSearchBox.TextChanged += (_, _) => BindStaff();
         BindWorldTables();
         _state.WorldReloaded += BindWorldTables;
 
+        var staffTabBody = new StackPanel { Spacing = 8, Children = { staffSearchBox, staffGrid } };
+
         var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = Loc.T("Clubs & Finances", "CLB & Tài chính"), Content = clubsGrid });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Staff", "Nhân sự / HLV"), Content = OriginTheme.Card(Loc.T("Staff Directory", "Ban huấn luyện"), staffGrid) });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Staff", "Nhân sự / HLV"), Content = OriginTheme.Card(Loc.T("Staff Directory", "Ban huấn luyện"), staffTabBody) });
         tabs.Items.Add(new TabItem { Header = Loc.T("Competitions", "Giải đấu"), Content = OriginTheme.Card(Loc.T("Competitions", "Các giải đấu"), compGrid) });
         tabs.Items.Add(new TabItem { Header = Loc.T("Nations", "Quốc gia"), Content = OriginTheme.Card(Loc.T("Nations", "Liên đoàn & Youth Rating"), natGrid) });
         tabs.Items.Add(new TabItem { Header = Loc.T("Stadiums", "Sân vận động"), Content = OriginTheme.Card(Loc.T("Stadiums", "Hệ thống sân vận động"), stadGrid) });
@@ -82,10 +127,18 @@ public sealed class ClubsAndWorldView : UserControl
         };
     }
 
-    public void RefreshAll()
+    public void RefreshAll() => ApplyClubFilter();
+
+    void ApplyClubFilter()
     {
-        _clubsList.ItemsSource = _state.World.Clubs;
-        _clubsList.SelectedItem = _state.TargetClub ?? _state.World.Clubs.FirstOrDefault();
+        string q = _clubSearchBox.Text?.Trim() ?? "";
+        var clubs = _state.World.Clubs
+            .Where(c => string.IsNullOrEmpty(q)
+                     || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                     || c.CompetitionName.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        _clubsList.ItemsSource = clubs;
+        _clubsList.SelectedItem = clubs.FirstOrDefault(c => c.Id == _state.SelectedClubId) ?? clubs.FirstOrDefault();
     }
 
     void ShowClub(ClubEntity club)
@@ -125,6 +178,20 @@ public sealed class ClubsAndWorldView : UserControl
         foreach (var r in risks)
             riskStack.Children.Add(new TextBlock { Text = $"• {(Loc.IsVi ? r.TitleVi : r.TitleEn)}: {(Loc.IsVi ? r.DetailVi : r.DetailEn)}", FontSize = 12, Foreground = r.Severity == "Ok" ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber, TextWrapping = TextWrapping.Wrap });
 
+        var starsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        foreach (var star in _state.SquadOf(club).OrderByDescending(p => p.Ca).Take(5))
+        {
+            var sb = new Button
+            {
+                Content = $"{star.DisplayName} · {star.PrimaryPositionCode()} (CA {star.Ca}/PA {star.Pa})",
+                Classes = { "chip" },
+                Height = 28,
+            };
+            PlayerEntity capturedStar = star;
+            sb.Click += (_, _) => _openPlayer?.Invoke(capturedStar);
+            starsWrap.Children.Add(sb);
+        }
+
         _clubDetail.Content = OriginTheme.Card($"{club.Name} ({club.ShortName}) · {club.CompetitionName}", new StackPanel
         {
             Spacing = 10,
@@ -144,6 +211,7 @@ public sealed class ClubsAndWorldView : UserControl
                     },
                 },
                 OriginTheme.Card(Loc.T("Squad Risk Audit", "Cảnh báo rủi ro đội hình"), riskStack),
+                OriginTheme.Card(Loc.T("Top 5 Squad Stars (click to edit)", "Top 5 Ngôi sao CLB (bấm để mở hồ sơ)"), starsWrap),
             },
         });
     }
@@ -153,6 +221,11 @@ public sealed class ClubsAndWorldView : UserControl
         Spacing = 3,
         Children = { new TextBlock { Text = label, FontSize = 11.5, Foreground = OriginTheme.TextMuted }, c },
     };
+
+    sealed record StaffRowVm(string Name, string Role, string Club, short Ca, short Pa, string Formation);
+    sealed record CompRowVm(string Name, string ShortName, string Nation, short Reputation);
+    sealed record NationRowVm(string Name, string ShortName, short YouthRating, int FifaRanking, float FifaPoints);
+    sealed record StadiumRowVm(string Name, string Club, int Capacity, int Seating);
 }
 
 /// <summary>Scouting Hub: Wonderkids, Moneyball Recruitment Radar, Youth Intake Radar, and Multi-Bucket Shortlist Matrix.</summary>
