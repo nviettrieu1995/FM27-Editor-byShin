@@ -351,11 +351,29 @@ public sealed class TacticsRatingView : UserControl
         pitch.RenderAssignments(mySum.Picks, -1, null, true);
         var pitchCard = OriginTheme.Card($"{Loc.T("Formation & Roles", "Đội hình & Vai trò")} ({mySum.FormationName})", pitch);
 
-        var roleFitStack = new StackPanel { Spacing = 5 };
+        var roleFitStack = new StackPanel { Spacing = 2 };
         foreach (var pick in mySum.Picks.OrderByDescending(x => x.StarterScore))
         {
             string lbl = pick.Starter is null ? pick.Role.ShortLabel : $"{pick.Starter.LastName} · {pick.Role.ShortLabel}";
-            roleFitStack.Children.Add(MetricBar.Row(lbl, pick.StarterScore, $"{pick.StarterScore:0}", 100, labelWidth: 165));
+            var metricRow = MetricBar.Row(lbl, pick.StarterScore, $"{pick.StarterScore:0}", 100, labelWidth: 165);
+            if (pick.Starter is { } st && _openPlayer is not null)
+            {
+                var fitBtn = new Button
+                {
+                    Content = metricRow,
+                    Classes = { "nav-btn" },
+                    Padding = new Thickness(4, 2),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                };
+                PlayerEntity targetSt = st;
+                fitBtn.Click += (_, _) => _openPlayer(targetSt);
+                roleFitStack.Children.Add(fitBtn);
+            }
+            else
+            {
+                roleFitStack.Children.Add(metricRow);
+            }
         }
         var fitCard = OriginTheme.Card(Loc.T("Role Suitability (High to Low)", "Độ hợp vai trò (cao xuống thấp)"), roleFitStack);
 
@@ -391,6 +409,40 @@ public sealed class TacticsRatingView : UserControl
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Attack vs Avg", "Tấn công vs TB"), mySum.AttackScore, $"{mySum.AttackScore:0.0} / {hub.AvgAttackScore:0.0}", 100, OriginTheme.AccentCyan, 145));
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Defence vs Avg", "Phòng ngự vs TB"), mySum.DefenceScore, $"{mySum.DefenceScore:0.0} / {hub.AvgDefenceScore:0.0}", 100, OriginTheme.AccentEmerald, 145));
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Style Cohesion", "Độ hợp lối đá"), mySum.StyleFitScore, $"{mySum.StyleFitScore:0.0}", 100, OriginTheme.AccentViolet, 145));
+
+        var podiumWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+        var top3Clubs = hub.ScatterClubs.OrderByDescending(c => c.OverallScore).Take(3).ToArray();
+        for (int rankIdx = 0; rankIdx < top3Clubs.Length; rankIdx++)
+        {
+            var c = top3Clubs[rankIdx];
+            IBrush rankAccent = rankIdx == 0 ? OriginTheme.AccentEmerald : rankIdx == 1 ? OriginTheme.AccentCyan : OriginTheme.AccentAmber;
+            podiumWrap.Children.Add(new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = c.IsTargetClub ? OriginTheme.AccentEmerald : OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 4),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new TextBlock { Text = $"#{rankIdx + 1}", FontSize = 11, FontWeight = FontWeight.Black, Foreground = rankAccent, VerticalAlignment = VerticalAlignment.Center },
+                        new ClubCrestControl(c.ClubId, c.ClubName, c.ShortName, 18),
+                        new TextBlock { Text = c.ShortName.Length > 0 ? c.ShortName : c.ClubName, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = $"{c.OverallScore:0.0}", FontSize = 11.5, FontWeight = FontWeight.Bold, Foreground = rankAccent, VerticalAlignment = VerticalAlignment.Center },
+                    },
+                },
+            });
+        }
+        if (top3Clubs.Length > 0)
+        {
+            leagueRankStack.Children.Add(OriginTheme.SectionDivider());
+            leagueRankStack.Children.Add(new TextBlock { Text = Loc.T("LEAGUE TOP 3 LEADERS", "TOP 3 ĐỘI MẠNH NHẤT GIẢI"), FontSize = 9.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted, LetterSpacing = 0.6 });
+            leagueRankStack.Children.Add(podiumWrap);
+        }
 
         var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,1.3*"), ColumnSpacing = 10 };
         bottomRow.Children.Add(OriginTheme.Card(Loc.T("5-Axis Tactical Radar", "Radar năng lực chiến thuật"), radar5));
@@ -1187,13 +1239,25 @@ public sealed class TacticsRatingView : UserControl
                 OriginTheme.AccentCyan,
                 42,
                 showPositionBadge: true));
+            Control nameCtrl = standoutPlayer is not null && _openPlayer is not null
+                ? new Button
+                {
+                    Content = new TextBlock { Text = s.PlayerName, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, TextTrimming = TextTrimming.CharacterEllipsis },
+                    Classes = { "nav-btn" },
+                    Padding = new Thickness(2, 0),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                }
+                : new TextBlock { Text = s.PlayerName, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, TextTrimming = TextTrimming.CharacterEllipsis };
+            if (nameCtrl is Button stBtn && standoutPlayer is { } targetStandout)
+                stBtn.Click += (_, _) => _openPlayer?.Invoke(targetStandout);
+
             var standoutMeta = new StackPanel
             {
                 Spacing = 2,
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new TextBlock { Text = s.PlayerName, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, TextTrimming = TextTrimming.CharacterEllipsis },
+                    nameCtrl,
                     OriginTheme.Pill(Loc.T("Standout", "Nổi bật"), OriginTheme.AccentEmerald, 9.5),
                 },
             };

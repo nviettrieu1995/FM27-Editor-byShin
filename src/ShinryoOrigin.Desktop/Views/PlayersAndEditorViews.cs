@@ -91,10 +91,10 @@ public sealed class PlayersBrowserView : UserControl
             });
 
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 148 });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(78) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(62) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(108) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc tịch"), Binding = new Binding(nameof(PlayerRowVm.Nation)), Width = new DataGridLength(114) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(86) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(68) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(112) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc tịch"), Binding = new Binding(nameof(PlayerRowVm.Nation)), Width = new DataGridLength(118) });
         _grid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding(nameof(PlayerRowVm.Ca)), Width = new DataGridLength(60) });
         _grid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding(nameof(PlayerRowVm.Pa)), Width = new DataGridLength(60) });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding(nameof(PlayerRowVm.ValueText)), Width = new DataGridLength(90) });
@@ -623,7 +623,22 @@ public sealed class PlayerProfileEditorView : UserControl
         var posMap = new PositionMapControl(380);
         posMap.SetPlayer(_player);
         var posWrap = new WrapPanel { ItemSpacing = 10, LineSpacing = 8 };
+        var naturalSummaryWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         var posNuds = new List<(PositionSlot Slot, NumericUpDown Nud, Border Pill)>();
+
+        void RefreshNaturalSummary()
+        {
+            naturalSummaryWrap.Children.Clear();
+            var nat = Enum.GetValues<PositionSlot>().Where(sl => _player.GetPos(sl) >= 18).ToArray();
+            if (nat.Length == 0)
+            {
+                naturalSummaryWrap.Children.Add(OriginTheme.Pill(Loc.T("None >= 18", "Chưa có vị trí >= 18"), OriginTheme.TextMuted, 11));
+                return;
+            }
+            foreach (var sl in nat)
+                naturalSummaryWrap.Children.Add(OriginTheme.Pill($"{EnumCatalog.ShortPosCode(sl)} · {_player.GetPos(sl)}", OriginTheme.AccentEmerald, 11));
+        }
+
         foreach (PositionSlot slot in Enum.GetValues<PositionSlot>())
         {
             int cur = _player.GetPos(slot);
@@ -636,6 +651,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 {
                     _player.Positions[(int)capturedSlot] = (byte)Math.Clamp((int)d, 1, 20);
                     posMap.SetPlayer(_player);
+                    RefreshNaturalSummary();
                 }
             };
             posNuds.Add((capturedSlot, posNud, famPill));
@@ -649,20 +665,53 @@ public sealed class PlayerProfileEditorView : UserControl
                 Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { famPill, posNud } },
             });
         }
-        var allNaturalBtn = new Button { Content = Loc.T("All Positions Natural (20)", "Đặt tất cả 14 vị trí = 20"), Height = 28 };
-        allNaturalBtn.Click += (_, _) =>
+        RefreshNaturalSummary();
+
+        void ApplyPosPreset(IEnumerable<PositionSlot> slots, string toastEn, string toastVi)
         {
-            foreach (var (s, nud, _) in posNuds)
+            foreach (var sl in slots)
             {
-                _player.Positions[(int)s] = 20;
-                nud.Value = 20;
+                _player.Positions[(int)sl] = 20;
+                var match = posNuds.FirstOrDefault(x => x.Slot == sl);
+                if (match.Nud is not null) match.Nud.Value = 20;
             }
             posMap.SetPlayer(_player);
-            _state.NotifyToast(Loc.T("All 14 positions set to Natural (20).", "Đã đặt cả 14 vị trí lên mức Tự nhiên (20)."));
-        };
+            RefreshNaturalSummary();
+            _state.NotifyToast(Loc.T(toastEn, toastVi));
+        }
+
+        var allNaturalBtn = new Button { Content = Loc.T("All Positions Natural (20)", "Đặt tất cả 14 vị trí = 20"), Height = 28, Classes = { "accent" } };
+        allNaturalBtn.Click += (_, _) => ApplyPosPreset(Enum.GetValues<PositionSlot>(), "All 14 positions set to Natural (20).", "Đã đặt cả 14 vị trí lên mức Tự nhiên (20).");
+
+        var presetFront3Btn = new Button { Content = Loc.T("Front 3 (AML/ST/AMR)", "Bộ ba công (AML/ST/AMR)"), Classes = { "chip" }, Height = 26 };
+        presetFront3Btn.Click += (_, _) => ApplyPosPreset([PositionSlot.AttackingMidLeft, PositionSlot.Striker, PositionSlot.AttackingMidRight], "Front 3 set to 20.", "Đã đặt AML/ST/AMR = 20.");
+
+        var presetMidBtn = new Button { Content = Loc.T("Midfield Trio (DM/MC/AMC)", "Tuyến giữa (DM/MC/AMC)"), Classes = { "chip" }, Height = 26 };
+        presetMidBtn.Click += (_, _) => ApplyPosPreset([PositionSlot.DefensiveMidfielder, PositionSlot.MidfielderCentral, PositionSlot.AttackingMidCentral], "Midfield trio set to 20.", "Đã đặt DM/MC/AMC = 20.");
+
+        var presetBackBtn = new Button { Content = Loc.T("Back 4 (DL/DC/DR)", "Hàng thủ (DL/DC/DR)"), Classes = { "chip" }, Height = 26 };
+        presetBackBtn.Click += (_, _) => ApplyPosPreset([PositionSlot.DefenderLeft, PositionSlot.DefenderCentral, PositionSlot.DefenderRight], "Back line set to 20.", "Đã đặt DL/DC/DR = 20.");
+
+        var presetWbBtn = new Button { Content = Loc.T("Wingbacks (WBL/WBR)", "Hậu vệ biên (WBL/WBR)"), Classes = { "chip" }, Height = 26 };
+        presetWbBtn.Click += (_, _) => ApplyPosPreset([PositionSlot.WingBackLeft, PositionSlot.WingBackRight], "Wingbacks set to 20.", "Đã đặt WBL/WBR = 20.");
+
         var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.05*,1.15*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
         posSplit.Children.Add(OriginTheme.Card(Loc.T("2D Position Familiarity Pitch", "Bản đồ 14 vị trí trên sân"), posMap));
-        var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity (1-20)", "Chỉnh độ quen 14 vị trí (1-20)"), new StackPanel { Spacing = 10, Children = { allNaturalBtn, posWrap } });
+        var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity (1-20)", "Chỉnh độ quen 14 vị trí (1-20)"), new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                allNaturalBtn,
+                posWrap,
+                OriginTheme.SectionDivider(),
+                new TextBlock { Text = Loc.T("QUICK POSITIONAL PRESETS", "MẪU VỊ TRÍ NHANH"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentCyan },
+                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { presetFront3Btn, presetMidBtn, presetBackBtn, presetWbBtn } },
+                OriginTheme.SectionDivider(),
+                new TextBlock { Text = Loc.T("NATURAL POSITIONS (18–20)", "VỊ TRÍ SỞ TRƯỜNG (18–20)"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentEmerald },
+                naturalSummaryWrap,
+            },
+        });
         Grid.SetColumn(posRightCard, 1);
         posSplit.Children.Add(posRightCard);
 

@@ -188,9 +188,43 @@ public sealed class CandidateReviewDialog : Window
         Grid.SetColumn(candTraitPanel, 1);
         traitsGrid.Children.Add(candTraitPanel);
 
-        var topRolesWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        foreach (var tr in report.CandidateTopRoles)
-            topRolesWrap.Children.Add(OriginTheme.Pill($"{tr.Role.ShortLabel} · {tr.Score:0.0} ({tr.Grade})", OriginTheme.ScoreBrush(tr.Score), 12));
+        var topRolesGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 10 };
+        var top3Roles = report.CandidateTopRoles.Take(3).ToArray();
+        for (int ri = 0; ri < top3Roles.Length; ri++)
+        {
+            var tr = top3Roles[ri];
+            IBrush rColor = OriginTheme.ScoreBrush(tr.Score);
+            var roleCard = new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = ri == 0 ? rColor : OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(10, 8),
+                Child = new StackPanel
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        new TextBlock { Text = tr.Role.DisplayName(vi), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new Grid
+                        {
+                            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                            ColumnSpacing = 8,
+                            Children =
+                            {
+                                new TextBlock { Text = $"{tr.Score:0.0}", FontSize = 16, FontWeight = FontWeight.Black, Foreground = rColor, VerticalAlignment = VerticalAlignment.Center },
+                                new Border(),
+                                SetColSimple(OriginTheme.GradeBadge(tr.Grade, 11), 2),
+                            },
+                        },
+                        new MetricBar(tr.Score, 100, rColor) { Height = 6 },
+                    },
+                },
+            };
+            Grid.SetColumn(roleCard, ri);
+            topRolesGrid.Children.Add(roleCard);
+        }
 
         var tab2Content = new StackPanel
         {
@@ -198,7 +232,7 @@ public sealed class CandidateReviewDialog : Window
             Children =
             {
                 traitsGrid,
-                OriginTheme.Card(Loc.T("Top 3 FM27 Roles for Candidate", "Top 3 vai trò FM27 hợp nhất cho ứng viên"), topRolesWrap),
+                OriginTheme.Card(Loc.T("Top 3 FM27 Roles for Candidate", "Top 3 vai trò FM27 hợp nhất cho ứng viên"), topRolesGrid),
             },
         };
 
@@ -270,6 +304,7 @@ public sealed class CandidateReviewDialog : Window
     }
 
     static Control SetRow(Control c, int row) { Grid.SetRow(c, row); return c; }
+    static Control SetColSimple(Control c, int col) { Grid.SetColumn(c, col); return c; }
 
     static Border PlayerHeaderCluster(string tag, PlayerEntity? p, double roleScore, IBrush accent, DateOnly refDate)
     {

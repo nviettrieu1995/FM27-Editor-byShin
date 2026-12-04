@@ -162,7 +162,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v2.0", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v2.1", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -666,11 +666,33 @@ public sealed class MainShellWindow : Window
             rows.Children.Add(r);
         }
 
+        var gfxCount = MediaAssetResolver.SearchRoots().Count;
+        string gfxInfo = !string.IsNullOrWhiteSpace(MediaAssetResolver.CustomDirectory)
+            ? MediaAssetResolver.CustomDirectory!
+            : (gfxCount > 0 ? Loc.T($"Auto-detected {gfxCount} FM graphics folder(s)", $"Tự nhận diện {gfxCount} thư mục ảnh FM") : Loc.T("Built-in Studio Vector Portraits & Crests", "Đang dùng chân dung & crest studio vector nội bộ"));
+
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v2.1", new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Loc.T(
+                        $"Built completely from scratch under the MIT License with zero bundled third-party offsets.\n• Local Data Vault: {OriginPaths.DataDirectory}\n• FM Graphics Pack: {gfxInfo}",
+                        $"Xây dựng mới hoàn toàn dưới giấy phép MIT, không chứa mã hay bảng offset từ bên thứ ba.\n• Thư mục dữ liệu cục bộ: {OriginPaths.DataDirectory}\n• Ảnh & Logo FM: {gfxInfo}"),
+                    FontSize = 12,
+                    Foreground = OriginTheme.TextSecondary,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            },
+        }, OriginTheme.AccentCyan);
+
         var closeBtn = new Button { Content = Loc.T("Close", "Đóng"), Classes = { "accent" }, Height = 30, HorizontalAlignment = HorizontalAlignment.Right };
         var dlg = new Window
         {
             Title = Loc.T("Keyboard Shortcuts & Clean-Room Architecture", "Phím tắt & Thông tin ShinryoFM27-Origin"),
-            Width = 540,
+            Width = 560,
             SizeToContent = SizeToContent.Height,
             Background = OriginTheme.CanvasBg,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -680,16 +702,8 @@ public sealed class MainShellWindow : Window
                 Spacing = 12,
                 Children =
                 {
+                    aboutHero,
                     OriginTheme.Card(Loc.T("Keyboard Shortcuts", "Phím tắt thao tác nhanh"), rows),
-                    OriginTheme.Card(Loc.T("100% Clean-Room MIT Architecture", "Kiến trúc Clean-Room MIT"), new TextBlock
-                    {
-                        Text = Loc.T(
-                            $"Built completely from scratch under the MIT License.\nZero third-party offsets bundled. External profiles, tactic vaults & shortlists are stored locally in:\n{OriginPaths.DataDirectory}",
-                            $"Xây dựng mới hoàn toàn dưới giấy phép MIT, không chứa mã hay bảng offset từ bên thứ ba.\nHồ sơ người dùng, thư viện chiến thuật & shortlist được lưu cục bộ tại:\n{OriginPaths.DataDirectory}"),
-                        FontSize = 12,
-                        Foreground = OriginTheme.TextMuted,
-                        TextWrapping = TextWrapping.Wrap,
-                    }),
                     closeBtn,
                 },
             },
