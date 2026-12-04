@@ -23,6 +23,7 @@ public sealed class LiveToolsView : UserControl
     readonly TextBlock _freezeStatus = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
     readonly TextBlock _freezeEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
     readonly TextBlock _ledgerEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
+    readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
 
     CalibrationReport? _lastReport;
 
@@ -83,7 +84,7 @@ public sealed class LiveToolsView : UserControl
             },
         };
 
-        var calCard = OriginTheme.Card(
+        var calCard = OriginTheme.HeroCard(
             Loc.T("Clean-Room Runtime Auto-Calibrator (PE32+ -> MSVC RTTI -> Vtable -> Vector Roots)", "Bộ tự động hiệu chuẩn bộ nhớ (PE32+ -> MSVC RTTI -> Vtable -> Vector Roots)"),
             new StackPanel
             {
@@ -107,7 +108,8 @@ public sealed class LiveToolsView : UserControl
                     _profileStatus,
                     _scanLogBox,
                 },
-            });
+            },
+            OriginTheme.AccentCyan);
 
         _autoFreezeCheck.IsCheckedChanged += (_, _) =>
         {
@@ -196,6 +198,7 @@ public sealed class LiveToolsView : UserControl
                 Children =
                 {
                     new TextBlock { Text = Loc.T("Live Tools, Calibration & Memory Ledger", "Công cụ Live, Tự động hiệu chuẩn & Lịch sử sửa"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                    _kpiStrip,
                     calCard,
                     bottomRow,
                 },
@@ -224,6 +227,36 @@ public sealed class LiveToolsView : UserControl
         _ledgerList.ItemsSource = _state.Ledger.PendingPatches.Reverse().ToArray();
         _ledgerEmptyHint.IsVisible = _state.Ledger.PendingCount == 0;
         _ledgerList.IsVisible = _state.Ledger.PendingCount > 0;
+
+        bool isLive = _state.LiveSession is not null;
+        bool hasGfx = !string.IsNullOrWhiteSpace(MediaAssetResolver.CustomDirectory) && Directory.Exists(MediaAssetResolver.CustomDirectory);
+        _kpiStrip.Children.Clear();
+        _kpiStrip.Children.Add(OriginTheme.KpiTile(
+            Loc.T("Connection Mode", "Trạng thái kết nối"),
+            isLive ? Loc.T("Live RAM", "Live RAM") : "Sandbox Demo",
+            isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
+            Loc.T("Target: game_plugin.dll", "Mục tiêu: game_plugin.dll")));
+        var kProf = OriginTheme.KpiTile(
+            Loc.T("Memory Profile", "Hồ sơ bộ nhớ"),
+            exists ? Loc.T("Custom Loaded", "Đã nạp hồ sơ") : "Clean-Room",
+            exists ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
+            exists ? Loc.T("User-calibrated offsets", "Đã hiệu chuẩn cục bộ") : Loc.T("Zero bundled offsets", "Không chứa offset ngoài"));
+        Grid.SetColumn(kProf, 1);
+        _kpiStrip.Children.Add(kProf);
+        var kFrz = OriginTheme.KpiTile(
+            Loc.T("Active Freezes", "Đóng băng chỉ số"),
+            _state.Freezes.Entries.Count.ToString(),
+            _state.Freezes.Entries.Count > 0 ? OriginTheme.AccentAmber : OriginTheme.AccentCyan,
+            Loc.T("2s enforce loop", "Chu kỳ khóa 2 giây"));
+        Grid.SetColumn(kFrz, 2);
+        _kpiStrip.Children.Add(kFrz);
+        var kGfx = OriginTheme.KpiTile(
+            Loc.T("FM Graphics Pack", "Gói ảnh & Logo FM"),
+            hasGfx ? Loc.T("Linked", "Đã liên kết") : Loc.T("Auto / Vector", "Tự động / Vector"),
+            hasGfx ? OriginTheme.AccentEmerald : OriginTheme.AccentViolet,
+            hasGfx ? MediaAssetResolver.CustomDirectory : Loc.T("Vector studio fallback", "Chân dung studio vector"));
+        Grid.SetColumn(kGfx, 3);
+        _kpiStrip.Children.Add(kGfx);
     }
 
     void RunCalibrationScan()

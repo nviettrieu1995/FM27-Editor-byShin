@@ -162,7 +162,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v1.7", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v1.8", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -586,10 +586,14 @@ public sealed class MainShellWindow : Window
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<QuickJumpEntry>((e, _) =>
         {
             if (e is null) return new TextBlock();
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
-            row.Children.Add(OriginTheme.Pill(e.Tag, e.IsClub ? OriginTheme.AccentAmber : OriginTheme.AccentCyan, 10.5));
-            row.Children.Add(SetCol(new TextBlock { Text = $"{e.Name} · {e.Detail}", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis }, 1));
-            row.Children.Add(SetCol(new TextBlock { Text = e.Stat, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center }, 2));
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), ColumnSpacing = 9 };
+            Control mediaCtrl = e.Club is { } c
+                ? new ClubCrestControl(c, 24)
+                : new PlayerPortraitControl(e.Player!, OriginTheme.ScoreBrush(e.Player!.Ca / 2.0), 24, showPositionBadge: false);
+            row.Children.Add(mediaCtrl);
+            row.Children.Add(SetCol(OriginTheme.Pill(e.Tag, e.IsClub ? OriginTheme.AccentAmber : OriginTheme.AccentCyan, 10.5), 1));
+            row.Children.Add(SetCol(new TextBlock { Text = $"{e.Name} · {e.Detail}", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis }, 2));
+            row.Children.Add(SetCol(new TextBlock { Text = e.Stat, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center }, 3));
             return row;
         });
         input.TextChanged += (_, _) => Refresh(input.Text ?? "");

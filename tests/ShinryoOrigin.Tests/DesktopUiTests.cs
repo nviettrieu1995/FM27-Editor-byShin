@@ -102,6 +102,19 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "13-tactics-head-to-head.png"));
 
+            // Tab 2 (Improvements) & Tab 3 (Full XI) with PlayerPortraitControl
+            innerTabs.SelectedIndex = 2;
+            ForceLayout(shell);
+            Assert.NotEmpty(tactics.GetVisualDescendants().OfType<PlayerPortraitControl>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "20-tactics-improvements.png"));
+
+            innerTabs.SelectedIndex = 3;
+            ForceLayout(shell);
+            Assert.NotEmpty(tactics.GetVisualDescendants().OfType<PlayerPortraitControl>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "19-tactics-full-xi.png"));
+
             // Switch Tactics View inner TabControl to tab 4 (FM27 Deep Analysis & Data Hub), click an instruction tile & toggle Data Hub
             innerTabs.SelectedIndex = 4;
             ForceLayout(shell);
@@ -168,7 +181,8 @@ public class DesktopUiTests
             // Render Live Tools & Calibration Wizard (section 5)
             shell.SelectSection(5);
             ForceLayout(shell);
-            Assert.NotEmpty(shell.GetVisualDescendants().OfType<LiveToolsView>());
+            var liveTools = shell.GetVisualDescendants().OfType<LiveToolsView>().First();
+            Assert.Contains(liveTools.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Sandbox Demo");
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "06-live-tools.png"));
 
@@ -197,17 +211,23 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "16-player-bio-personality.png"));
 
-            // Render Scouting Hub (section 4)
+            // Render Scouting Hub (section 4) with Master-Detail PlayerSpotlightCard
             shell.SelectSection(4);
             ForceLayout(shell);
-            Assert.NotEmpty(shell.GetVisualDescendants().OfType<ScoutingHubView>());
+            var scoutingView = shell.GetVisualDescendants().OfType<ScoutingHubView>().First();
+            var scoutSpotlight = scoutingView.GetVisualDescendants().OfType<PlayerSpotlightCard>().First();
+            Assert.NotEmpty(scoutSpotlight.GetVisualDescendants().OfType<PlayerPortraitControl>());
+            Assert.NotEmpty(scoutSpotlight.GetVisualDescendants().OfType<HexRadarChart>());
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "08-scouting-hub.png"));
 
-            // Render Players Browser (section 0) & Clubs & World (section 1)
+            // Render Players Browser (section 0) with Master-Detail PlayerSpotlightCard & Clubs & World (section 1)
             shell.SelectSection(0);
             ForceLayout(shell);
-            Assert.NotEmpty(shell.GetVisualDescendants().OfType<PlayersBrowserView>());
+            var playersView = shell.GetVisualDescendants().OfType<PlayersBrowserView>().First();
+            var playerSpotlight = playersView.GetVisualDescendants().OfType<PlayerSpotlightCard>().First();
+            Assert.NotEmpty(playerSpotlight.GetVisualDescendants().OfType<PlayerPortraitControl>());
+            Assert.NotEmpty(playerSpotlight.GetVisualDescendants().OfType<HexRadarChart>());
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "09-players-browser.png"));
 

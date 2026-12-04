@@ -5,7 +5,7 @@
 ## Architecture
 - `ShinryoOrigin.Core` — Domain model (54 attributes, 48 traits, 14 positions, `PersonalityClassifier`), clean-room Win32 process memory engine (`Win32MemoryChannel` + `VirtualQueryEx`, `Fm27RuntimeScanner` PE32+ / MSVC x64 RTTI -> Vtable -> Static Root auto-calibrator, `Fm27BuildCatalog`, `Fm27LiveSession`, `TransactionLedger` Undo/Redo/MassEdit, `FreezeRegistry`), deterministic 20-club `SandboxWorldGenerator`, and isolated `%LocalApplicationData%\ShinryoFM27-Origin\` storage (`TacticVault`, `ShortlistVault` CSV/JSON, `PlayerNotesVault`, optional external `user-memory-profile.json`). Zero third-party offset tables bundled.
 - `ShinryoOrigin.Analytics` — 98 distinct FM27 Player Roles & Duties (`RoleCatalog`), owned Traits fit analyzer (`TraitFitEngine`), 12 formations + `.fmf` detector, 10 official FM27 presets + 7 mentalities, 4-phase & 23-instruction deep tactics engine, `TacticsDossierExporter` (`.md`), FM27 Data Hub league benchmarks (3 hexagonal team radars, 4-quadrant Attack-vs-Defence scatter, 5 standout player cards), and Scouting/Query parser (`Wonderkids U21`, `Youth Intake U18`, `98-role Moneyball`).
-- `ShinryoOrigin.Desktop` — Original Dark/Light Avalonia 11.3 desktop suite (`OriginTheme` 3-tier elevation + `HeroCard`, `PlayerPortraitControl` & `ClubCrestControl` with local FM facepack/logopack auto-resolver, `MetricBar`, `DuelBar`, `TacticalPitchControl`, `PositionMapControl`, `HexRadarChart`, `LeagueScatterChart`, 2-cluster `CandidateReviewDialog`, `SquadDepthMatrix`, `LiveToolsView`, everywhere 1-v-1 player compare, Data Hub Player Analysis, full VI/EN localization, toast feedback, and unified Command Palette).
+- `ShinryoOrigin.Desktop` — Original Dark/Light Avalonia 11.3 desktop suite (`OriginTheme` 3-tier elevation + `HeroCard`, `PlayerPortraitControl`, `ClubCrestControl`, & live `PlayerSpotlightCard` with local FM facepack/logopack auto-resolver, `MetricBar`, `DuelBar`, `TacticalPitchControl`, `PositionMapControl`, `HexRadarChart`, `LeagueScatterChart`, 2-cluster `CandidateReviewDialog`, `SquadDepthMatrix`, `LiveToolsView`, everywhere 1-v-1 player compare, Data Hub Player Analysis, full VI/EN localization, toast feedback, and unified Command Palette).
 
 ## Keyboard Shortcuts
 - `Ctrl+K` — Open unified Players & Clubs Command Palette (`Enter` open, `Esc` close)
@@ -18,5 +18,5 @@
 ```powershell
 dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release
-.\scripts\build-release.ps1 -Version 1.7.0
+.\scripts\build-release.ps1 -Version 1.8.0
 ```

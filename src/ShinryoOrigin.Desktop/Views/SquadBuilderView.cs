@@ -541,9 +541,23 @@ public sealed class SquadBuilderView : UserControl
             int age = p.AgeAt(_state.World.GameDate);
             var btn = new Button
             {
-                Content = $"{p.DisplayName} ({score:0.0} · {age}y)",
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new PlayerPortraitControl(p, OriginTheme.ScoreBrush(score), 20, showPositionBadge: false),
+                        new TextBlock
+                        {
+                            Text = $"{p.DisplayName} ({score:0.0} · {age}y)",
+                            VerticalAlignment = VerticalAlignment.Center,
+                        },
+                    },
+                },
                 Classes = { "chip" },
-                Height = 26,
+                Height = 28,
+                Padding = new Thickness(6, 2, 10, 2),
                 HorizontalAlignment = HorizontalAlignment.Left,
             };
             if (score < 50) btn.BorderBrush = OriginTheme.AccentRed;

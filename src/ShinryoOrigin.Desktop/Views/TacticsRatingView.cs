@@ -21,15 +21,15 @@ public sealed class TacticsRatingView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity>? _openPlayer;
-    readonly ComboBox _myClubBox = new() { MinWidth = 112, MaxWidth = 148, Height = 28 };
-    readonly ComboBox _myFormationBox = new() { MinWidth = 76, Height = 28 };
-    readonly ComboBox _myPresetBox = new() { MinWidth = 112, MaxWidth = 138, Height = 28 };
-    readonly ComboBox _myMentalityBox = new() { MinWidth = 112, MaxWidth = 136, Height = 28 };
+    readonly ComboBox _myClubBox = new() { MinWidth = 104, MaxWidth = 132, Height = 28 };
+    readonly ComboBox _myFormationBox = new() { MinWidth = 74, Height = 28 };
+    readonly ComboBox _myPresetBox = new() { MinWidth = 106, MaxWidth = 128, Height = 28 };
+    readonly ComboBox _myMentalityBox = new() { MinWidth = 136, MaxWidth = 166, Height = 28 };
     readonly CheckBox _optRoleCheck = new() { VerticalAlignment = VerticalAlignment.Center };
 
-    readonly ComboBox _oppClubBox = new() { MinWidth = 112, MaxWidth = 148, Height = 28 };
-    readonly ComboBox _oppFormationBox = new() { MinWidth = 76, Height = 28 };
-    readonly ComboBox _oppPresetBox = new() { MinWidth = 112, MaxWidth = 136, Height = 28 };
+    readonly ComboBox _oppClubBox = new() { MinWidth = 104, MaxWidth = 132, Height = 28 };
+    readonly ComboBox _oppFormationBox = new() { MinWidth = 74, Height = 28 };
+    readonly ComboBox _oppPresetBox = new() { MinWidth = 106, MaxWidth = 128, Height = 28 };
     readonly ContentControl _myCrestHost = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly ContentControl _oppCrestHost = new() { VerticalAlignment = VerticalAlignment.Center };
 
@@ -543,6 +543,20 @@ public sealed class TacticsRatingView : UserControl
                 actionRow.Children.Add(pBtn);
             }
 
+            var weakHead = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+            if (pick.Starter is { } starterP)
+                weakHead.Children.Add(new PlayerPortraitControl(starterP, OriginTheme.ScoreBrush(pick.StarterScore), 36, showPositionBadge: true));
+            weakHead.Children.Add(SetCol(new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = $"{pick.Slot.Label} · {pick.Role.ShortLabel}: {pick.Starter?.DisplayName ?? "-"} ({pick.StarterScore:0.0})", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
+                    new TextBlock { Text = Loc.T("Click a market target to open profile:", "Bấm ứng viên thị trường để mở hồ sơ:"), FontSize = 11.5, Foreground = OriginTheme.TextMuted },
+                },
+            }, 1));
+
             weakBox.Children.Add(new Border
             {
                 Background = OriginTheme.SurfaceBg,
@@ -552,11 +566,10 @@ public sealed class TacticsRatingView : UserControl
                 Padding = new Thickness(10, 8),
                 Child = new StackPanel
                 {
-                    Spacing = 5,
+                    Spacing = 6,
                     Children =
                     {
-                        new TextBlock { Text = $"{pick.Slot.Label} · {pick.Role.ShortLabel}: {pick.Starter?.DisplayName ?? "-"} ({pick.StarterScore:0.0})", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
-                        new TextBlock { Text = Loc.T("Click a market target to open profile:", "Bấm ứng viên thị trường để mở hồ sơ:"), FontSize = 11.5, Foreground = OriginTheme.TextMuted },
+                        weakHead,
                         actionRow,
                     },
                 },
@@ -597,7 +610,7 @@ public sealed class TacticsRatingView : UserControl
             Padding = new Thickness(10, 6),
             Child = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("56,175,115,120,*,190"),
+                ColumnDefinitions = new ColumnDefinitions("48,210,96,118,*,175"),
                 ColumnSpacing = 10,
                 Children =
                 {
@@ -618,7 +631,7 @@ public sealed class TacticsRatingView : UserControl
                 ? "-"
                 : TraitFitEngine.EvaluateForSlot(p, pick.Slot.Position, pick.Role, mySum.Preset).SummaryText(vi);
 
-            Control playerCell = p is not null && _openPlayer is not null
+            Control playerBtnOrName = p is not null && _openPlayer is not null
                 ? new Button
                 {
                     Content = p.DisplayName,
@@ -629,11 +642,24 @@ public sealed class TacticsRatingView : UserControl
                 }
                 : new TextBlock { Text = p?.DisplayName ?? Loc.T("Unassigned", "Trống"), FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
 
-            if (playerCell is Button pBtn && p is not null)
+            if (playerBtnOrName is Button pBtn && p is not null)
             {
                 PlayerEntity target = p;
                 pBtn.Click += (_, _) => _openPlayer?.Invoke(target);
             }
+
+            Control playerCell = p is not null
+                ? new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 7,
+                    Children =
+                    {
+                        new PlayerPortraitControl(p, OriginTheme.ScoreBrush(pick.StarterScore), 28, showPositionBadge: false),
+                        playerBtnOrName,
+                    },
+                }
+                : playerBtnOrName;
 
             var fitGauge = new Grid
             {
@@ -655,7 +681,7 @@ public sealed class TacticsRatingView : UserControl
                 Padding = new Thickness(10, 6),
                 Child = new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("56,175,115,120,*,190"),
+                    ColumnDefinitions = new ColumnDefinitions("48,210,96,118,*,175"),
                     ColumnSpacing = 10,
                     Children =
                     {
