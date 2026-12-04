@@ -3,6 +3,8 @@ using System.Text;
 
 namespace ShinryoOrigin.Core.Memory;
 
+public readonly record struct MemoryRegionInfo(ulong BaseAddress, ulong Size, bool IsWritable);
+
 /// <summary>Abstract byte-level memory channel to either a live Windows process or a deterministic synthetic RAM test image.</summary>
 public interface IMemoryChannel : IDisposable
 {
@@ -13,6 +15,7 @@ public interface IMemoryChannel : IDisposable
 
     bool TryReadBytes(ulong address, Span<byte> buffer);
     bool TryWriteBytes(ulong address, ReadOnlySpan<byte> data);
+    IReadOnlyList<MemoryRegionInfo> EnumerateReadableRegions();
 }
 
 public static class MemoryChannelExtensions
@@ -217,6 +220,9 @@ public sealed class SyntheticMemoryChannel(ulong moduleBase, uint moduleSize, ui
         ((IMemoryChannel)this).WriteUInt64(structAddr, bufferAddress);
         ((IMemoryChannel)this).WriteUInt64(pointerSlotAddress, structAddr);
     }
+
+    public IReadOnlyList<MemoryRegionInfo> EnumerateReadableRegions() =>
+        _blocks.Select(kv => new MemoryRegionInfo(kv.Key, (ulong)kv.Value.Length, true)).ToArray();
 
     public void Dispose() => _blocks.Clear();
 }

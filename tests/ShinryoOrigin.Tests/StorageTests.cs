@@ -58,6 +58,17 @@ public class StorageTests
             var world = SandboxWorldGenerator.Create();
             string csv = ShortlistVault.ExportPlayersCsv(world.Players.Take(5), world.GameDate);
             Assert.Contains("ID,Name,Age,Nation,Club,Pos,CA,PA,ValueEUR,WageEUR", csv);
+
+            string customId = sl.CreateBucket("Wonderkids U21");
+            sl.AddPlayer(customId, world.Players[0].Id);
+            Assert.Contains(sl.LoadBuckets(), x => x.Id == customId && x.PlayerIds.Contains(world.Players[0].Id));
+
+            string json = ShortlistVault.ExportPlayersJson(world.Players.Take(3), world.GameDate);
+            Assert.Contains(world.Players[0].DisplayName, json);
+            Assert.Contains("\"ca\":", json);
+
+            Assert.True(sl.DeleteBucket(customId));
+            Assert.DoesNotContain(sl.LoadBuckets(), x => x.Id == customId);
         }
         finally
         {

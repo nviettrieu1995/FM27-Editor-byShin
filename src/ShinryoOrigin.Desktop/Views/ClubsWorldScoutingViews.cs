@@ -177,15 +177,16 @@ public sealed class ScoutingHubView : UserControl
 
     public void RefreshAll()
     {
+        // Tab 1: Wonderkids U21
         var wkGrid = MakeGrid();
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(190) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding("Age"), Width = new DataGridLength(55) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(145) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(55) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(55) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Growth", "Tiềm năng +"), Binding = new Binding("Headroom"), Width = new DataGridLength(85) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Best Role", "Vai trò tốt nhất"), Binding = new Binding("TopRole"), Width = new DataGridLength(110) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding("ValueLabel"), Width = new DataGridLength(90) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(195) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding("Age"), Width = new DataGridLength(72) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(150) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(68) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(68) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Growth", "Tiềm năng +"), Binding = new Binding("Headroom"), Width = new DataGridLength(115) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Best Role", "Vai trò tốt nhất"), Binding = new Binding("TopRole"), Width = new DataGridLength(135) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding("ValueLabel"), Width = new DataGridLength(95) });
 
         var wonderkids = ScoutingAnalytics.FindWonderkids(_state.World.Players, _state.World.GameDate, 21, 155);
         wkGrid.ItemsSource = wonderkids.Select(w => new WonderkidRowVm(w.Player, w.Player.DisplayName, w.Age, w.Player.ClubName, w.Player.Ca, w.Player.Pa, w.Headroom, w.TopRole, w.ValueLabel)).ToArray();
@@ -194,40 +195,144 @@ public sealed class ScoutingHubView : UserControl
             if (wkGrid.SelectedItem is WonderkidRowVm row) _openPlayer(row.Player);
         };
 
+        // Tab 2: Youth Intake U18 Radar (with Personality Archetype & Professionalism)
+        var youthGrid = MakeGrid();
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(190) });
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding("Age"), Width = new DataGridLength(72) });
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(145) });
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(68) });
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Det", "Quyết tâm"), Binding = new Binding("Det"), Width = new DataGridLength(105) });
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Prof", "Chuyên nghiệp"), Binding = new Binding("Prof"), Width = new DataGridLength(125) });
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Personality", "Tính cách"), Binding = new Binding("Personality"), Width = new DataGridLength(185) });
+
+        var youthList = ScoutingAnalytics.FindWonderkids(_state.World.Players, _state.World.GameDate, 18, 140);
+        youthGrid.ItemsSource = youthList.Select(w =>
+        {
+            var arch = PersonalityClassifier.Classify(w.Player);
+            return new YouthRowVm(w.Player, w.Player.DisplayName, w.Age, w.Player.ClubName, w.Player.Pa,
+                w.Player.GetAttr(Attr.Determination), w.Player.Personality[(int)PersonalityTrait.Professionalism],
+                Loc.IsVi ? arch.NameVi : arch.NameEn);
+        }).ToArray();
+        youthGrid.DoubleTapped += (_, _) =>
+        {
+            if (youthGrid.SelectedItem is YouthRowVm yr) _openPlayer(yr.Player);
+        };
+
+        // Tab 3: Interactive 98-role Moneyball Radar
         var mbGrid = MakeGrid();
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(190) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(140) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(185) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(135) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("RoleCode"), Width = new DataGridLength(80) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Score", "Điểm"), Binding = new Binding("RoleScore"), Width = new DataGridLength(75) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Asking €", "Giá €"), Binding = new Binding("Price"), Width = new DataGridLength(95) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding("Verdict"), Width = new DataGridLength(220) });
 
-        var stRole = RoleCatalog.Find("AF_A") ?? RoleCatalog.All[0];
-        var moneyball = ScoutingAnalytics.FindMoneyballTargets(_state.World.Players, PositionSlot.Striker, stRole, 45_000_000);
-        mbGrid.ItemsSource = moneyball.Select(m => new { Name = m.Player.DisplayName, Club = m.Player.ClubName, m.RoleCode, m.RoleScore, Price = $"€{m.Player.AskingPriceEur / 1_000_000.0:0.0}M", Verdict = Loc.IsVi ? m.VerdictVi : m.VerdictEn }).ToArray();
+        var posCombo = new ComboBox { ItemsSource = Enum.GetValues<PositionSlot>(), SelectedItem = PositionSlot.Striker, MinWidth = 140, Height = 30 };
+        var roleCombo = new ComboBox { ItemsSource = RoleCatalog.ForSlot(PositionSlot.Striker), SelectedIndex = 0, MinWidth = 220, Height = 30 };
+        roleCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RoleDefinition>((r, _) => new TextBlock { Text = r?.DisplayName(Loc.IsVi) ?? "" });
+        var maxPriceBox = new NumericUpDown { Minimum = 1, Maximum = 300, Value = 45, Width = 100, Height = 30 };
 
-        var slPanel = new StackPanel { Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
-        foreach (var bucket in _state.ShortlistVault.LoadBuckets())
+        void RefreshMoneyball()
         {
-            var playersInBucket = _state.World.Players.Where(p => bucket.PlayerIds.Contains(p.Id)).ToArray();
-            slPanel.Children.Add(OriginTheme.Card($"{bucket.Name} ({playersInBucket.Length})", new TextBlock
-            {
-                Text = playersInBucket.Length == 0
-                    ? Loc.T("Empty shortlist bucket. Open any player profile and click '+ Add to Shortlist'.", "Danh sách trống. Mở hồ sơ cầu thủ và bấm '+ Thêm vào Shortlist'.")
-                    : string.Join(" · ", playersInBucket.Select(p => $"{p.DisplayName} (CA {p.Ca}/PA {p.Pa})")),
-                Foreground = OriginTheme.TextSecondary,
-                TextWrapping = TextWrapping.Wrap,
-            }));
+            var slot = posCombo.SelectedItem is PositionSlot ps ? ps : PositionSlot.Striker;
+            var role = roleCombo.SelectedItem as RoleDefinition ?? RoleCatalog.DefaultForSlot(slot);
+            double maxEur = (double)(maxPriceBox.Value ?? 45) * 1_000_000.0;
+            var mb = ScoutingAnalytics.FindMoneyballTargets(_state.World.Players, slot, role, maxEur);
+            mbGrid.ItemsSource = mb.Select(m => new MoneyballRowVm(m.Player, m.Player.DisplayName, m.Player.ClubName, m.RoleCode, m.RoleScore, $"€{m.Player.AskingPriceEur / 1_000_000.0:0.0}M", Loc.IsVi ? m.VerdictVi : m.VerdictEn)).ToArray();
         }
+        posCombo.SelectionChanged += (_, _) =>
+        {
+            var slot = posCombo.SelectedItem is PositionSlot ps ? ps : PositionSlot.Striker;
+            roleCombo.ItemsSource = RoleCatalog.ForSlot(slot);
+            roleCombo.SelectedIndex = 0;
+            RefreshMoneyball();
+        };
+        roleCombo.SelectionChanged += (_, _) => RefreshMoneyball();
+        maxPriceBox.ValueChanged += (_, _) => RefreshMoneyball();
+        mbGrid.DoubleTapped += (_, _) => { if (mbGrid.SelectedItem is MoneyballRowVm mr) _openPlayer(mr.Player); };
+        RefreshMoneyball();
+
+        var mbBody = new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new WrapPanel
+                {
+                    ItemSpacing = 8, LineSpacing = 8,
+                    Children =
+                    {
+                        posCombo, roleCombo,
+                        new TextBlock { Text = Loc.T("Max Price (€M):", "Giá tối đa (€M):"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted },
+                        maxPriceBox,
+                    },
+                },
+                mbGrid,
+            },
+        };
+
+        // Tab 4: Interactive Shortlists + Create Bucket + Export CSV/JSON
+        var slListHost = new StackPanel { Spacing = 8 };
+        var newBucketBox = new TextBox { Watermark = Loc.T("New bucket name…", "Tên danh sách mới…"), Width = 200, Height = 30 };
+        var createBucketBtn = new Button { Content = Loc.T("Create Shortlist", "Tạo Shortlist"), Height = 30, Classes = { "accent" } };
+        var exportJsonBtn = new Button { Content = Loc.T("Export Primary JSON", "Xuất JSON"), Height = 30 };
+        var slStatus = new TextBlock { FontSize = 12, Foreground = OriginTheme.AccentEmerald, VerticalAlignment = VerticalAlignment.Center };
+
+        void RebuildShortlistBuckets()
+        {
+            slListHost.Children.Clear();
+            foreach (var bucket in _state.ShortlistVault.LoadBuckets())
+            {
+                var playersInBucket = _state.World.Players.Where(p => bucket.PlayerIds.Contains(p.Id)).ToArray();
+                var delBtn = new Button { Content = Loc.T("Delete", "Xóa"), Height = 26, IsVisible = bucket.Id != "primary" };
+                string bId = bucket.Id;
+                delBtn.Click += (_, _) => { _state.ShortlistVault.DeleteBucket(bId); RebuildShortlistBuckets(); };
+                slListHost.Children.Add(OriginTheme.Card($"{bucket.Name} ({playersInBucket.Length})", new TextBlock
+                {
+                    Text = playersInBucket.Length == 0
+                        ? Loc.T("Empty shortlist bucket. Open any player profile and click '+ Add to Shortlist'.", "Danh sách trống. Mở hồ sơ cầu thủ và bấm '+ Thêm vào Shortlist'.")
+                        : string.Join(" · ", playersInBucket.Select(p => $"{p.DisplayName} (CA {p.Ca}/PA {p.Pa})")),
+                    Foreground = OriginTheme.TextSecondary,
+                    TextWrapping = TextWrapping.Wrap,
+                }, headerRight: delBtn));
+            }
+        }
+        createBucketBtn.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(newBucketBox.Text)) return;
+            _state.ShortlistVault.CreateBucket(newBucketBox.Text);
+            newBucketBox.Text = "";
+            RebuildShortlistBuckets();
+        };
+        exportJsonBtn.Click += (_, _) =>
+        {
+            var b = _state.ShortlistVault.LoadBuckets().FirstOrDefault(x => x.Id == "primary");
+            var playersInBucket = _state.World.Players.Where(p => b?.PlayerIds.Contains(p.Id) == true).ToArray();
+            string path = ShinryoOrigin.Core.Storage.OriginPaths.File("shortlist-export.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, ShinryoOrigin.Core.Storage.ShortlistVault.ExportPlayersJson(playersInBucket, _state.World.GameDate));
+            slStatus.Text = Loc.T($"Exported JSON -> {path}", $"Đã xuất JSON -> {path}");
+        };
+        RebuildShortlistBuckets();
+
+        var slPanel = new StackPanel
+        {
+            Spacing = 10,
+            Margin = new Thickness(0, 8, 0, 0),
+            Children = { new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { newBucketBox, createBucketBtn, exportJsonBtn, slStatus } }, slListHost },
+        };
 
         _tabs.Items.Clear();
         _tabs.Items.Add(new TabItem { Header = Loc.T("Wonderkids U21", "Thần đồng U21"), Content = OriginTheme.Card(Loc.T("Top U21 Prospects (PA >= 155)", "Tài năng trẻ U21 tiềm năng cao"), wkGrid) });
-        _tabs.Items.Add(new TabItem { Header = Loc.T("Moneyball Radar", "Radar Moneyball (Giá hời)"), Content = OriginTheme.Card(Loc.T("High Role-Fit Value Targets (< €45M)", "Mục tiêu điểm Role cao · Giá dưới 45M €"), mbGrid) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Youth Intake U18", "Radar Lứa trẻ U18"), Content = OriginTheme.Card(Loc.T("U18 Regen & Youth Personality Radar", "Radar U18 · Quyết tâm & Tính cách"), youthGrid) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Moneyball Radar", "Radar Moneyball (98 Role)"), Content = OriginTheme.Card(Loc.T("Role-Specific Bargain Hunter", "Săn cầu thủ giá hời theo đúng vai trò FM27"), mbBody) });
         _tabs.Items.Add(new TabItem { Header = Loc.T("Shortlists", "Danh sách Shortlist"), Content = new ScrollViewer { Content = slPanel } });
         _tabs.SelectedIndex = 0;
     }
 
     sealed record WonderkidRowVm(PlayerEntity Player, string Name, int Age, string Club, short Ca, short Pa, int Headroom, string TopRole, string ValueLabel);
+    sealed record YouthRowVm(PlayerEntity Player, string Name, int Age, string Club, short Pa, int Det, byte Prof, string Personality);
+    sealed record MoneyballRowVm(PlayerEntity Player, string Name, string Club, string RoleCode, double RoleScore, string Price, string Verdict);
 
     static DataGrid MakeGrid() => new()
     {

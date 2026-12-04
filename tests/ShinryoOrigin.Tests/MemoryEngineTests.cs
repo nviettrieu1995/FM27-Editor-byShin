@@ -162,7 +162,7 @@ public class MemoryEngineTests
         var descriptors = Fm27RuntimeScanner.DiscoverRttiTypeDescriptors(ram, sections, ["PLAYER"]);
         var td = Assert.Single(descriptors);
         Assert.Equal(".?AVPLAYER_DATA@@", td.MangledName);
-        Assert.Equal(0x4100u, td.Rva);
+        Assert.Equal(0x4100u, td.DescriptorRva);
     }
 
     [Fact]
@@ -246,5 +246,109 @@ public class MemoryEngineTests
         Assert.True(world.Players.Count >= 440);
         Assert.Contains(world.Players, p => p.DisplayName == "Christian Pulisic");
         Assert.Contains(world.Players, p => p.DisplayName == "Kylian Mbappé");
+    }
+
+    [Fact]
+    public void RuntimeScannerResolvesMsvcVtablesAndStaticVectorRoots()
+    {
+        const ulong ModBase = 0x7FF7_0000_0000UL;
+        const uint PeTimestamp = 0x6700_1234u;
+        const uint ImageSize = 0x0040_0000u;
+        using var ram = new SyntheticMemoryChannel(ModBase, ImageSize, PeTimestamp);
+
+        // Minimal clean-room PE32+ header with .rdata (RVA 0x2000) and .data (RVA 0x4000)
+        ram.AllocateRegion(ModBase, 0x1000);
+        ram.WriteByte(ModBase + 0x00, (byte)'M');
+        ram.WriteByte(ModBase + 0x01, (byte)'Z');
+        ram.WriteInt32(ModBase + 0x3C, 0x80);
+        ram.WriteByte(ModBase + 0x80, (byte)'P');
+        ram.WriteByte(ModBase + 0x81, (byte)'E');
+        ram.WriteUInt16(ModBase + 0x80 + 6, 2);   // NumberOfSections
+        ram.WriteUInt16(ModBase + 0x80 + 20, 240); // SizeOfOptionalHeader
+
+        int secTable = 0x80 + 24 + 240;
+        byte[] rdataName = Encoding.ASCII.GetBytes(".rdata\0\0");
+        byte[] dataName = Encoding.ASCII.GetBytes(".data\0\0\0");
+        for (int i = 0; i < 8; i++)
+        {
+            ram.WriteByte(ModBase + (uint)(secTable + i), rdataName[i]);
+            ram.WriteByte(ModBase + (uint)(secTable + 40 + i), dataName[i]);
+        }
+        ram.WriteUInt32(ModBase + (uint)(secTable + 8), 0x1000);  // .rdata VSize
+        ram.WriteUInt32(ModBase + (uint)(secTable + 12), 0x2000); // .rdata VA
+        ram.WriteUInt32(ModBase + (uint)(secTable + 48), 0x1000); // .data VSize
+        ram.WriteUInt32(ModBase + (uint)(secTable + 52), 0x4000); // .data VA
+
+        ram.AllocateRegion(ModBase + 0x2000, 0x1000);
+        ram.AllocateRegion(ModBase + 0x4000, 0x1000);
+
+        // Synthetic TypeDescriptor at 0x2100 (name string at +0x10 -> 0x2110)
+        uint tdRva = 0x2100;
+        byte[] mangled = Encoding.ASCII.GetBytes(".?AVPLAYER@FM@@\0");
+        for (int i = 0; i < mangled.Length; i++)
+            ram.WriteByte(ModBase + 0x2110u + (uint)i, mangled[i]);
+
+        // Synthetic CompleteObjectLocator at 0x2200
+        uint colRva = 0x2200;
+        ram.WriteUInt32(ModBase + colRva + 0, 1);      // signature = 1 (x64)
+        ram.WriteUInt32(ModBase + colRva + 12, tdRva); // pTypeDescriptor RVA
+        ram.WriteUInt32(ModBase + colRva + 20, colRva); // pSelf RVA
+
+        // Synthetic vtable[-1] at 0x2300 -> vtable starts at 0x2308
+        uint vtableRva = 0x2308;
+        ram.WriteUInt64(ModBase + 0x2300, ModBase + colRva);
+
+        // Static pointer vector in .data at 0x4100 pointing to heap vector {begin, end} -> player object
+        ulong heapVec = 0x3000_0000UL;
+        ulong heapArr = 0x3001_0000UL;
+        ulong heapObj = 0x3002_0000UL;
+        ram.WriteUInt64(ModBase + 0x4100, heapVec);
+        ram.AllocateRegion(heapVec, 32);
+        ram.WriteUInt64(heapVec, heapArr);
+        ram.WriteUInt64(heapVec + 8, heapArr + 8);
+        ram.AllocateRegion(heapArr, 16);
+        ram.WriteUInt64(heapArr, heapObj);
+        ram.AllocateRegion(heapObj, 64);
+        ram.WriteUInt64(heapObj, ModBase + vtableRva);
+
+        // Synthetic packed GameDate anchor at .data + 0x200
+        var anchorDate = new DateOnly(2026, 9, 15);
+        ulong dateObj = 0x3003_0000UL;
+        ram.WriteUInt64(ModBase + 0x4200, dateObj);
+        ram.AllocateRegion(dateObj, 0x1000);
+        ram.WriteUInt32(dateObj + 0x40, SiBinaryCodec.EncodePackedDate(anchorDate));
+
+        var report = Fm27AutoCalibrator.CalibrateFromChannel(ram, new CalibrationAnchors(KnownGameDate: anchorDate));
+        Assert.Equal(2, report.Sections.Count);
+        Assert.Contains(report.TypeDescriptors, d => d.MangledName == ".?AVPLAYER@FM@@");
+        Assert.Contains(report.Vtables, v => v.VtableRva == vtableRva);
+        Assert.Contains(report.StaticVectors, s => s.RootRva == 0x4100u && s.FirstObjectVtableRva == vtableRva);
+        Assert.Contains(0x4200u, report.DateCandidateRvas);
+        Assert.Contains("0x2308", report.GeneratedProfileJson);
+    }
+
+    [Fact]
+    public void FreezeRegistryEnforcesPinnedValuesAgainstSyntheticRam()
+    {
+        using var ram = new SyntheticMemoryChannel(0x7FF7_0000_0000UL, 0x10000, 1);
+        ulong addr = 0x4000_0100UL;
+        ram.AllocateRegion(0x4000_0000UL, 0x1000);
+        ram.WriteInt16(addr, 6500);
+
+        var registry = new FreezeRegistry();
+        registry.AddOrReplace(new FreezeEntry(101, "Test Player", addr, TransactionLedger.Int16Bytes(10000), "Condition=100%"));
+        Assert.Single(registry.Entries);
+
+        int written = registry.Enforce(ram);
+        Assert.Equal(1, written);
+        Assert.Equal((short)10000, ram.ReadInt16(addr));
+
+        // Simulate game engine decaying condition back down, then freeze timer re-enforcing it
+        ram.WriteInt16(addr, 7200);
+        Assert.Equal(1, registry.Enforce(ram));
+        Assert.Equal((short)10000, ram.ReadInt16(addr));
+
+        registry.Remove(101);
+        Assert.Empty(registry.Entries);
     }
 }

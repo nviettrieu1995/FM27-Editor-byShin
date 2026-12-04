@@ -127,6 +127,27 @@ public class DesktopUiTests
                 SavePng(dlg, Path.Combine(previewDir, "05-candidate-review.png"));
             dlg.Close();
 
+            // Render Live Tools & Calibration Wizard (section 5)
+            shell.SelectSection(5);
+            ForceLayout(shell);
+            Assert.NotEmpty(shell.GetVisualDescendants().OfType<LiveToolsView>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "06-live-tools.png"));
+
+            // Render Player Profile Editor (open Pulisic)
+            shell.OpenPlayerProfile(pulisic);
+            ForceLayout(shell);
+            Assert.NotEmpty(shell.GetVisualDescendants().OfType<PlayerProfileEditorView>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "07-player-editor.png"));
+
+            // Render Scouting Hub (section 4)
+            shell.SelectSection(4);
+            ForceLayout(shell);
+            Assert.NotEmpty(shell.GetVisualDescendants().OfType<ScoutingHubView>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "08-scouting-hub.png"));
+
             shell.Close();
             HeadlessDispatcher.Pump();
         });

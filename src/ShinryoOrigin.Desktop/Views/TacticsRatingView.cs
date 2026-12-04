@@ -34,8 +34,13 @@ public sealed class TacticsRatingView : UserControl
     readonly Border _setupBar = new();
     readonly Button _toggleSetupBtn = new() { Height = 28 };
     readonly Button _vaultToggleBtn = new() { Height = 28 };
+    readonly Button _exportDossierBtn = new() { Height = 28 };
     readonly Border _vaultHost = new() { IsVisible = false };
 
+    ClubEntity? _lastClub;
+    TacticalReviewSummary? _lastSum;
+    DeepTacticsAnalysisReport? _lastDeep;
+    DataHubLeagueReport? _lastHub;
     int _deepSubMode = 0; // 0 = FM27 Tactical & Instructions, 1 = Data Hub · League Visuals
     bool _suppress;
 
@@ -73,6 +78,7 @@ public sealed class TacticsRatingView : UserControl
             _optRoleCheck.Content = Loc.T("Optimize role per slot", "Tối ưu vai trò từng vị trí");
             _toggleSetupBtn.Content = _setupBar.IsVisible ? Loc.T("Hide setup", "Ẩn thiết lập") : Loc.T("Show setup", "Hiện thiết lập");
             _vaultToggleBtn.Content = Loc.T("Offline Tactic Vault", "Thư viện chiến thuật nội bộ");
+            _exportDossierBtn.Content = Loc.T("Export Dossier (.md)", "Xuất báo cáo (.md)");
         });
 
         _myClubBox.SelectionChanged += (_, _) => { if (!_suppress && _myClubBox.SelectedItem is ClubEntity c) { _state.SelectedClubId = c.Id; _state.PinnedStarters.Clear(); _state.NotifyTacticsChanged(); } };
@@ -130,6 +136,15 @@ public sealed class TacticsRatingView : UserControl
             if (_vaultHost.IsVisible) BuildVaultPanel();
         };
 
+        _exportDossierBtn.Click += async (_, _) => await ExportDossierAsync();
+
+        var headerActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _exportDossierBtn, _toggleSetupBtn },
+        };
+
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
         header.Children.Add(new StackPanel
         {
@@ -140,8 +155,8 @@ public sealed class TacticsRatingView : UserControl
                 new TextBlock { Text = Loc.T("10 FM27 presets · 7 mentalities · 98 roles · 4-phase & 23 instructions · Data Hub visuals", "Đủ 10 lối đá FM27 · 7 tâm lý · 98 vai trò · Phân tích 4 giai đoạn & 23 chỉ đạo · Data Hub"), FontSize = 12, Foreground = OriginTheme.TextMuted },
             },
         });
-        Grid.SetColumn(_toggleSetupBtn, 1);
-        header.Children.Add(_toggleSetupBtn);
+        Grid.SetColumn(headerActions, 1);
+        header.Children.Add(headerActions);
 
         Content = new ScrollViewer
         {
@@ -192,6 +207,10 @@ public sealed class TacticsRatingView : UserControl
         var oppSum = oppClub is null ? mySum : TacticsEngine.EvaluateSquad(_state.SquadOf(oppClub), oppForm, oppPreset);
         var deep = TacticsEngine.AnalyzeDeep(mySum);
         var dataHub = LeagueDataHubEngine.AnalyzeLeague(_state.World, myClub, oppClub, myForm, _state.SelectedPreset);
+        _lastClub = myClub;
+        _lastSum = mySum;
+        _lastDeep = deep;
+        _lastHub = dataHub;
 
         int prevIdx = _tabs.SelectedIndex;
         _tabs.Items.Clear();
@@ -647,6 +666,24 @@ public sealed class TacticsRatingView : UserControl
                 list,
             },
         });
+    }
+
+    async Task ExportDossierAsync()
+    {
+        if (_lastClub is null || _lastSum is null || _lastDeep is null) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.StorageProvider is null) return;
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            SuggestedFileName = $"{_lastClub.ShortName}-{_lastSum.FormationName}-tactical-dossier.md".Replace(' ', '-'),
+            DefaultExtension = "md",
+            FileTypeChoices = [new FilePickerFileType("Markdown Dossier") { Patterns = ["*.md"] }],
+        });
+        if (file is null) return;
+        string md = TacticsDossierExporter.ExportMarkdown(_lastClub, _lastSum, _lastDeep, _lastHub, Loc.IsVi);
+        await using var stream = await file.OpenWriteAsync();
+        await using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
+        await writer.WriteAsync(md);
     }
 
     async Task LoadFmfAsync()

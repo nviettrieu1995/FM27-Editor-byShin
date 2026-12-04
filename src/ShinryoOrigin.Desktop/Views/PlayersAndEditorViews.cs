@@ -249,6 +249,17 @@ public sealed class PlayerProfileEditorView : UserControl
             _statusLabel.Text = Loc.T("Added to Primary Shortlist.", "Đã thêm vào Shortlist chính.");
         };
 
+        var freezeBtn = new Button { Content = Loc.T("Freeze 100% Fit", "Đóng băng 100%"), Height = 30 };
+        freezeBtn.Click += (_, _) =>
+        {
+            MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            ulong addr = _player.Address >= 0x10000 && _state.LiveSession?.Abi is { } abi
+                ? _player.Address + abi.PlayerCondition
+                : (ulong)(0x100000 + _player.Id);
+            _state.Freezes.AddOrReplace(new FreezeEntry(_player.Id, _player.DisplayName, addr, TransactionLedger.Int16Bytes(10000), "Condition=100%"));
+            _statusLabel.Text = Loc.T("Player frozen at 100% fitness.", "Đã đóng băng cầu thủ ở 100% thể lực.");
+        };
+
         // Attributes columns (Technical, Mental, Physical, Goalkeeping/Hidden)
         var attrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 12 };
         Control AttrGroupCard(string title, IEnumerable<Attr> attrs)
@@ -257,12 +268,15 @@ public sealed class PlayerProfileEditorView : UserControl
             foreach (Attr a in attrs)
             {
                 var (en, vn) = EnumCatalog.AttrName(a);
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,68"), ColumnSpacing = 8 };
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,58"), ColumnSpacing = 8 };
                 row.Children.Add(new TextBlock { Text = vi ? vn : en, FontSize = 12.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
                 var nud = new NumericUpDown
                 {
                     Minimum = 1, Maximum = 20, Value = _player.GetAttr(a),
-                    Increment = 1, FormatString = "0", Height = 26, MinHeight = 26, Width = 66,
+                    Increment = 1, FormatString = "0", Height = 26, MinHeight = 26, Width = 54,
+                    ShowButtonSpinner = false,
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
+                    Padding = new Thickness(4, 2),
                 };
                 Attr captured = a;
                 nud.ValueChanged += (_, e) =>
@@ -331,8 +345,8 @@ public sealed class PlayerProfileEditorView : UserControl
         };
         notesBox.TextChanged += (_, _) => PlayerNotesVault.Save(_player.Id, notesBox.Text ?? "");
 
-        var caBox = new NumericUpDown { Minimum = 1, Maximum = 200, Value = _player.Ca, FormatString = "0", Width = 95 };
-        var paBox = new NumericUpDown { Minimum = 1, Maximum = 200, Value = _player.Pa, FormatString = "0", Width = 95 };
+        var caBox = new NumericUpDown { Minimum = 1, Maximum = 200, Value = _player.Ca, FormatString = "0", Width = 64, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(6, 2) };
+        var paBox = new NumericUpDown { Minimum = 1, Maximum = 200, Value = _player.Pa, FormatString = "0", Width = 64, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(6, 2) };
         caBox.ValueChanged += (_, _) =>
         {
             short ca = (short)(caBox.Value ?? _player.Ca);
@@ -348,8 +362,92 @@ public sealed class PlayerProfileEditorView : UserControl
             else _player.Pa = pa;
         };
 
+        // Positions (14) tab
+        var posWrap = new WrapPanel { ItemSpacing = 12, LineSpacing = 8 };
+        foreach (PositionSlot slot in Enum.GetValues<PositionSlot>())
+        {
+            int cur = _player.GetPos(slot);
+            var famPill = OriginTheme.Pill(EnumCatalog.ShortPosCode(slot), OriginTheme.ScoreBrush(cur * 5.0), 11.5);
+            var posNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = cur, FormatString = "0", Width = 54, Height = 28, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2) };
+            PositionSlot capturedSlot = slot;
+            posNud.ValueChanged += (_, _) =>
+            {
+                if (posNud.Value is decimal d)
+                    _player.Positions[(int)capturedSlot] = (byte)Math.Clamp((int)d, 1, 20);
+            };
+            posWrap.Children.Add(new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 6),
+                Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { famPill, posNud } },
+            });
+        }
+
+        // Bio, Contract & 8 Hidden Personality tab
+        var archBadgeHost = new ContentControl();
+        void RefreshArchetype()
+        {
+            var arch = PersonalityClassifier.Classify(_player);
+            archBadgeHost.Content = OriginTheme.Pill(vi ? arch.NameVi : arch.NameEn, new SolidColorBrush(Color.Parse(arch.TierColorHex)), 12.5);
+        }
+        RefreshArchetype();
+
+        var persPanel = new StackPanel { Spacing = 6 };
+        persPanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = Loc.T("Personality Archetype:", "Tính cách tổng thể:"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary }, archBadgeHost } });
+        foreach (PersonalityTrait pt in Enum.GetValues<PersonalityTrait>())
+        {
+            var ptNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = _player.Personality[(int)pt], FormatString = "0", Width = 56, Height = 26, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2) };
+            PersonalityTrait capturedPt = pt;
+            ptNud.ValueChanged += (_, _) =>
+            {
+                if (ptNud.Value is decimal d)
+                {
+                    _player.Personality[(int)capturedPt] = (byte)Math.Clamp((int)d, 1, 20);
+                    RefreshArchetype();
+                }
+            };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("170,80"), ColumnSpacing = 8 };
+            row.Children.Add(new TextBlock { Text = pt.ToString(), Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(ptNud, 1);
+            row.Children.Add(ptNud);
+            persPanel.Children.Add(row);
+        }
+
+        var condNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.Condition, FormatString = "0", Width = 95, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        condNud.ValueChanged += (_, _) => { if (condNud.Value is decimal d) _player.Condition = (short)d; };
+        var sharpNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.MatchSharpness, FormatString = "0", Width = 95, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        sharpNud.ValueChanged += (_, _) => { if (sharpNud.Value is decimal d) _player.MatchSharpness = (short)d; };
+        var moraleNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = _player.Morale, FormatString = "0", Width = 60, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        moraleNud.ValueChanged += (_, _) => { if (moraleNud.Value is decimal d) _player.Morale = (byte)d; };
+        var wageNud = new NumericUpDown { Minimum = 0, Maximum = 2_000_000, Increment = 5000, Value = _player.WageWeeklyEur, FormatString = "0", Width = 120, ShowButtonSpinner = false };
+        wageNud.ValueChanged += (_, _) => { if (wageNud.Value is decimal d) _player.WageWeeklyEur = (int)d; };
+        var priceNud = new NumericUpDown { Minimum = 0, Maximum = 350_000_000, Increment = 1_000_000, Value = _player.AskingPriceEur, FormatString = "0", Width = 135, ShowButtonSpinner = false };
+        priceNud.ValueChanged += (_, _) => { if (priceNud.Value is decimal d) _player.AskingPriceEur = (int)d; };
+
+        var bioGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        bioGrid.Children.Add(OriginTheme.Card(Loc.T("Fitness & Contract", "Thể trạng & Hợp đồng"), new WrapPanel
+        {
+            ItemSpacing = 12, LineSpacing = 8,
+            Children =
+            {
+                LabeledBox(Loc.T("Condition (0-10000)", "Thể lực"), condNud),
+                LabeledBox(Loc.T("Match Sharpness", "Cảm giác bóng"), sharpNud),
+                LabeledBox(Loc.T("Morale (1-20)", "Tinh thần"), moraleNud),
+                LabeledBox(Loc.T("Wage €/wk", "Lương tuần (€)"), wageNud),
+                LabeledBox(Loc.T("Value / Asking €", "Giá (€)"), priceNud),
+            },
+        }));
+        var persCard = OriginTheme.Card(Loc.T("Hidden Personality (8)", "Tính cách ẩn (8 chỉ số)"), persPanel);
+        Grid.SetColumn(persCard, 1);
+        bioGrid.Children.Add(persCard);
+
         var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card("Top 5 FM27 Roles", topRolesWrap), attrGrid } } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card(Loc.T("Positional Familiarity (1-20)", "Độ quen 14 vị trí trên sân"), posWrap) } } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
         tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsWrap) } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Scouting Notes", "Ghi chú"), Content = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card(Loc.T("Saved automatically locally", "Tự động lưu cục bộ"), notesBox) } } });
         tabs.SelectedIndex = 0;
@@ -372,7 +470,7 @@ public sealed class PlayerProfileEditorView : UserControl
                             OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)}y · {_player.NationalityName}", OriginTheme.TextSecondary, 12),
                             new TextBlock { Text = "CA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, caBox,
                             new TextBlock { Text = "PA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, paBox,
-                            healBtn, maxPotBtn, addShortlistBtn, _statusLabel,
+                            healBtn, maxPotBtn, freezeBtn, addShortlistBtn, _statusLabel,
                         },
                     }),
                     tabs,
@@ -380,4 +478,10 @@ public sealed class PlayerProfileEditorView : UserControl
             },
         };
     }
+
+    static Control LabeledBox(string lbl, Control c) => new StackPanel
+    {
+        Spacing = 3,
+        Children = { new TextBlock { Text = lbl, FontSize = 11.5, Foreground = OriginTheme.TextMuted }, c },
+    };
 }

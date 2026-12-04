@@ -30,6 +30,9 @@ public sealed class SquadBuilderView : UserControl
     readonly CheckBox _poolMyClubCheck = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly CheckBox _optRoleCheck = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly TextBox _candidateSearch = new() { Height = 30, MinWidth = 190 };
+    readonly NumericUpDown _maxAgeBox = new() { Minimum = 16, Maximum = 45, Value = 45, Increment = 1, FormatString = "0", Width = 64, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Height = 30 };
+    readonly NumericUpDown _minCaBox = new() { Minimum = 0, Maximum = 200, Value = 0, Increment = 5, FormatString = "0", Width = 64, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Height = 30 };
+    readonly Button _clearPinsBtn = new() { Height = 30 };
     readonly TacticalPitchControl _pitch = new(400);
     readonly ListBox _candidatesList = new() { MinHeight = 320, MaxHeight = 460 };
     readonly TextBlock _summaryHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald };
@@ -72,6 +75,7 @@ public sealed class SquadBuilderView : UserControl
             _poolMyClubCheck.Content = Loc.T("My club only", "Chỉ CLB đang chọn");
             _optRoleCheck.Content = Loc.T("Auto best role per slot", "Tối ưu role từng vị trí");
             _candidateSearch.Watermark = Loc.T("Search candidate or club…", "Tìm tên cầu thủ hoặc CLB…");
+            _clearPinsBtn.Content = Loc.T("Clear pinned XI", "Xóa chốt vị trí");
         });
 
         _formationCombo.SelectionChanged += (_, _) =>
@@ -112,6 +116,13 @@ public sealed class SquadBuilderView : UserControl
             _searchNeedle = _candidateSearch.Text?.Trim() ?? "";
             RefreshCandidates();
         };
+        _maxAgeBox.ValueChanged += (_, _) => RefreshCandidates();
+        _minCaBox.ValueChanged += (_, _) => RefreshCandidates();
+        _clearPinsBtn.Click += (_, _) =>
+        {
+            _state.PinnedStarters.Clear();
+            _state.NotifyTacticsChanged();
+        };
         _slotRoleCombo.SelectionChanged += (_, _) =>
         {
             if (_suppress || _slotRoleCombo.SelectedItem is not RoleDefinition role) return;
@@ -132,6 +143,25 @@ public sealed class SquadBuilderView : UserControl
         var syncTacticsBtn = new Button { Content = Loc.T("Analyze in Tactics & Data Hub ->", "Sang Đánh giá chiến thuật ->"), Height = 30 };
         syncTacticsBtn.Click += (_, _) => _navigateToTactics();
 
+        var filterGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            ColumnSpacing = 8,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 4,
+                    Children = { new TextBlock { Text = Loc.T("Max Age", "Tuổi tối đa"), FontSize = 11.5, Foreground = OriginTheme.TextMuted }, _maxAgeBox },
+                },
+                SetColSimple(new StackPanel
+                {
+                    Spacing = 4,
+                    Children = { new TextBlock { Text = Loc.T("Min CA", "CA tối thiểu"), FontSize = 11.5, Foreground = OriginTheme.TextMuted }, _minCaBox },
+                }, 1),
+            },
+        };
+
         var leftConfig = new StackPanel
         {
             Spacing = 10,
@@ -145,10 +175,14 @@ public sealed class SquadBuilderView : UserControl
                 _clubCombo,
                 _optRoleCheck,
                 _poolMyClubCheck,
+                filterGrid,
+                _clearPinsBtn,
                 loadFmfBtn,
                 _fmfStatus,
             },
         };
+
+        static Control SetColSimple(Control c, int col) { Grid.SetColumn(c, col); return c; }
 
         _candidatesList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<CandidateRankItem>((item, _) =>
         {
@@ -338,6 +372,12 @@ public sealed class SquadBuilderView : UserControl
                 p.DisplayName.Contains(_searchNeedle, StringComparison.OrdinalIgnoreCase)
                 || p.ClubName.Contains(_searchNeedle, StringComparison.OrdinalIgnoreCase));
         }
+        int maxAge = (int)(_maxAgeBox.Value ?? 45m);
+        int minCa = (int)(_minCaBox.Value ?? 0m);
+        if (maxAge < 45)
+            pool = pool.Where(p => p.AgeAt(_state.World.GameDate) <= maxAge);
+        if (minCa > 0)
+            pool = pool.Where(p => p.Ca >= minCa);
         _candidatesList.ItemsSource = TacticsEngine.RankCandidatesForSlot(pool, activePick.Slot, activePick.Role, activePick.StarterScore, 100);
     }
 

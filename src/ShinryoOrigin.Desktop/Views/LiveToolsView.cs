@@ -1,0 +1,243 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Memory;
+using ShinryoOrigin.Desktop.Theme;
+
+namespace ShinryoOrigin.Desktop.Views;
+
+/// <summary>Clean-room Live FM27 Calibration Wizard (PE32+ / MSVC RTTI / Static Root Discovery), Freeze Manager, and Transaction Ledger.</summary>
+public sealed class LiveToolsView : UserControl
+{
+    readonly WorkspaceState _state;
+    readonly DispatcherTimer _freezeTimer;
+    readonly TextBox _dateAnchorBox = new() { Watermark = "2026-09-12", Width = 140, Height = 30 };
+    readonly TextBox _scanLogBox = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 140, MaxHeight = 200, FontSize = 12 };
+    readonly ListBox _freezeList = new() { MinHeight = 140, MaxHeight = 200 };
+    readonly ListBox _ledgerList = new() { MinHeight = 150, MaxHeight = 210 };
+    readonly CheckBox _autoFreezeCheck = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _profileStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock _freezeStatus = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
+
+    CalibrationReport? _lastReport;
+
+    public LiveToolsView(WorkspaceState state)
+    {
+        _state = state;
+        _freezeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _freezeTimer.Tick += (_, _) => EnforceFreezes();
+
+        BuildUi();
+        RefreshAll();
+        _state.Ledger.Changed += RefreshAll;
+        _state.WorldReloaded += RefreshAll;
+    }
+
+    void BuildUi()
+    {
+        Loc.Bind(() =>
+        {
+            _autoFreezeCheck.Content = Loc.T("Auto-Freeze Loop (every 2s)", "Tự động đóng băng mỗi 2 giây");
+        });
+
+        var runScanBtn = new Button { Content = Loc.T("Run Runtime PE/RTTI Scan", "Quét PE32+ / MSVC RTTI trực tiếp"), Height = 30, Classes = { "accent" } };
+        runScanBtn.Click += (_, _) => RunCalibrationScan();
+
+        var exportTemplateBtn = new Button { Content = Loc.T("Export Empty Schema…", "Xuất mẫu JSON trống…"), Height = 30 };
+        exportTemplateBtn.Click += (_, _) =>
+        {
+            Fm27RuntimeScanner.ExportUserProfileTemplate();
+            _profileStatus.Text = Loc.T($"Exported template to {Fm27RuntimeScanner.UserProfilePath}", $"Đã xuất mẫu cấu hình ra: {Fm27RuntimeScanner.UserProfilePath}");
+        };
+
+        var saveCalibratedBtn = new Button { Content = Loc.T("Save Calibrated Profile", "Lưu hồ sơ vừa quét"), Height = 30, IsEnabled = false };
+        saveCalibratedBtn.Click += (_, _) =>
+        {
+            if (_lastReport is null) return;
+            string path = Fm27RuntimeScanner.UserProfilePath;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, _lastReport.GeneratedProfileJson);
+            _profileStatus.Text = Loc.T($"Saved calibrated build profile -> {path}", $"Đã lưu hồ sơ build -> {path}");
+        };
+
+        runScanBtn.Click += (_, _) => saveCalibratedBtn.IsEnabled = _lastReport is not null;
+
+        var calCard = OriginTheme.Card(
+            Loc.T("Clean-Room Runtime Auto-Calibrator (PE32+ -> MSVC RTTI -> Vtable -> Vector Roots)", "Bộ tự động hiệu chuẩn bộ nhớ (PE32+ -> MSVC RTTI -> Vtable -> Vector Roots)"),
+            new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new WrapPanel
+                    {
+                        ItemSpacing = 8,
+                        LineSpacing = 8,
+                        Children =
+                        {
+                            new TextBlock { Text = Loc.T("Known Game Date:", "Ngày trong game:"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary },
+                            _dateAnchorBox,
+                            runScanBtn,
+                            saveCalibratedBtn,
+                            exportTemplateBtn,
+                        },
+                    },
+                    _profileStatus,
+                    _scanLogBox,
+                },
+            });
+
+        _autoFreezeCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_autoFreezeCheck.IsChecked == true) _freezeTimer.Start();
+            else _freezeTimer.Stop();
+        };
+
+        var freezeTeamBtn = new Button { Content = Loc.T("Freeze Target Club XI at 100% Fit", "Đóng băng đội hình CLB ở mức 100% thể lực"), Height = 30, Classes = { "accent" } };
+        freezeTeamBtn.Click += (_, _) => FreezeTargetClubFitness();
+
+        var enforceNowBtn = new Button { Content = Loc.T("Enforce Now", "Áp dụng ngay"), Height = 30 };
+        enforceNowBtn.Click += (_, _) => EnforceFreezes();
+
+        var removeFreezeBtn = new Button { Content = Loc.T("Remove Selected", "Gỡ mục chọn"), Height = 30 };
+        removeFreezeBtn.Click += (_, _) =>
+        {
+            if (_freezeList.SelectedItem is FreezeEntry fe)
+            {
+                _state.Freezes.Remove(fe.PlayerId);
+                RefreshAll();
+            }
+        };
+
+        _freezeList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<FreezeEntry>((fe, _) =>
+            fe is null ? new TextBlock() : new TextBlock { Text = $"{fe.PlayerName} · {fe.FieldLabel} @ 0x{fe.Address:X}", Foreground = OriginTheme.TextPrimary });
+
+        var freezeCard = OriginTheme.Card(Loc.T("Attribute Freeze Registry", "Quản lý Đóng băng chỉ số (Freezer)"), new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { freezeTeamBtn, enforceNowBtn, removeFreezeBtn, _autoFreezeCheck, _freezeStatus } },
+                _freezeList,
+            },
+        });
+
+        _ledgerList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MemoryPatch>((p, _) =>
+            p is null ? new TextBlock() : new TextBlock { Text = $"[{p.Timestamp.LocalDateTime:HH:mm:ss}] 0x{p.Address:X} · {p.Summary}", Foreground = OriginTheme.TextSecondary });
+
+        var undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
+        undoBtn.Click += (_, _) => _state.Ledger.Undo(_state.LiveSession?.Memory);
+
+        var redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
+        redoBtn.Click += (_, _) => _state.Ledger.Redo(_state.LiveSession?.Memory);
+
+        var commitBtn = new Button { Content = Loc.T("Commit All Pending", "Ghi toàn bộ"), Height = 30, Classes = { "accent" } };
+        commitBtn.Click += (_, _) => _state.SaveAllEdits();
+
+        var clearBtn = new Button { Content = Loc.T("Clear History", "Xóa lịch sử"), Height = 30 };
+        clearBtn.Click += (_, _) => _state.Ledger.Clear();
+
+        var ledgerCard = OriginTheme.Card(Loc.T("Transaction Ledger & Undo History", "Nhật ký thay đổi & Hoàn tác"), new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { undoBtn, redoBtn, commitBtn, clearBtn } },
+                _ledgerList,
+            },
+        });
+
+        var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
+        bottomRow.Children.Add(freezeCard);
+        Grid.SetColumn(ledgerCard, 1);
+        bottomRow.Children.Add(ledgerCard);
+
+        Content = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(14),
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("Live Tools, Calibration & Memory Ledger", "Công cụ Live, Tự động hiệu chuẩn & Lịch sử sửa"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                    calCard,
+                    bottomRow,
+                },
+            },
+        };
+    }
+
+    public void RefreshAll()
+    {
+        bool exists = File.Exists(Fm27RuntimeScanner.UserProfilePath);
+        _profileStatus.Text = exists
+            ? Loc.T($"External user profile active: {Fm27RuntimeScanner.UserProfilePath}", $"Đang nạp hồ sơ người dùng tại: {Fm27RuntimeScanner.UserProfilePath}")
+            : Loc.T($"Clean-room mode (zero external offsets bundled). Profile path: {Fm27RuntimeScanner.UserProfilePath}", $"Chế độ sạch bản quyền (chưa nạp hồ sơ ngoài). Đường dẫn lưu: {Fm27RuntimeScanner.UserProfilePath}");
+
+        _freezeList.ItemsSource = _state.Freezes.Entries;
+        _ledgerList.ItemsSource = _state.Ledger.PendingPatches.Reverse().ToArray();
+    }
+
+    void RunCalibrationScan()
+    {
+        DateOnly? anchorDate = DateOnly.TryParse(_dateAnchorBox.Text?.Trim(), out var parsed) ? parsed : null;
+        var anchors = new CalibrationAnchors(KnownGameDate: anchorDate);
+
+        if (_state.LiveSession is { } live)
+        {
+            _lastReport = Fm27AutoCalibrator.CalibrateFromChannel(live.Memory, anchors);
+            _scanLogBox.Text = FormatReport(_lastReport);
+            return;
+        }
+
+        try
+        {
+            using var chan = Win32MemoryChannel.Attach("game_plugin.dll");
+            _lastReport = Fm27AutoCalibrator.CalibrateFromChannel(chan, anchors);
+            _scanLogBox.Text = FormatReport(_lastReport);
+        }
+        catch (Exception ex)
+        {
+            _scanLogBox.Text = $"{Loc.T("Live process not attached", "Chưa kết nối được tiến trình FM27")}: {ex.Message}\n" +
+                               Loc.T("Start Football Manager 27 on Windows and click 'Run Runtime PE/RTTI Scan' to discover PE sections, MSVC TypeDescriptors, vtables and vector roots automatically.",
+                                     "Hãy mở Football Manager 27 trên Windows rồi bấm Quét PE32+/RTTI để tự động dò section, TypeDescriptor, vtable và static vector root.");
+        }
+    }
+
+    static string FormatReport(CalibrationReport r) =>
+        $"Module: {r.ModuleName} | PE Timestamp: 0x{r.PeTimestamp:X8} | ImageSize: 0x{r.ImageSize:X}\n" +
+        $"PE Sections ({r.Sections.Count}): {string.Join(", ", r.Sections.Select(s => $"{s.Name}@0x{s.VirtualAddress:X}"))}\n" +
+        $"MSVC RTTI Descriptors Found: {r.TypeDescriptors.Count}\n" +
+        $"Resolved Vtables: {r.Vtables.Count}\n" +
+        $"Static Vector Roots Discovered: {r.StaticVectors.Count}\n" +
+        $"GameDate Anchor Matches: {r.DateCandidateRvas.Count}\n\n" +
+        r.GeneratedProfileJson;
+
+    void FreezeTargetClubFitness()
+    {
+        var club = _state.TargetClub;
+        if (club is null) return;
+        var squad = _state.SquadOf(club).Take(18).ToArray();
+        var abi = _state.LiveSession?.Abi;
+        foreach (var p in squad)
+        {
+            p.Condition = 10000;
+            p.MatchSharpness = 10000;
+            p.Jadedness = 0;
+            ulong addr = p.Address >= 0x10000 && abi is not null ? p.Address + abi.PlayerCondition : (ulong)(0x100000 + p.Id);
+            _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, addr, TransactionLedger.Int16Bytes(10000), "Condition=100%"));
+        }
+        _freezeStatus.Text = Loc.T($"Frozen {squad.Length} players.", $"Đã thêm {squad.Length} cầu thủ vào Freezer.");
+        RefreshAll();
+    }
+
+    void EnforceFreezes()
+    {
+        int n = _state.Freezes.Enforce(_state.LiveSession?.Memory);
+        _freezeStatus.Text = Loc.T($"Enforced {n} frozen entries ({DateTime.Now:HH:mm:ss}).", $"Đã ghi giữ {n} mục lúc {DateTime.Now:HH:mm:ss}.");
+    }
+}

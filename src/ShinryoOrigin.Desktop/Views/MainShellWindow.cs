@@ -28,6 +28,7 @@ public sealed class MainShellWindow : Window
     SquadBuilderView? _squadBuilderView;
     TacticsRatingView? _tacticsView;
     ScoutingHubView? _scoutingView;
+    LiveToolsView? _liveToolsView;
 
     public MainShellWindow() : this(new WorkspaceState()) { }
 
@@ -161,7 +162,7 @@ public sealed class MainShellWindow : Window
 
         var rail = new Border
         {
-            Width = 178,
+            Width = 200,
             Background = OriginTheme.RailBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(0, 0, 1, 0),
@@ -205,6 +206,7 @@ public sealed class MainShellWindow : Window
         _squadBuilderView = new SquadBuilderView(State, OpenPlayerProfile, () => SelectSection(3));
         _tacticsView = new TacticsRatingView(State);
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
+        _liveToolsView = new LiveToolsView(State);
 
         _railPanel.Children.Clear();
         (string En, string Vi, int Idx)[] nav =
@@ -214,6 +216,7 @@ public sealed class MainShellWindow : Window
             ("Squad Builder", "Xếp đội hình", 2),
             ("Tactics & Data Hub", "Đánh giá chiến thuật", 3),
             ("Scouting Hub", "Tuyển trạch", 4),
+            ("Live Tools", "Công cụ Live", 5),
         ];
         foreach (var (en, vi, idx) in nav)
         {
@@ -242,14 +245,15 @@ public sealed class MainShellWindow : Window
     public void SelectSection(int index)
     {
         _activePlayerId = null;
-        _activeSectionIdx = Math.Clamp(index, 0, 4);
+        _activeSectionIdx = Math.Clamp(index, 0, 5);
         _sectionHost.Content = _activeSectionIdx switch
         {
             0 => _playersView,
             1 => _clubsView,
             2 => _squadBuilderView,
             3 => _tacticsView,
-            _ => _scoutingView,
+            4 => _scoutingView,
+            _ => _liveToolsView,
         };
         foreach (var btn in _railPanel.Children.OfType<Button>())
         {

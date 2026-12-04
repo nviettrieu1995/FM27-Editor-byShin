@@ -96,4 +96,55 @@ public class AnalyticsTests
         Assert.NotEmpty(wonderkids);
         Assert.All(wonderkids, w => Assert.True(w.Age <= 21 && w.Player.Pa >= 155));
     }
+
+    [Fact]
+    public void PersonalityClassifierAndTacticsDossierExporterWorkEndToEnd()
+    {
+        var leader = new PlayerEntity
+        {
+            Id = 10,
+            FirstName = "Model",
+            LastName = "Leader",
+        };
+        leader.Attributes[(int)Attr.Determination] = 18;
+        leader.Attributes[(int)Attr.Leadership] = 17;
+        leader.Personality[(int)PersonalityTrait.Professionalism] = 18;
+        leader.Personality[(int)PersonalityTrait.Ambition] = 17;
+        leader.Personality[(int)PersonalityTrait.Loyalty] = 16;
+        leader.Personality[(int)PersonalityTrait.Pressure] = 17;
+        leader.Personality[(int)PersonalityTrait.Sportsmanship] = 17;
+        leader.Personality[(int)PersonalityTrait.Temperament] = 16;
+
+        var modelArch = PersonalityClassifier.Classify(leader);
+        Assert.Equal("Model Citizen", modelArch.NameEn);
+        Assert.StartsWith("#", modelArch.TierColorHex);
+
+        var hotHead = new PlayerEntity
+        {
+            Id = 11,
+            FirstName = "Hot",
+            LastName = "Head",
+        };
+        hotHead.Attributes[(int)Attr.Determination] = 6;
+        hotHead.Attributes[(int)Attr.Leadership] = 5;
+        hotHead.Personality[(int)PersonalityTrait.Controversy] = 18;
+        hotHead.Personality[(int)PersonalityTrait.Temperament] = 4;
+        var hotArch = PersonalityClassifier.Classify(hotHead);
+        Assert.Equal("Temperamental", hotArch.NameEn);
+
+        var world = SandboxWorldGenerator.Create();
+        var milan = world.Clubs.First(c => c.Name == "Milan");
+        var squad = world.Players.Where(p => p.ClubId == milan.Id).ToArray();
+        var form = FormationCatalog.FindOrDefault("3-4-3");
+        var sum = TacticsEngine.EvaluateSquad(squad, form, TacticalPresetKind.Gegenpress, TeamMentality.Positive, true);
+        var deep = TacticsEngine.AnalyzeDeep(sum);
+        var hub = LeagueDataHubEngine.AnalyzeLeague(world, milan, null, form, TacticalPresetKind.Gegenpress);
+
+        string mdVi = TacticsDossierExporter.ExportMarkdown(milan, sum, deep, hub, vi: true);
+        string mdEn = TacticsDossierExporter.ExportMarkdown(milan, sum, deep, hub, vi: false);
+        Assert.Contains("Milan", mdVi);
+        Assert.Contains("3-4-3", mdVi);
+        Assert.Contains("Serie A", mdEn);
+        Assert.Contains("|", mdEn);
+    }
 }

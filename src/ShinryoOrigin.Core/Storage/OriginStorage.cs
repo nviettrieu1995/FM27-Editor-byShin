@@ -314,6 +314,37 @@ public sealed class ShortlistVault
         }
     }
 
+    public string CreateBucket(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Bucket name cannot be empty.");
+        lock (_gate)
+        {
+            var buckets = LoadBuckets().ToList();
+            string cleanName = name.Trim();
+            string id = string.Concat(cleanName.ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) ? ch : '-')).Trim('-');
+            if (id.Length == 0) id = "bucket";
+            int n = 2;
+            string candidate = id;
+            while (buckets.Any(b => b.Id == candidate)) candidate = $"{id}-{n++}";
+            buckets.Add(new ShortlistBucket(candidate, cleanName, []));
+            Save(buckets);
+            return candidate;
+        }
+    }
+
+    public bool DeleteBucket(string bucketId)
+    {
+        if (bucketId == "primary") return false;
+        lock (_gate)
+        {
+            var buckets = LoadBuckets().ToList();
+            int removed = buckets.RemoveAll(b => b.Id == bucketId);
+            if (removed == 0) return false;
+            Save(buckets);
+            return true;
+        }
+    }
+
     void Save(IEnumerable<ShortlistBucket> buckets)
     {
         if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
@@ -339,6 +370,29 @@ public sealed class ShortlistVault
         foreach (var p in players)
             sb.AppendLine($"{p.Id},\"{p.DisplayName.Replace("\"", "\"\"")}\",{p.AgeAt(gameDate)},\"{p.NationalityName}\",\"{p.ClubName}\",{p.PrimaryPositionCode()},{p.Ca},{p.Pa},{p.AskingPriceEur},{p.WageWeeklyEur}");
         return sb.ToString();
+    }
+
+    public static string ExportPlayersJson(IEnumerable<PlayerEntity> players, DateOnly gameDate)
+    {
+        var arr = new JsonArray();
+        foreach (var p in players)
+        {
+            arr.Add((JsonNode)new JsonObject
+            {
+                ["id"] = p.Id,
+                ["name"] = p.DisplayName,
+                ["age"] = p.AgeAt(gameDate),
+                ["nation"] = p.NationalityName,
+                ["club"] = p.ClubName,
+                ["position"] = p.PrimaryPositionCode(),
+                ["ca"] = p.Ca,
+                ["pa"] = p.Pa,
+                ["valueEur"] = p.AskingPriceEur,
+                ["wageWeeklyEur"] = p.WageWeeklyEur,
+            });
+        }
+        return new JsonObject { ["exportedAt"] = DateTimeOffset.UtcNow.ToString("O"), ["players"] = arr }
+            .ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 }
 

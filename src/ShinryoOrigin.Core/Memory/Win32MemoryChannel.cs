@@ -160,6 +160,46 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
         }
     }
 
+    public IReadOnlyList<MemoryRegionInfo> EnumerateReadableRegions()
+    {
+        if (_disposed) return [];
+        const uint MemCommit = 0x1000;
+        const uint PageNoAccess = 0x01;
+        const uint PageGuard = 0x100;
+        const uint PageReadWrite = 0x04;
+        const uint PageWriteCopy = 0x08;
+        const uint PageExecuteReadWrite = 0x40;
+        const uint PageExecuteWriteCopy = 0x80;
+
+        var list = new List<MemoryRegionInfo>();
+        ulong cursor = 0x10000;
+        const ulong MaxUserAddr = 0x7FFF_FFFF_0000UL;
+        nuint structSize = (nuint)Marshal.SizeOf<MemoryBasicInformation64>();
+
+        while (cursor < MaxUserAddr)
+        {
+            if (VirtualQueryEx(_processHandle, (nint)cursor, out var mbi, structSize) == 0)
+                break;
+
+            ulong regionSize = mbi.RegionSize;
+            if (regionSize == 0) break;
+
+            bool readable = mbi.State == MemCommit
+                && (mbi.Protect & PageNoAccess) == 0
+                && (mbi.Protect & PageGuard) == 0;
+            if (readable)
+            {
+                bool writable = (mbi.Protect & (PageReadWrite | PageWriteCopy | PageExecuteReadWrite | PageExecuteWriteCopy)) != 0;
+                list.Add(new MemoryRegionInfo(mbi.BaseAddress, regionSize, writable));
+            }
+
+            ulong next = mbi.BaseAddress + regionSize;
+            if (next <= cursor) break;
+            cursor = next;
+        }
+        return list;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -237,6 +277,22 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool ReadProcessMemory(nint hProcess, nint lpBaseAddress, byte* lpBuffer, int nSize, out nint lpNumberOfBytesRead);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MemoryBasicInformation64
+    {
+        public ulong BaseAddress;
+        public ulong AllocationBase;
+        public uint AllocationProtect;
+        public uint PartitionId;
+        public ulong RegionSize;
+        public uint State;
+        public uint Protect;
+        public uint Type;
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial nuint VirtualQueryEx(nint hProcess, nint lpAddress, out MemoryBasicInformation64 lpBuffer, nuint dwLength);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
