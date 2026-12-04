@@ -162,7 +162,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v1.9", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v2.0", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };

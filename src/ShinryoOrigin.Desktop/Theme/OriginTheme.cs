@@ -54,20 +54,30 @@ public static class OriginTheme
             TextPrimary.Color = Color.Parse("#F1F5F9");
             TextSecondary.Color = Color.Parse("#CBD5E1");
             TextMuted.Color = Color.Parse("#8B9BB4");
+            AccentCyan.Color = Color.Parse("#38BDF8");
+            AccentEmerald.Color = Color.Parse("#22C55E");
+            AccentAmber.Color = Color.Parse("#F59E0B");
+            AccentRed.Color = Color.Parse("#EF4444");
+            AccentViolet.Color = Color.Parse("#818CF8");
         }
         else
         {
-            CanvasBg.Color = Color.Parse("#F1F5F9");
+            CanvasBg.Color = Color.Parse("#EEF2F6");
             RailBg.Color = Color.Parse("#E2E8F0");
             SurfaceBg.Color = Color.Parse("#FFFFFF");
             CardBg.Color = Color.Parse("#FFFFFF");
-            CardElevatedBg.Color = Color.Parse("#F8FAFC");
+            CardElevatedBg.Color = Color.Parse("#F1F5F9");
             HoverBg.Color = Color.Parse("#E2E8F0");
             NavActiveBg.Color = Color.Parse("#DBEAFE");
             BorderSubtle.Color = Color.Parse("#CBD5E1");
             TextPrimary.Color = Color.Parse("#0F172A");
             TextSecondary.Color = Color.Parse("#334155");
-            TextMuted.Color = Color.Parse("#64748B");
+            TextMuted.Color = Color.Parse("#475569");
+            AccentCyan.Color = Color.Parse("#0284C7");
+            AccentEmerald.Color = Color.Parse("#15803D");
+            AccentAmber.Color = Color.Parse("#B45309");
+            AccentRed.Color = Color.Parse("#DC2626");
+            AccentViolet.Color = Color.Parse("#4F46E5");
         }
 
         ThemeChanged?.Invoke();

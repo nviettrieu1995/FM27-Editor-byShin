@@ -148,6 +148,7 @@ public class DesktopUiTests
             var sb = shell.GetVisualDescendants().OfType<SquadBuilderView>().First();
             var sbPitch = sb.GetVisualDescendants().OfType<TacticalPitchControl>().First();
             AssertZeroPitchTokenOverlap(sbPitch);
+            Assert.NotEmpty(sbPitch.GetVisualDescendants().OfType<PlayerPortraitControl>());
             Assert.NotEmpty(sb.GetVisualDescendants().OfType<PlayerPortraitControl>());
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "04-squad-builder.png"));
@@ -191,6 +192,7 @@ public class DesktopUiTests
             ForceLayout(shell);
             var ped = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().First();
             Assert.NotEmpty(ped.GetVisualDescendants().OfType<PlayerPortraitControl>());
+            Assert.True(ped.GetVisualDescendants().OfType<MetricBar>().Count() >= 30);
             foreach (var b in ped.GetVisualDescendants().OfType<Border>())
             {
                 if (b.CornerRadius == new CornerRadius(4) && b.Child is TextBlock && b.Bounds.Height > 0)
@@ -271,6 +273,7 @@ public class DesktopUiTests
             var shell = new MainShellWindow(lightState);
             Assert.False(Loc.IsVi);
             Assert.False(OriginTheme.IsDark);
+            Assert.Equal(Avalonia.Media.Color.Parse("#0284C7"), OriginTheme.AccentCyan.Color);
 
             shell.Width = 1480;
             shell.Height = 920;
@@ -283,6 +286,7 @@ public class DesktopUiTests
             // Restore defaults
             Loc.SetLanguage(UiLanguage.Vietnamese);
             OriginTheme.SetMode(UiThemeMode.Dark);
+            Assert.Equal(Avalonia.Media.Color.Parse("#38BDF8"), OriginTheme.AccentCyan.Color);
             HeadlessDispatcher.Pump();
         });
     }

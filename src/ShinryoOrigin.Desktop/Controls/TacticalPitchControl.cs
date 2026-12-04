@@ -103,37 +103,74 @@ public sealed class TacticalPitchControl : Border
                 ? new SolidColorBrush(Color.Parse("#1E293B"))
                 : new SolidColorBrush(((SolidColorBrush)OriginTheme.ScoreBrush(pick.StarterScore)).Color);
 
-            var scoreCircle = new Border
+            Control tokenHead;
+            if (!compact && pick.Starter is { } starter)
             {
-                Width = circleSize,
-                Height = circleSize,
-                CornerRadius = new CornerRadius(circleSize / 2.0),
-                Background = badgeBg,
-                BorderBrush = selected ? Brushes.White : new SolidColorBrush(Color.Parse("#081C11")),
-                BorderThickness = new Thickness(selected ? 2.5 : 1.5),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Child = new TextBlock
+                var pGrid = new Grid { Width = 44, Height = 30, HorizontalAlignment = HorizontalAlignment.Center };
+                pGrid.Children.Add(new PlayerPortraitControl(starter, selected ? Brushes.White : badgeBg, 30, showPositionBadge: false));
+                pGrid.Children.Add(new Border
                 {
-                    Text = pick.Starter is null ? pick.Slot.Label : $"{pick.StarterScore:0}",
-                    FontSize = compact ? (pick.Starter is null ? 9.5 : 11) : (pick.Starter is null ? 10 : 12),
-                    FontWeight = FontWeight.Bold,
-                    Foreground = pick.Starter is null ? Brushes.White : new SolidColorBrush(Color.Parse("#06130B")),
+                    Background = badgeBg,
+                    BorderBrush = new SolidColorBrush(Color.Parse("#081C11")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(4, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Child = new TextBlock
+                    {
+                        Text = $"{pick.StarterScore:0}",
+                        FontSize = 9.5,
+                        FontWeight = FontWeight.Black,
+                        Foreground = new SolidColorBrush(Color.Parse("#06130B")),
+                    },
+                });
+                tokenHead = selected
+                    ? new Border
+                    {
+                        CornerRadius = new CornerRadius(7),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(165, 255, 255, 255)),
+                        BorderThickness = new Thickness(2),
+                        Padding = new Thickness(1),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = pGrid,
+                    }
+                    : pGrid;
+            }
+            else
+            {
+                var scoreCircle = new Border
+                {
+                    Width = circleSize,
+                    Height = circleSize,
+                    CornerRadius = new CornerRadius(circleSize / 2.0),
+                    Background = badgeBg,
+                    BorderBrush = selected ? Brushes.White : new SolidColorBrush(Color.Parse("#081C11")),
+                    BorderThickness = new Thickness(selected ? 2.5 : 1.5),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
-            };
+                    Child = new TextBlock
+                    {
+                        Text = pick.Starter is null ? pick.Slot.Label : $"{pick.StarterScore:0}",
+                        FontSize = compact ? (pick.Starter is null ? 9.5 : 11) : (pick.Starter is null ? 10 : 12),
+                        FontWeight = FontWeight.Bold,
+                        Foreground = pick.Starter is null ? Brushes.White : new SolidColorBrush(Color.Parse("#06130B")),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                };
 
-            Control tokenHead = selected
-                ? new Border
-                {
-                    CornerRadius = new CornerRadius(circleSize / 2.0 + 3),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
-                    BorderThickness = new Thickness(2),
-                    Padding = new Thickness(1),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Child = scoreCircle,
-                }
-                : scoreCircle;
+                tokenHead = selected
+                    ? new Border
+                    {
+                        CornerRadius = new CornerRadius(circleSize / 2.0 + 3),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                        BorderThickness = new Thickness(2),
+                        Padding = new Thickness(1),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = scoreCircle,
+                    }
+                    : scoreCircle;
+            }
 
             var labelStack = new StackPanel
             {

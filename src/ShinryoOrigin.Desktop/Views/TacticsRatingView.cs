@@ -590,11 +590,47 @@ public sealed class TacticsRatingView : UserControl
         };
         presetBox.Children.Add(applyBestBtn);
 
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("1.3*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        var squad = _state.TargetClub is { } tc ? _state.SquadOf(tc) : [];
+        var rankedFormations = FormationCatalog.All
+            .Select(f => (Formation: f.Name, Score: squad.Count > 0
+                ? TacticsEngine.EvaluateSquad(squad, f, _state.SelectedPreset, _state.SelectedMentality, _state.OptimizeRolesPerSlot).OverallScore
+                : 0.0))
+            .OrderByDescending(x => x.Score)
+            .Take(5)
+            .ToArray();
+
+        var formBox = new StackPanel { Spacing = 8 };
+        foreach (var (fname, fscore) in rankedFormations)
+            formBox.Children.Add(MetricBar.Row(fname, fscore, $"{fscore:0.0}", 100, OriginTheme.ScoreBrush(fscore), 130));
+        if (rankedFormations.Length > 0)
+        {
+            string topForm = rankedFormations[0].Formation;
+            var applyFormBtn = new Button { Content = Loc.T($"Switch to Best Formation ({topForm})", $"Đổi sang sơ đồ tối ưu ({topForm})"), Height = 30 };
+            applyFormBtn.Click += (_, _) =>
+            {
+                _state.SelectedFormationName = topForm;
+                _state.CustomSlotRoles.Clear();
+                _state.PinnedStarters.Clear();
+                _state.NotifyTacticsChanged();
+                _state.NotifyToast(Loc.T($"Switched formation to {topForm}.", $"Đã chuyển sang sơ đồ {topForm}."));
+            };
+            formBox.Children.Add(applyFormBtn);
+        }
+
+        var rightCol = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                OriginTheme.Card(Loc.T("Best-Fitting FM27 Presets", "Lối đá FM27 phù hợp nhất với đội"), presetBox),
+                OriginTheme.Card(Loc.T("Top 5 Best-Fitting Formations", "Top 5 Sơ đồ hợp đội hình nhất"), formBox),
+            },
+        };
+
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("1.25*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
         g.Children.Add(OriginTheme.Card(Loc.T("Lowest-Scoring Positions & Upgrades", "Vị trí điểm thấp & Phương án nâng cấp"), weakBox));
-        var pCard = OriginTheme.Card(Loc.T("Best-Fitting FM27 Presets", "Lối đá FM27 phù hợp nhất với đội"), presetBox);
-        Grid.SetColumn(pCard, 1);
-        g.Children.Add(pCard);
+        Grid.SetColumn(rightCol, 1);
+        g.Children.Add(rightCol);
         return g;
     }
 
@@ -1103,7 +1139,7 @@ public sealed class TacticsRatingView : UserControl
                 MaxScale = 100,
                 PrimaryColor = Color.Parse("#22C55E"),
                 SecondaryColor = Color.Parse("#94A3B8"),
-                MinHeight = 205,
+                MinHeight = 175,
             };
             var card = OriginTheme.Card(vi ? b.TitleVi : b.TitleEn, new StackPanel
             {
@@ -1123,7 +1159,7 @@ public sealed class TacticsRatingView : UserControl
             Clubs = hub.ScatterClubs,
             AvgAttack = hub.AvgAttackScore,
             AvgDefence = hub.AvgDefenceScore,
-            MinHeight = 260,
+            MinHeight = 215,
         };
         var scatterCard = OriginTheme.Card($"{Loc.T("League Efficiency (Attack vs Defence)", "Hiệu suất Công vs Thủ toàn giải")} · {hub.LeagueName}", scatter);
 

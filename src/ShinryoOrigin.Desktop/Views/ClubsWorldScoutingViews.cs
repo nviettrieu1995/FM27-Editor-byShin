@@ -304,9 +304,23 @@ public sealed class ClubsAndWorldView : UserControl
         Grid.SetColumn(kpiY, 3); kpiRow.Children.Add(kpiY);
 
         var risks = ScoutingAnalytics.AuditClubSquad(_state.SquadOf(club), _state.World.GameDate);
-        var riskStack = new StackPanel { Spacing = 4 };
+        var riskStack = new StackPanel { Spacing = 6 };
         foreach (var r in risks)
-            riskStack.Children.Add(new TextBlock { Text = $"• {(Loc.IsVi ? r.TitleVi : r.TitleEn)}: {(Loc.IsVi ? r.DetailVi : r.DetailEn)}", FontSize = 12, Foreground = r.Severity == "Ok" ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber, TextWrapping = TextWrapping.Wrap });
+        {
+            IBrush sevColor = r.Severity == "Ok" ? OriginTheme.AccentEmerald : r.Severity == "Danger" ? OriginTheme.AccentRed : OriginTheme.AccentAmber;
+            string sevTag = r.Severity == "Ok" ? "OK" : r.Severity == "Danger" ? Loc.T("RISK", "RỦI RO") : Loc.T("WARN", "CẢNH BÁO");
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+            row.Children.Add(OriginTheme.Pill(sevTag, sevColor, 10));
+            row.Children.Add(SetCol(new TextBlock
+            {
+                Text = $"{(Loc.IsVi ? r.TitleVi : r.TitleEn)}: {(Loc.IsVi ? r.DetailVi : r.DetailEn)}",
+                FontSize = 12,
+                Foreground = OriginTheme.TextPrimary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+            }, 1));
+            riskStack.Children.Add(row);
+        }
 
         var starsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         foreach (var star in _state.SquadOf(club).OrderByDescending(p => p.Ca).Take(5))
@@ -393,6 +407,8 @@ public sealed class ClubsAndWorldView : UserControl
         Spacing = 3,
         Children = { new TextBlock { Text = label, FontSize = 11.5, Foreground = OriginTheme.TextMuted }, c },
     };
+
+    static Control SetCol(Control c, int col) { Grid.SetColumn(c, col); return c; }
 
     sealed record StaffRowVm(StaffEntity Staff, string Name, string Role, string Club, short Ca, short Pa, string Formation);
     sealed record CompRowVm(string Name, string ShortName, string Nation, short Reputation);

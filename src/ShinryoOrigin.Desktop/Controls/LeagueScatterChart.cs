@@ -69,6 +69,11 @@ public sealed class LeagueScatterChart : Control
         context.DrawText(defLabel, new Point(4, plot.Top));
 
         // Draw ordinary clubs first, then opponent, then target club so highlights stay crisp on top
+        var ordered = Clubs.OrderByDescending(x => x.OverallScore).ToArray();
+        var topBottomIds = ordered.Take(6).Select(x => x.ClubId)
+            .Concat(ordered.TakeLast(2).Select(x => x.ClubId))
+            .ToHashSet();
+
         var placedLabels = new List<Rect>();
         foreach (var club in Clubs.OrderBy(c => c.IsTargetClub ? 2 : c.IsOpponentClub ? 1 : 0))
         {
@@ -81,17 +86,36 @@ public sealed class LeagueScatterChart : Control
                     ? OriginTheme.AccentAmber
                     : new SolidColorBrush(Color.Parse("#64748B"));
 
+            if (club.IsTargetClub)
+                context.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, 34, 197, 94)), null, new Point(px, py), r + 5.0, r + 5.0);
+            else if (club.IsOpponentClub)
+                context.DrawEllipse(new SolidColorBrush(Color.FromArgb(45, 245, 158, 11)), null, new Point(px, py), r + 4.0, r + 4.0);
+
             context.DrawEllipse(fill, new Pen(OriginTheme.CanvasBg, 1.2), new Point(px, py), r, r);
 
-            if (club.IsTargetClub || club.IsOpponentClub || club.OverallScore >= Clubs.Max(x => x.OverallScore) - 2.0)
+            bool shouldLabel = club.IsTargetClub || club.IsOpponentClub || topBottomIds.Contains(club.ClubId);
+            if (shouldLabel)
             {
-                var lbl = new FormattedText(club.ShortName.Length > 0 ? club.ShortName : club.ClubName, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, club.IsTargetClub ? OriginTheme.AccentEmerald : OriginTheme.TextPrimary);
+                IBrush lblBrush = club.IsTargetClub ? OriginTheme.AccentEmerald : (club.IsOpponentClub ? OriginTheme.AccentAmber : OriginTheme.TextPrimary);
+                var lbl = new FormattedText(club.ShortName.Length > 0 ? club.ShortName : club.ClubName, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, lblBrush);
                 double tx = Math.Clamp(px + 8, plot.Left + 2, plot.Right - lbl.Width - 2);
                 double ty = Math.Clamp(py - lbl.Height / 2.0, plot.Top + 2, plot.Bottom - lbl.Height - 2);
                 var rect = new Rect(tx, ty, lbl.Width, lbl.Height);
                 if (placedLabels.Any(p => p.Intersects(rect)))
-                    ty = Math.Clamp(ty - (lbl.Height + 4), plot.Top + 2, plot.Bottom - lbl.Height - 2);
-                placedLabels.Add(new Rect(tx, ty, lbl.Width, lbl.Height));
+                {
+                    double altY = Math.Clamp(py - lbl.Height - 5, plot.Top + 2, plot.Bottom - lbl.Height - 2);
+                    var altRect = new Rect(tx, altY, lbl.Width, lbl.Height);
+                    if (!placedLabels.Any(p => p.Intersects(altRect)))
+                    {
+                        ty = altY;
+                        rect = altRect;
+                    }
+                    else if (!club.IsTargetClub && !club.IsOpponentClub)
+                    {
+                        continue;
+                    }
+                }
+                placedLabels.Add(rect);
                 context.DrawText(lbl, new Point(tx, ty));
             }
         }
