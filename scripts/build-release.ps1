@@ -50,9 +50,10 @@ ShinryoFM27-Origin v$Version
 Xây dựng mới hoàn toàn từ đầu · Giấy phép MIT (LICENSE).
 
 - Thư mục dữ liệu riêng: %LocalApplicationData%\ShinryoFM27-Origin\
-- Hỗ trợ kết nối trực tiếp FM27 trên Windows (game_plugin.dll: 27.0.0 -> 27.1.1)
-  hoặc chạy chế độ Sandbox Demo ngay lập tức khi chưa mở game.
-- Giữ nguyên thư mục data\ cùng cấp với ShinryoFM27-Origin.exe.
+- Kiến trúc clean-room 100% MIT: không đóng gói bảng offset từ bên thứ ba.
+  Khi kết nối trực tiếp FM27 đang chạy trên Windows, công cụ dùng bộ quét runtime PE32+/RTTI
+  hoặc file %LocalApplicationData%\ShinryoFM27-Origin\user-memory-profile.json do bạn tự cung cấp
+  (theo mẫu data\profile-schema.example.json). Chế độ Sandbox Demo hoạt động ngay không cần cấu hình.
 - Kiểm tra toàn vẹn file qua SHA256SUMS.txt.
 "@
 [System.IO.File]::WriteAllText((Join-Path $outDir 'READ-ME.txt'), $readme, [System.Text.UTF8Encoding]::new($true))

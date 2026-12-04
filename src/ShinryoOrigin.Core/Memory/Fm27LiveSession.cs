@@ -21,9 +21,15 @@ public sealed class Fm27LiveSession : IDisposable
     {
         var catalog = Fm27BuildCatalog.LoadDefault();
         var channel = Win32MemoryChannel.Attach("game_plugin.dll");
-        var matched = catalog.Match(channel.PeTimestamp, channel.ModuleSize)
-            ?? throw new InvalidOperationException(
-                $"Unsupported FM27 build (PE timestamp 0x{channel.PeTimestamp:X8}, image size 0x{channel.ModuleSize:X}).");
+        var matched = catalog.Match(channel.PeTimestamp, channel.ModuleSize);
+        if (matched is null)
+        {
+            var sections = Fm27RuntimeScanner.ReadPeSections(channel);
+            string secList = string.Join(", ", sections.Select(s => $"{s.Name}@0x{s.VirtualAddress:X}"));
+            throw new InvalidOperationException(
+                $"Detected FM27 module (PE 0x{channel.PeTimestamp:X8}, Size 0x{channel.ModuleSize:X}, Sections: [{secList}]). " +
+                $"Because ShinryoFM27-Origin ships zero third-party offset tables, add your measured build profile to: {Fm27RuntimeScanner.UserProfilePath}");
+        }
         return new Fm27LiveSession(channel, catalog, matched);
     }
 

@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "description": "Clean-room empty memory profile schema. Supply your own externally measured Win64 offsets at %LocalApplicationData%\\ShinryoFM27-Origin\\user-memory-profile.json.",
+  "win64Abi": {
+    "gameDateOffset": "0x0",
+    "player": {
+      "attributeScale": 5,
+      "id": "0x0",
+      "firstName": "0x0",
+      "lastName": "0x0",
+      "commonName": "0x0",
+      "dateOfBirth": "0x0",
+      "height": "0x0",
+      "ca": "0x0",
+      "pa": "0x0",
+      "homeRep": "0x0",
+      "curRep": "0x0",
+      "worldRep": "0x0",
+      "condition": "0x0",
+      "sharpness": "0x0",
+      "jadedness": "0x0",
+      "morale": "0x0",
+      "askingPrice": "0x0",
+      "preferredMoves": "0x0",
+      "nationPtr": "0x0",
+      "contractPtr": "0x0",
+      "teamPtr": "0x0",
+      "attributes": {},
+      "positions": {},
+      "personality": {}
+    },
+    "contract": {
+      "owner": "0x0",
+      "team": "0x0",
+      "teamClub": "0x0",
+      "wage": "0x0",
+      "expiryDate": "0x0",
+      "squadNumber": "0x0"
+    },
+    "team": {
+      "reputation": "0x0"
+    },
+    "club": {
+      "id": "0x0",
+      "name": "0x0",
+      "shortName": "0x0",
+      "nationPtr": "0x0",
+      "yearFounded": "0x0",
+      "training": "0x0",
+      "youthFacilities": "0x0",
+      "youthCoaching": "0x0",
+      "youthRecruitment": "0x0",
+      "morale": "0x0",
+      "corporateFacilities": "0x0",
+      "averageAttendance": "0x0",
+      "financePtr": "0x0",
+      "balance": "0x0",
+      "transferBudget": "0x0",
+      "wageBudget": "0x0",
+      "wageUsed": "0x0"
+    },
+    "nation": {
+      "id": "0x0",
+      "name": "0x0",
+      "shortName": "0x0"
+    },
+    "competition": {
+      "id": "0x0",
+      "name": "0x0",
+      "shortName": "0x0",
+      "reputation": "0x0"
+    },
+    "stadium": {
+      "id": "0x0",
+      "name": "0x0",
+      "capacity": "0x0"
+    },
+    "staff": {
+      "id": "0x0",
+      "firstName": "0x0",
+      "lastName": "0x0",
+      "commonName": "0x0",
+      "ca": "0x0",
+      "pa": "0x0",
+      "dateOfBirth": "0x0"
+    }
+  },
+  "builds": []
+}

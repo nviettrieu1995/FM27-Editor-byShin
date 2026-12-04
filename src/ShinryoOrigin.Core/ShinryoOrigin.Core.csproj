@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\..\data\fm27-win64-profiles.json" LogicalName="ShinryoOrigin.Core.data.fm27-win64-profiles.json" />
+    <EmbeddedResource Include="..\..\data\profile-schema.example.json" LogicalName="ShinryoOrigin.Core.data.profile-schema.example.json" />
   </ItemGroup>
 
 </Project>

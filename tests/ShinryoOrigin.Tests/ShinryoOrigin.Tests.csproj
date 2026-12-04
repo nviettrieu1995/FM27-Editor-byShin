@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\data\fm27-win64-profiles.json" Link="data\fm27-win64-profiles.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\data\profile-schema.example.json" Link="data\profile-schema.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

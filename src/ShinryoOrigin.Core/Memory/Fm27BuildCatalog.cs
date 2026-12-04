@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Core.Memory;
 
@@ -108,13 +109,17 @@ public sealed class Fm27BuildCatalog
 
     public static Fm27BuildCatalog LoadDefault()
     {
-        string diskPath = Path.Combine(AppContext.BaseDirectory, "data", "fm27-win64-profiles.json");
+        string userProfile = OriginPaths.File("user-memory-profile.json");
+        if (File.Exists(userProfile))
+            return Parse(File.ReadAllText(userProfile));
+
+        string diskPath = Path.Combine(AppContext.BaseDirectory, "data", "profile-schema.example.json");
         if (File.Exists(diskPath))
             return Parse(File.ReadAllText(diskPath));
 
         var asm = Assembly.GetExecutingAssembly();
-        using var stream = asm.GetManifestResourceStream("ShinryoOrigin.Core.data.fm27-win64-profiles.json")
-            ?? throw new FileNotFoundException("Embedded fm27-win64-profiles.json not found.");
+        using var stream = asm.GetManifestResourceStream("ShinryoOrigin.Core.data.profile-schema.example.json")
+            ?? throw new FileNotFoundException("Embedded profile-schema.example.json not found.");
         using var reader = new StreamReader(stream);
         return Parse(reader.ReadToEnd());
     }
@@ -122,8 +127,8 @@ public sealed class Fm27BuildCatalog
     public Fm27BuildProfile? Match(uint peTimestamp, uint imageSize) =>
         Builds.FirstOrDefault(b => b.PeTimestamp == peTimestamp && b.ImageSize == imageSize);
 
-    public Fm27BuildProfile LatestSteamOrDefault() =>
-        Builds.LastOrDefault(b => b.Store.Equals("Steam", StringComparison.OrdinalIgnoreCase)) ?? Builds[^1];
+    public Fm27BuildProfile? LatestSteamOrDefault() =>
+        Builds.LastOrDefault(b => b.Store.Equals("Steam", StringComparison.OrdinalIgnoreCase)) ?? Builds.LastOrDefault();
 
     static uint Hex(JsonNode? node)
     {
@@ -144,7 +149,7 @@ public sealed class Fm27BuildCatalog
             : uint.Parse(last, CultureInfo.InvariantCulture);
     }
 
-    static Fm27BuildCatalog Parse(string json)
+    public static Fm27BuildCatalog Parse(string json)
     {
         var root = JsonNode.Parse(json)!.AsObject();
         var abiNode = root["win64Abi"]!.AsObject();

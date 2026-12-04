@@ -3,7 +3,7 @@
 Bộ công cụ chỉnh sửa trực tiếp bộ nhớ game & phân tích chiến thuật chuyên sâu cho **Football Manager 27** — **xây dựng mới 100% từ đầu** (clean-room origin, giấy phép MIT tại [LICENSE](LICENSE)).
 
 ## Kiến trúc & Tính năng chính
-- **`ShinryoOrigin.Core`**: Engine đọc/ghi RAM Windows (`Win32MemoryChannel`, `TransactionLedger` hỗ trợ Hoàn tác/Làm lại/Chỉnh sửa hàng loạt), nhận diện các build `game_plugin.dll` (27.0.0 → 27.1.1), chế độ **Sandbox Demo** dùng ngay không cần mở game, và lưu trữ tách biệt tại `%LocalApplicationData%\ShinryoFM27-Origin\` (`TacticVault` nội bộ + `ShortlistVault`).
+- **`ShinryoOrigin.Core`**: Engine đọc/ghi RAM Windows viết mới (`Win32MemoryChannel`, `Fm27RuntimeScanner` phân tích PE32+/MSVC RTTI tại runtime, `TransactionLedger` hỗ trợ Hoàn tác/Làm lại/Chỉnh sửa hàng loạt), chế độ **Sandbox Demo** dùng ngay không cần mở game, và lưu trữ tách biệt tại `%LocalApplicationData%\ShinryoFM27-Origin\` (`TacticVault` nội bộ, `ShortlistVault`, hỗ trợ nạp `user-memory-profile.json` do người dùng tự đo — không đóng gói sẵn bảng offset bên thứ ba).
 - **`ShinryoOrigin.Analytics`**:
   - **98 vai trò & nhiệm vụ FM27 riêng biệt** (không trùng công thức).
   - **Phân tích Traits sở hữu** theo đúng vị trí, vai trò và lối đá.
