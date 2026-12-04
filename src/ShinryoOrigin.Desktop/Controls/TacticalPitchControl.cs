@@ -60,7 +60,7 @@ public sealed class TacticalPitchControl : Border
         {
             double cx = Math.Clamp(pick.Slot.PitchX, 0.12, 0.88) * w;
             double normY = Math.Clamp((pick.Slot.PitchY - 0.12) / 0.80, 0.0, 1.0);
-            double top = 3 + normY * Math.Max(0, h - tokenH - 6);
+            double top = 6 + normY * Math.Max(0, h - tokenH - 12);
             double left = Math.Clamp(cx - tokenW / 2.0, 2, w - tokenW - 2);
             placed.Add((pick, left, top));
         }

@@ -10,7 +10,7 @@
     <RootNamespace>ShinryoOrigin.Desktop</RootNamespace>
     <Product>ShinryoFM27-Origin</Product>
     <Authors>Shinryo</Authors>
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>

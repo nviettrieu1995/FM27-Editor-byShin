@@ -435,10 +435,10 @@ public sealed class PlayerProfileEditorView : UserControl
         ownedOnlyCheck.IsCheckedChanged += (_, _) => RefreshTraitFilter();
         RefreshTraitFilter();
 
-        // Top 5 Roles + Notes
-        var topRolesWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        // Top 5 Roles (MetricBar gauges matching DNA radar height) + Notes
+        var topRolesList = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
         foreach (var r in RoleEvaluator.TopRoles(_player, 5))
-            topRolesWrap.Children.Add(OriginTheme.Pill($"{r.Role.ShortLabel} · {r.Score:0.0} ({r.Grade})", OriginTheme.ScoreBrush(r.Score), 12));
+            topRolesList.Children.Add(MetricBar.Row(r.Role.DisplayName(vi), r.Score, $"{r.Score:0.0} ({r.Grade})", 100, OriginTheme.ScoreBrush(r.Score), 235));
 
         var notesBox = new TextBox
         {
@@ -620,7 +620,7 @@ public sealed class PlayerProfileEditorView : UserControl
         };
 
         var topOverviewSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.4*,*"), ColumnSpacing = 12 };
-        topOverviewSplit.Children.Add(OriginTheme.Card("Top 5 FM27 Roles", topRolesWrap));
+        topOverviewSplit.Children.Add(OriginTheme.Card(Loc.T("Top 5 FM27 Role Suitability", "Top 5 Vai trò FM27 hợp nhất"), topRolesList));
         var radarCard = OriginTheme.Card(Loc.T("Player DNA (1-20)", "Biểu đồ DNA Cầu thủ"), profileRadar);
         Grid.SetColumn(radarCard, 1);
         topOverviewSplit.Children.Add(radarCard);
@@ -685,6 +685,78 @@ public sealed class PlayerProfileEditorView : UserControl
         tabs.Items.Add(new TabItem { Header = Loc.T("Scouting Notes", "Ghi chú"), Content = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card(Loc.T("Saved automatically locally", "Tự động lưu cục bộ"), notesBox) } } });
         tabs.SelectedIndex = 0;
 
+        string clubShort = _player.ClubName.Length >= 3 ? _player.ClubName[..3].ToUpperInvariant() : _player.ClubName.ToUpperInvariant();
+        IBrush playerAccent = OriginTheme.ScoreBrush(_player.Ca / 2.0);
+        var heroGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14 };
+        heroGrid.Children.Add(new PlayerPortraitControl(_player, playerAccent, 68, showPositionBadge: true));
+
+        var heroMiddle = new StackPanel
+        {
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        new TextBlock { Text = _player.DisplayName, FontSize = 19, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                        OriginTheme.Pill(_player.PrimaryPositionCode(), OriginTheme.AccentCyan, 11.5),
+                    },
+                },
+                new WrapPanel
+                {
+                    ItemSpacing = 8,
+                    LineSpacing = 4,
+                    Children =
+                    {
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 5,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Children =
+                            {
+                                new ClubCrestControl(_player.ClubId, _player.ClubName, clubShort, 18),
+                                new TextBlock { Text = _player.ClubName, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center },
+                            },
+                        },
+                        OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)} {(vi ? "tuổi" : "y")} · {_player.NationalityName}", OriginTheme.TextSecondary, 11),
+                        OriginTheme.Pill($"€{_player.AskingPriceEur / 1_000_000.0:0.0}M · €{_player.WageWeeklyEur:N0}/w", OriginTheme.AccentAmber, 11),
+                    },
+                },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        new TextBlock { Text = "CA:", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted },
+                        caBox,
+                        new TextBlock { Text = "PA:", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted, Margin = new Thickness(4, 0, 0, 0) },
+                        paBox,
+                        _statusLabel,
+                    },
+                },
+            },
+        };
+        Grid.SetColumn(heroMiddle, 1);
+        heroGrid.Children.Add(heroMiddle);
+
+        var heroActions = new WrapPanel
+        {
+            MaxWidth = 365,
+            ItemSpacing = 6,
+            LineSpacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { healBtn, maxPotBtn, freezeBtn, compareVsBtn, addShortlistBtn },
+        };
+        Grid.SetColumn(heroActions, 2);
+        heroGrid.Children.Add(heroActions);
+
         Content = new ScrollViewer
         {
             Content = new StackPanel
@@ -693,20 +765,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 Spacing = 10,
                 Children =
                 {
-                    OriginTheme.Card(_player.DisplayName, new WrapPanel
-                    {
-                        ItemSpacing = 10,
-                        LineSpacing = 8,
-                        Children =
-                        {
-                            OriginTheme.AvatarMonogram(_player.DisplayName, _player.PrimaryPositionCode(), OriginTheme.ScoreBrush(_player.Ca / 2.0), 46),
-                            OriginTheme.Pill($"{_player.PrimaryPositionCode()} · {_player.ClubName}", OriginTheme.AccentCyan, 12),
-                            OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)}y · {_player.NationalityName}", OriginTheme.TextSecondary, 12),
-                            new TextBlock { Text = "CA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, caBox,
-                            new TextBlock { Text = "PA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, paBox,
-                            healBtn, maxPotBtn, freezeBtn, compareVsBtn, addShortlistBtn, _statusLabel,
-                        },
-                    }),
+                    OriginTheme.HeroCard(Loc.T("Player Profile & Attribute Editor", "Hồ sơ cầu thủ & Chỉnh sửa trực tiếp"), heroGrid, playerAccent),
                     tabs,
                 },
             },

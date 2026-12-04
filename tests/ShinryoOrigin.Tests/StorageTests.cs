@@ -75,4 +75,31 @@ public class StorageTests
             if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void UserPreferencesPersistsGraphicsDirectory()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"shinryo-origin-prefs-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string prefsPath = Path.Combine(dir, "preferences.json");
+            var prefs = new UserPreferences
+            {
+                Language = UiLanguage.English,
+                Theme = UiThemeMode.Light,
+                GraphicsDirectory = @"D:\FM27\graphics",
+            };
+            prefs.Save(prefsPath);
+
+            var reloaded = UserPreferences.Load(prefsPath);
+            Assert.Equal(UiLanguage.English, reloaded.Language);
+            Assert.Equal(UiThemeMode.Light, reloaded.Theme);
+            Assert.Equal(@"D:\FM27\graphics", reloaded.GraphicsDirectory);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 }

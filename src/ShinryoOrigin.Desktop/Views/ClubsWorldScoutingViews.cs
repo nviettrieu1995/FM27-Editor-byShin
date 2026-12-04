@@ -6,6 +6,7 @@ using Avalonia.Media;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Desktop.Controls;
 using ShinryoOrigin.Desktop.Theme;
 
 namespace ShinryoOrigin.Desktop.Views;
@@ -34,15 +35,24 @@ public sealed class ClubsAndWorldView : UserControl
         _clubSearchBox.TextChanged += (_, _) => ApplyClubFilter();
 
         _clubsList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
-            c is null ? new TextBlock() : new StackPanel
+        {
+            if (c is null) return new TextBlock();
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+            g.Children.Add(new ClubCrestControl(c, 26));
+            var sp = new StackPanel
             {
-                Spacing = 2,
+                Spacing = 1,
+                VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new TextBlock { Text = c.Name, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
-                    new TextBlock { Text = $"{c.CompetitionName} · Rep {c.Reputation}", FontSize = 11.5, Foreground = OriginTheme.TextMuted },
+                    new TextBlock { Text = c.Name, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = $"{c.CompetitionName} · Rep {c.Reputation}", FontSize = 11, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
                 },
-            });
+            };
+            Grid.SetColumn(sp, 1);
+            g.Children.Add(sp);
+            return g;
+        });
         _clubsList.SelectionChanged += (_, _) =>
         {
             if (_clubsList.SelectedItem is ClubEntity club) ShowClub(club);
@@ -192,14 +202,42 @@ public sealed class ClubsAndWorldView : UserControl
             starsWrap.Children.Add(sb);
         }
 
-        _clubDetail.Content = OriginTheme.Card($"{club.Name} ({club.ShortName}) · {club.CompetitionName}", new StackPanel
+        var clubHeroBody = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        clubHeroBody.Children.Add(new ClubCrestControl(club, 46));
+        var clubTitleStack = new StackPanel
+        {
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = $"{club.Name} ({club.ShortName})", FontSize = 18, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary },
+                new WrapPanel
+                {
+                    ItemSpacing = 8,
+                    LineSpacing = 4,
+                    Children =
+                    {
+                        OriginTheme.Pill(club.CompetitionName, OriginTheme.AccentCyan, 11),
+                        OriginTheme.Pill($"{Loc.T("Stadium", "SVĐ")}: {club.StadiumName}", OriginTheme.TextSecondary, 11),
+                        OriginTheme.Pill($"Rep {club.Reputation}", OriginTheme.AccentAmber, 11),
+                    },
+                },
+            },
+        };
+        Grid.SetColumn(clubTitleStack, 1);
+        clubHeroBody.Children.Add(clubTitleStack);
+        boostBtn.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(boostBtn, 2);
+        clubHeroBody.Children.Add(boostBtn);
+
+        _clubDetail.Content = new StackPanel
         {
             Spacing = 10,
             Children =
             {
+                OriginTheme.HeroCard(Loc.T("Club Overview & Facilities", "Hồ sơ CLB & Cơ sở vật chất"), clubHeroBody, OriginTheme.AccentCyan),
                 kpiRow,
-                new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { OriginTheme.Pill($"Stadium: {club.StadiumName}", OriginTheme.AccentCyan), OriginTheme.Pill($"Rep: {club.Reputation}", OriginTheme.TextSecondary), boostBtn } },
-                new WrapPanel
+                OriginTheme.Card(Loc.T("Finance & Facilities Quick Editor", "Chỉnh nhanh Tài chính & Cơ sở"), new WrapPanel
                 {
                     ItemSpacing = 12, LineSpacing = 8,
                     Children =
@@ -209,11 +247,11 @@ public sealed class ClubsAndWorldView : UserControl
                         Labeled(Loc.T("Training (1-20)", "Tập luyện"), trnBox),
                         Labeled(Loc.T("Youth Fac (1-20)", "Đào tạo trẻ"), ythBox),
                     },
-                },
+                }),
                 OriginTheme.Card(Loc.T("Squad Risk Audit", "Cảnh báo rủi ro đội hình"), riskStack),
                 OriginTheme.Card(Loc.T("Top 5 Squad Stars (click to edit)", "Top 5 Ngôi sao CLB (bấm để mở hồ sơ)"), starsWrap),
             },
-        });
+        };
     }
 
     static Control Labeled(string label, Control c) => new StackPanel

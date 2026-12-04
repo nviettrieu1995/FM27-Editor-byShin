@@ -28,6 +28,7 @@ public sealed class UserPreferences
     public UiThemeMode Theme { get; set; } = UiThemeMode.Dark;
     public string CurrencyCode { get; set; } = "EUR";
     public string DatePattern { get; set; } = "dd-MM-yyyy";
+    public string GraphicsDirectory { get; set; } = "";
 
     public static UserPreferences Load(string? path = null)
     {
@@ -42,6 +43,7 @@ public sealed class UserPreferences
             if (Enum.TryParse<UiThemeMode>(obj["theme"]?.GetValue<string>(), out var theme)) prefs.Theme = theme;
             if (obj["currency"]?.GetValue<string>() is { Length: > 0 } cur) prefs.CurrencyCode = cur;
             if (obj["datePattern"]?.GetValue<string>() is { Length: > 0 } dp) prefs.DatePattern = dp;
+            if (obj["graphicsDirectory"]?.GetValue<string>() is { } gd) prefs.GraphicsDirectory = gd;
         }
         catch { /* fallback to defaults */ }
         return prefs;
@@ -59,6 +61,7 @@ public sealed class UserPreferences
                 ["theme"] = Theme.ToString(),
                 ["currency"] = CurrencyCode,
                 ["datePattern"] = DatePattern,
+                ["graphicsDirectory"] = GraphicsDirectory,
             };
             System.IO.File.WriteAllText(path, obj.ToJsonString(), Encoding.UTF8);
         }

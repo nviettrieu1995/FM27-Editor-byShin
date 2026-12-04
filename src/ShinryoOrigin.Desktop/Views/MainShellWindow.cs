@@ -3,9 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Storage;
+using ShinryoOrigin.Desktop.Controls;
 using ShinryoOrigin.Desktop.Theme;
 
 namespace ShinryoOrigin.Desktop.Views;
@@ -58,6 +60,7 @@ public sealed class MainShellWindow : Window
         State = state;
         Loc.SetLanguage(state.Preferences.Language);
         OriginTheme.SetMode(state.Preferences.Theme);
+        MediaAssetResolver.SetCustomDirectory(state.Preferences.GraphicsDirectory);
 
         Title = "ShinryoFM27-Origin";
         Width = 1480;
@@ -159,7 +162,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v1.6", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v1.7", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -262,6 +265,25 @@ public sealed class MainShellWindow : Window
             RebuildWorkspaceTabs();
         };
 
+        var graphicsBtn = new Button { Content = Loc.T("Faces/Logos…", "Ảnh/Logo…"), Height = 30 };
+        graphicsBtn.Click += async (_, _) =>
+        {
+            if (StorageProvider is null) return;
+            var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = Loc.T("Select FM Graphics Folder (faces / logos)", "Chọn thư mục Graphics FM (faces / logos)"),
+                AllowMultiple = false,
+            });
+            if (picked.Count == 0) return;
+            string? path = picked[0].TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(path)) return;
+            State.Preferences.GraphicsDirectory = path;
+            State.Preferences.Save();
+            MediaAssetResolver.SetCustomDirectory(path);
+            RebuildWorkspaceTabs();
+            State.NotifyToast(Loc.T("Graphics folder linked.", "Đã liên kết thư mục Ảnh/Logo FM."));
+        };
+
         var helpBtn = new Button { Content = "?", Height = 30, Width = 32, Padding = new Thickness(0) };
         helpBtn.Click += async (_, _) => await OpenHelpShortcutsAsync();
 
@@ -279,7 +301,7 @@ public sealed class MainShellWindow : Window
                 {
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { brandBadge, loadLiveBtn, loadSandboxBtn } },
                     SetCol(searchBtn, 1),
-                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _undoBtn, _redoBtn, _saveBtn, langBtn, themeBtn, helpBtn } }, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _undoBtn, _redoBtn, _saveBtn, graphicsBtn, langBtn, themeBtn, helpBtn } }, 2),
                 },
             },
         };
@@ -458,19 +480,33 @@ public sealed class MainShellWindow : Window
         if (_modeDot is not null)
             _modeDot.Fill = isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan;
 
-        _railFooterCard.Background = OriginTheme.SurfaceBg;
+        _railFooterCard.Background = OriginTheme.CardElevatedBg;
         _railFooterCard.BorderBrush = OriginTheme.BorderSubtle;
         _railFooterCard.BorderThickness = new Thickness(1);
-        _railFooterCard.CornerRadius = new CornerRadius(7);
-        _railFooterCard.Padding = new Thickness(10, 8);
-        _railFooterCard.Child = new StackPanel
+        _railFooterCard.CornerRadius = new CornerRadius(8);
+        _railFooterCard.Padding = new Thickness(10, 9);
+
+        var clubHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        if (club is not null)
+            clubHeader.Children.Add(new ClubCrestControl(club, 32));
+        clubHeader.Children.Add(SetCol(new StackPanel
         {
-            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 1,
             Children =
             {
-                new TextBlock { Text = Loc.T("ACTIVE CLUB", "CLB ĐANG CHỌN"), FontSize = 9.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted, LetterSpacing = 0.6 },
-                new TextBlock { Text = club?.Name ?? "-", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = $"{State.SelectedFormationName} · {State.World.GameDate:dd/MM/yyyy}", FontSize = 11, Foreground = OriginTheme.TextSecondary },
+                new TextBlock { Text = club?.Name ?? "-", FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = $"{State.SelectedFormationName} · {State.World.GameDate:dd/MM/yy}", FontSize = 10.5, Foreground = OriginTheme.TextSecondary },
+            },
+        }, 1));
+
+        _railFooterCard.Child = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("ACTIVE CLUB", "CLB ĐANG CHỌN"), FontSize = 9.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted, LetterSpacing = 0.7 },
+                clubHeader,
                 OriginTheme.Pill(isLive ? Loc.T("Live RAM Attached", "Đã kết nối RAM") : Loc.T("Sandbox Demo", "Dữ liệu Demo"), isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan, 10.5),
             },
         };

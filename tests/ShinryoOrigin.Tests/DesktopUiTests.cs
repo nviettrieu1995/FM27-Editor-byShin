@@ -87,6 +87,7 @@ public class DesktopUiTests
             // Verify Tactics & Data Hub tab (default tab 3)
             var tactics = shell.GetVisualDescendants().OfType<TacticsRatingView>().First();
             AssertZeroMetricBarOverlap(tactics);
+            Assert.NotEmpty(tactics.GetVisualDescendants().OfType<ClubCrestControl>());
             foreach (var pitchCtrl in tactics.GetVisualDescendants().OfType<TacticalPitchControl>())
                 AssertZeroPitchTokenOverlap(pitchCtrl);
 
@@ -134,6 +135,7 @@ public class DesktopUiTests
             var sb = shell.GetVisualDescendants().OfType<SquadBuilderView>().First();
             var sbPitch = sb.GetVisualDescendants().OfType<TacticalPitchControl>().First();
             AssertZeroPitchTokenOverlap(sbPitch);
+            Assert.NotEmpty(sb.GetVisualDescendants().OfType<PlayerPortraitControl>());
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "04-squad-builder.png"));
 
@@ -152,6 +154,8 @@ public class DesktopUiTests
             var dlg = new CandidateReviewDialog(report, shell.State.World.GameDate);
             dlg.Show();
             ForceLayout(dlg);
+            Assert.True(dlg.GetVisualDescendants().OfType<PlayerPortraitControl>().Count() >= 2);
+            Assert.True(dlg.GetVisualDescendants().OfType<ClubCrestControl>().Count() >= 2);
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(dlg, Path.Combine(previewDir, "05-candidate-review.png"));
             var dlgTabs = dlg.GetVisualDescendants().OfType<TabControl>().First();
@@ -172,6 +176,12 @@ public class DesktopUiTests
             shell.OpenPlayerProfile(pulisic);
             ForceLayout(shell);
             var ped = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().First();
+            Assert.NotEmpty(ped.GetVisualDescendants().OfType<PlayerPortraitControl>());
+            foreach (var b in ped.GetVisualDescendants().OfType<Border>())
+            {
+                if (b.CornerRadius == new CornerRadius(4) && b.Child is TextBlock && b.Bounds.Height > 0)
+                    Assert.True(b.Bounds.Height <= 30, $"Pill stretched vertically: {b.Bounds.Height}");
+            }
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "07-player-editor.png"));
 
@@ -204,6 +214,7 @@ public class DesktopUiTests
             shell.SelectSection(1);
             ForceLayout(shell);
             var clubsView = shell.GetVisualDescendants().OfType<ClubsAndWorldView>().First();
+            Assert.NotEmpty(clubsView.GetVisualDescendants().OfType<ClubCrestControl>());
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "10-clubs-world.png"));
 
@@ -248,6 +259,39 @@ public class DesktopUiTests
             OriginTheme.SetMode(UiThemeMode.Dark);
             HeadlessDispatcher.Pump();
         });
+    }
+
+    [Fact]
+    public void MediaAssetResolverLoadsLocalFaceAndLogoWhenPresent()
+    {
+        string tempGraphics = Path.Combine(Path.GetTempPath(), $"shinryo-gfx-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempGraphics, "faces"));
+        Directory.CreateDirectory(Path.Combine(tempGraphics, "logos"));
+        try
+        {
+            HeadlessDispatcher.Run(() =>
+            {
+                using (var bmp = new RenderTargetBitmap(new PixelSize(16, 16), new Vector(96, 96)))
+                {
+                    bmp.Save(Path.Combine(tempGraphics, "faces", "500123.png"));
+                    bmp.Save(Path.Combine(tempGraphics, "logos", "1234.png"));
+                }
+
+                MediaAssetResolver.SetCustomDirectory(tempGraphics);
+                var face = MediaAssetResolver.TryLoadFace(500123);
+                var logo = MediaAssetResolver.TryLoadClubLogo(1234);
+                Assert.NotNull(face);
+                Assert.NotNull(logo);
+                Assert.Equal(16, face!.PixelSize.Width);
+                Assert.Equal(16, logo!.PixelSize.Width);
+                Assert.Null(MediaAssetResolver.TryLoadFace(99999999));
+            });
+        }
+        finally
+        {
+            MediaAssetResolver.SetCustomDirectory(null);
+            if (Directory.Exists(tempGraphics)) Directory.Delete(tempGraphics, recursive: true);
+        }
     }
 
     static void ForceLayout(Window win)

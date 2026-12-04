@@ -286,14 +286,25 @@ public sealed class CandidateReviewDialog : Window
             };
         }
 
+        var crestShort = p.ClubName.Length >= 3 ? p.ClubName[..3].ToUpperInvariant() : p.ClubName.ToUpperInvariant();
         var info = new StackPanel
         {
             Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 OriginTheme.Pill(tag, accent, 10.5),
                 new TextBlock { Text = p.DisplayName, FontSize = 17, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = $"{p.PrimaryPositionCode()} · {p.ClubName} · {p.AgeAt(refDate)} {(Loc.IsVi ? "tuổi" : "yrs")}", FontSize = 12, Foreground = OriginTheme.TextMuted },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        new ClubCrestControl(p.ClubId, p.ClubName, crestShort, 16),
+                        new TextBlock { Text = $"{p.PrimaryPositionCode()} · {p.ClubName} · {p.AgeAt(refDate)} {(Loc.IsVi ? "tuổi" : "yrs")}", FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                    },
+                },
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -320,8 +331,8 @@ public sealed class CandidateReviewDialog : Window
         };
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
-        var avatar = OriginTheme.AvatarMonogram(p.DisplayName, p.PrimaryPositionCode(), accent, 48);
-        grid.Children.Add(avatar);
+        var portrait = new PlayerPortraitControl(p, accent, 62, showPositionBadge: true);
+        grid.Children.Add(portrait);
         Grid.SetColumn(info, 1);
         grid.Children.Add(info);
         Grid.SetColumn(scoreBox, 2);
@@ -329,10 +340,10 @@ public sealed class CandidateReviewDialog : Window
 
         return new Border
         {
-            Background = OriginTheme.CardBg,
+            Background = OriginTheme.CardElevatedBg,
             BorderBrush = accent,
             BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(14, 10),
             Child = grid,
         };

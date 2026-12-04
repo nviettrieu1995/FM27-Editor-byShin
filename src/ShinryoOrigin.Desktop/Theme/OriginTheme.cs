@@ -13,14 +13,14 @@ public static class OriginTheme
     public static UiThemeMode Mode { get; private set; } = UiThemeMode.Dark;
     public static bool IsDark => Mode == UiThemeMode.Dark;
 
-    public static SolidColorBrush CanvasBg { get; } = new(Color.Parse("#0B101B"));
-    public static SolidColorBrush RailBg { get; } = new(Color.Parse("#0F1624"));
-    public static SolidColorBrush SurfaceBg { get; } = new(Color.Parse("#131C2E"));
-    public static SolidColorBrush CardBg { get; } = new(Color.Parse("#162136"));
-    public static SolidColorBrush CardElevatedBg { get; } = new(Color.Parse("#1B2840"));
-    public static SolidColorBrush HoverBg { get; } = new(Color.Parse("#22324F"));
+    public static SolidColorBrush CanvasBg { get; } = new(Color.Parse("#080D17"));
+    public static SolidColorBrush RailBg { get; } = new(Color.Parse("#0C1322"));
+    public static SolidColorBrush SurfaceBg { get; } = new(Color.Parse("#111A2C"));
+    public static SolidColorBrush CardBg { get; } = new(Color.Parse("#152035"));
+    public static SolidColorBrush CardElevatedBg { get; } = new(Color.Parse("#1B2A44"));
+    public static SolidColorBrush HoverBg { get; } = new(Color.Parse("#233554"));
     public static SolidColorBrush NavActiveBg { get; } = new(Color.Parse("#132F4C"));
-    public static SolidColorBrush BorderSubtle { get; } = new(Color.Parse("#24324B"));
+    public static SolidColorBrush BorderSubtle { get; } = new(Color.Parse("#23334F"));
     public static SolidColorBrush BorderFocus { get; } = new(Color.Parse("#38BDF8"));
 
     public static SolidColorBrush TextPrimary { get; } = new(Color.Parse("#F1F5F9"));
@@ -43,14 +43,14 @@ public static class OriginTheme
 
         if (mode == UiThemeMode.Dark)
         {
-            CanvasBg.Color = Color.Parse("#0B101B");
-            RailBg.Color = Color.Parse("#0F1624");
-            SurfaceBg.Color = Color.Parse("#131C2E");
-            CardBg.Color = Color.Parse("#162136");
-            CardElevatedBg.Color = Color.Parse("#1B2840");
-            HoverBg.Color = Color.Parse("#22324F");
+            CanvasBg.Color = Color.Parse("#080D17");
+            RailBg.Color = Color.Parse("#0C1322");
+            SurfaceBg.Color = Color.Parse("#111A2C");
+            CardBg.Color = Color.Parse("#152035");
+            CardElevatedBg.Color = Color.Parse("#1B2A44");
+            HoverBg.Color = Color.Parse("#233554");
             NavActiveBg.Color = Color.Parse("#132F4C");
-            BorderSubtle.Color = Color.Parse("#24324B");
+            BorderSubtle.Color = Color.Parse("#23334F");
             TextPrimary.Color = Color.Parse("#F1F5F9");
             TextSecondary.Color = Color.Parse("#CBD5E1");
             TextMuted.Color = Color.Parse("#8B9BB4");
@@ -219,7 +219,7 @@ public static class OriginTheme
         var titleBlock = new TextBlock
         {
             Text = title,
-            FontSize = 13.5,
+            FontSize = 13,
             FontWeight = FontWeight.SemiBold,
             Foreground = TextPrimary,
             VerticalAlignment = VerticalAlignment.Center,
@@ -238,15 +238,67 @@ public static class OriginTheme
             Background = CardBg,
             BorderBrush = accentBorder ?? BorderSubtle,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(14, 12),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(13, 11),
             Child = new StackPanel
             {
-                Spacing = 10,
+                Spacing = 9,
                 Children = { headGrid, body },
             },
         };
     }
+
+    public static Border HeroCard(string eyebrow, Control body, IBrush accent, Control? headerRight = null)
+    {
+        var c = ((SolidColorBrush)accent).Color;
+        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+        headGrid.Children.Add(new Border
+        {
+            Width = 3,
+            Height = 13,
+            CornerRadius = new CornerRadius(2),
+            Background = accent,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var eyebrowBlock = new TextBlock
+        {
+            Text = eyebrow.ToUpperInvariant(),
+            FontSize = 10.5,
+            FontWeight = FontWeight.Bold,
+            LetterSpacing = 0.7,
+            Foreground = accent,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetColumn(eyebrowBlock, 1);
+        headGrid.Children.Add(eyebrowBlock);
+        if (headerRight is not null)
+        {
+            Grid.SetColumn(headerRight, 2);
+            headGrid.Children.Add(headerRight);
+        }
+
+        return new Border
+        {
+            Background = CardElevatedBg,
+            BorderBrush = new SolidColorBrush(c, 0.55),
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 12),
+            Child = new StackPanel
+            {
+                Spacing = 9,
+                Children = { headGrid, body },
+            },
+        };
+    }
+
+    public static Border SectionDivider() => new()
+    {
+        Height = 1,
+        Background = BorderSubtle,
+        Margin = new Thickness(0, 2),
+    };
 
     public static Border GradeBadge(string grade, double fontSize = 13)
     {
@@ -287,6 +339,7 @@ public static class OriginTheme
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(7, 3),
             HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
                 Text = text,
