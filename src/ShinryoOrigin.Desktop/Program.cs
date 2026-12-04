@@ -1,9 +1,9 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
-using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using ShinryoOrigin.Desktop.Theme;
 using ShinryoOrigin.Desktop.Views;
 
 namespace ShinryoOrigin.Desktop;
@@ -18,10 +18,7 @@ public sealed class OriginApp : Application
         {
             Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),
         });
-        var accentBtnStyle = new Style(x => x.OfType<Avalonia.Controls.Button>().Class("accent"));
-        accentBtnStyle.Setters.Add(new Setter(Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0284C7"))));
-        accentBtnStyle.Setters.Add(new Setter(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty, Brushes.White));
-        Styles.Add(accentBtnStyle);
+        OriginTheme.ApplyGlobalStyles(Styles);
     }
 
     public override void OnFrameworkInitializationCompleted()

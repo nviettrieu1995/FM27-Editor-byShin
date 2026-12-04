@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -17,6 +18,8 @@ public static class OriginTheme
     public static SolidColorBrush SurfaceBg { get; } = new(Color.Parse("#131C2E"));
     public static SolidColorBrush CardBg { get; } = new(Color.Parse("#162136"));
     public static SolidColorBrush CardElevatedBg { get; } = new(Color.Parse("#1B2840"));
+    public static SolidColorBrush HoverBg { get; } = new(Color.Parse("#22324F"));
+    public static SolidColorBrush NavActiveBg { get; } = new(Color.Parse("#132F4C"));
     public static SolidColorBrush BorderSubtle { get; } = new(Color.Parse("#24324B"));
     public static SolidColorBrush BorderFocus { get; } = new(Color.Parse("#38BDF8"));
 
@@ -45,6 +48,8 @@ public static class OriginTheme
             SurfaceBg.Color = Color.Parse("#131C2E");
             CardBg.Color = Color.Parse("#162136");
             CardElevatedBg.Color = Color.Parse("#1B2840");
+            HoverBg.Color = Color.Parse("#22324F");
+            NavActiveBg.Color = Color.Parse("#132F4C");
             BorderSubtle.Color = Color.Parse("#24324B");
             TextPrimary.Color = Color.Parse("#F1F5F9");
             TextSecondary.Color = Color.Parse("#CBD5E1");
@@ -57,6 +62,8 @@ public static class OriginTheme
             SurfaceBg.Color = Color.Parse("#FFFFFF");
             CardBg.Color = Color.Parse("#FFFFFF");
             CardElevatedBg.Color = Color.Parse("#F8FAFC");
+            HoverBg.Color = Color.Parse("#E2E8F0");
+            NavActiveBg.Color = Color.Parse("#DBEAFE");
             BorderSubtle.Color = Color.Parse("#CBD5E1");
             TextPrimary.Color = Color.Parse("#0F172A");
             TextSecondary.Color = Color.Parse("#334155");
@@ -64,6 +71,122 @@ public static class OriginTheme
         }
 
         ThemeChanged?.Invoke();
+    }
+
+    public static void ApplyGlobalStyles(Styles styles)
+    {
+        var btn = new Style(x => x.OfType<Button>());
+        btn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
+        btn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, CardElevatedBg));
+        btn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        btn.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)));
+        btn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
+        btn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(10, 5)));
+        btn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 12.5));
+        styles.Add(btn);
+
+        var btnHover = new Style(x => x.OfType<Button>().Class(":pointerover"));
+        btnHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, HoverBg));
+        btnHover.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderFocus));
+        styles.Add(btnHover);
+
+        var accentBtn = new Style(x => x.OfType<Button>().Class("accent"));
+        accentBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0284C7"))));
+        accentBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new SolidColorBrush(Color.Parse("#38BDF8"))));
+        accentBtn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, Brushes.White));
+        accentBtn.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
+        styles.Add(accentBtn);
+
+        var accentHover = new Style(x => x.OfType<Button>().Class("accent").Class(":pointerover"));
+        accentHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0EA5E9"))));
+        styles.Add(accentHover);
+
+        var navBtn = new Style(x => x.OfType<Button>().Class("nav-btn"));
+        navBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent));
+        navBtn.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)));
+        navBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
+        navBtn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextSecondary));
+        navBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(10, 7)));
+        styles.Add(navBtn);
+
+        var navHover = new Style(x => x.OfType<Button>().Class("nav-btn").Class(":pointerover"));
+        navHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, CardElevatedBg));
+        navHover.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
+        styles.Add(navHover);
+
+        var navActive = new Style(x => x.OfType<Button>().Class("nav-active"));
+        navActive.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, NavActiveBg));
+        navActive.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderFocus));
+        navActive.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)));
+        navActive.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
+        navActive.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
+        styles.Add(navActive);
+
+        var chipBtn = new Style(x => x.OfType<Button>().Class("chip"));
+        chipBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(14)));
+        chipBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(10, 4)));
+        chipBtn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 11.5));
+        chipBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
+        chipBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        styles.Add(chipBtn);
+
+        var chipActive = new Style(x => x.OfType<Button>().Class("chip-active"));
+        chipActive.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, NavActiveBg));
+        chipActive.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderFocus));
+        chipActive.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, AccentCyan));
+        chipActive.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
+        styles.Add(chipActive);
+
+        var tabItem = new Style(x => x.OfType<TabItem>());
+        tabItem.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 13.0));
+        tabItem.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
+        tabItem.Setters.Add(new Setter(Layoutable.MinHeightProperty, 32.0));
+        tabItem.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 6)));
+        styles.Add(tabItem);
+
+        var listBox = new Style(x => x.OfType<ListBox>());
+        listBox.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
+        listBox.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        listBox.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)));
+        listBox.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
+        listBox.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(4)));
+        styles.Add(listBox);
+
+        var dg = new Style(x => x.OfType<DataGrid>());
+        dg.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
+        dg.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        dg.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)));
+        dg.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
+        dg.Setters.Add(new Setter(DataGrid.GridLinesVisibilityProperty, DataGridGridLinesVisibility.Horizontal));
+        dg.Setters.Add(new Setter(DataGrid.HorizontalGridLinesBrushProperty, BorderSubtle));
+        dg.Setters.Add(new Setter(DataGrid.RowBackgroundProperty, SurfaceBg));
+        styles.Add(dg);
+
+        var dgHdr = new Style(x => x.OfType<DataGridColumnHeader>());
+        dgHdr.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, RailBg));
+        dgHdr.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextMuted));
+        dgHdr.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 12.0));
+        dgHdr.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
+        dgHdr.Setters.Add(new Setter(Layoutable.MinHeightProperty, 32.0));
+        styles.Add(dgHdr);
+
+        var textBox = new Style(x => x.OfType<TextBox>());
+        textBox.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
+        textBox.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        textBox.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, RailBg));
+        styles.Add(textBox);
+
+        var combo = new Style(x => x.OfType<ComboBox>());
+        combo.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
+        combo.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        combo.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, RailBg));
+        styles.Add(combo);
+
+        var nud = new Style(x => x.OfType<NumericUpDown>());
+        nud.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
+        nud.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        nud.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, RailBg));
+        styles.Add(nud);
     }
 
     public static IBrush ScoreBrush(double score) => score switch
@@ -141,6 +264,7 @@ public static class OriginTheme
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(6, 2),
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
@@ -162,6 +286,7 @@ public static class OriginTheme
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(7, 3),
+            HorizontalAlignment = HorizontalAlignment.Left,
             Child = new TextBlock
             {
                 Text = text,
@@ -172,4 +297,71 @@ public static class OriginTheme
             },
         };
     }
+
+    public static Border KpiTile(string label, string value, IBrush accent, string? subtext = null)
+    {
+        var c = ((SolidColorBrush)accent).Color;
+        var sp = new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = label.ToUpperInvariant(), FontSize = 10.5, FontWeight = FontWeight.SemiBold, Foreground = TextMuted, LetterSpacing = 0.5 },
+                new TextBlock { Text = value, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = accent, TextTrimming = TextTrimming.CharacterEllipsis },
+            },
+        };
+        if (!string.IsNullOrWhiteSpace(subtext))
+            sp.Children.Add(new TextBlock { Text = subtext, FontSize = 11, Foreground = TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
+
+        return new Border
+        {
+            Background = SurfaceBg,
+            BorderBrush = new SolidColorBrush(c, 0.45),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(12, 8),
+            Child = sp,
+        };
+    }
+
+    public static Border AvatarMonogram(string name, string subBadge, IBrush ringBrush, double size = 44)
+    {
+        var c = ((SolidColorBrush)ringBrush).Color;
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string initials = parts.Length >= 2
+            ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[^1][0])}"
+            : (name.Length >= 2 ? name[..2].ToUpperInvariant() : name.ToUpperInvariant());
+
+        return new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(size / 2.0),
+            Background = new SolidColorBrush(c, 0.16),
+            BorderBrush = ringBrush,
+            BorderThickness = new Thickness(2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Spacing = -1,
+                Children =
+                {
+                    new TextBlock { Text = initials, FontSize = size * 0.34, FontWeight = FontWeight.Bold, Foreground = ringBrush, HorizontalAlignment = HorizontalAlignment.Center },
+                    new TextBlock { Text = subBadge, FontSize = 8.5, FontWeight = FontWeight.SemiBold, Foreground = TextSecondary, HorizontalAlignment = HorizontalAlignment.Center },
+                },
+            },
+        };
+    }
+
+    public static Avalonia.Controls.Shapes.Path NavGlyph(string pathData, IBrush brush, double size = 15) => new()
+    {
+        Width = size,
+        Height = size,
+        Stretch = Stretch.Uniform,
+        Fill = brush,
+        Data = Geometry.Parse(pathData),
+        VerticalAlignment = VerticalAlignment.Center,
+    };
 }

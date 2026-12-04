@@ -90,10 +90,10 @@ public sealed class ClubsAndWorldView : UserControl
 
     void ShowClub(ClubEntity club)
     {
-        var balBox = new NumericUpDown { Value = club.BalanceEur, Increment = 5_000_000, Width = 180 };
-        var budBox = new NumericUpDown { Value = club.TransferBudgetEur, Increment = 2_000_000, Width = 180 };
-        var trnBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.TrainingFacilities, Width = 90 };
-        var ythBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.YouthFacilities, Width = 90 };
+        var balBox = new NumericUpDown { Value = club.BalanceEur, Increment = 5_000_000, FormatString = "N0", Width = 195, ShowButtonSpinner = false };
+        var budBox = new NumericUpDown { Value = club.TransferBudgetEur, Increment = 2_000_000, FormatString = "N0", Width = 195, ShowButtonSpinner = false };
+        var trnBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.TrainingFacilities, FormatString = "0", Width = 60, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ythBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.YouthFacilities, FormatString = "0", Width = 60, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
 
         balBox.ValueChanged += (_, _) => { if (balBox.Value is decimal d) club.BalanceEur = (long)d; };
         budBox.ValueChanged += (_, _) => { if (budBox.Value is decimal d) club.TransferBudgetEur = (long)d; };
@@ -111,6 +111,15 @@ public sealed class ClubsAndWorldView : UserControl
             ShowClub(club);
         };
 
+        var kpiRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
+        kpiRow.Children.Add(OriginTheme.KpiTile(Loc.T("Club Balance", "Số dư quỹ"), $"€{club.BalanceEur / 1_000_000.0:0.1}M", OriginTheme.AccentEmerald));
+        var kpiB = OriginTheme.KpiTile(Loc.T("Transfer Budget", "Ngân sách CN"), $"€{club.TransferBudgetEur / 1_000_000.0:0.1}M", OriginTheme.AccentCyan);
+        Grid.SetColumn(kpiB, 1); kpiRow.Children.Add(kpiB);
+        var kpiT = OriginTheme.KpiTile(Loc.T("Training", "Sân tập"), $"{club.TrainingFacilities}/20", OriginTheme.ScoreBrush(club.TrainingFacilities * 5.0));
+        Grid.SetColumn(kpiT, 2); kpiRow.Children.Add(kpiT);
+        var kpiY = OriginTheme.KpiTile(Loc.T("Youth Setup", "Đào tạo trẻ"), $"{club.YouthFacilities}/20", OriginTheme.ScoreBrush(club.YouthFacilities * 5.0));
+        Grid.SetColumn(kpiY, 3); kpiRow.Children.Add(kpiY);
+
         var risks = ScoutingAnalytics.AuditClubSquad(_state.SquadOf(club), _state.World.GameDate);
         var riskStack = new StackPanel { Spacing = 4 };
         foreach (var r in risks)
@@ -121,6 +130,7 @@ public sealed class ClubsAndWorldView : UserControl
             Spacing = 10,
             Children =
             {
+                kpiRow,
                 new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { OriginTheme.Pill($"Stadium: {club.StadiumName}", OriginTheme.AccentCyan), OriginTheme.Pill($"Rep: {club.Reputation}", OriginTheme.TextSecondary), boostBtn } },
                 new WrapPanel
                 {

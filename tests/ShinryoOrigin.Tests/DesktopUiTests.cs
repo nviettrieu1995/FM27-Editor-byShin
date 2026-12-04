@@ -87,6 +87,8 @@ public class DesktopUiTests
             // Verify Tactics & Data Hub tab (default tab 3)
             var tactics = shell.GetVisualDescendants().OfType<TacticsRatingView>().First();
             AssertZeroMetricBarOverlap(tactics);
+            foreach (var pitchCtrl in tactics.GetVisualDescendants().OfType<TacticalPitchControl>())
+                AssertZeroPitchTokenOverlap(pitchCtrl);
 
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "01-tactics-overview.png"));
@@ -111,7 +113,8 @@ public class DesktopUiTests
             shell.SelectSection(2);
             ForceLayout(shell);
             var sb = shell.GetVisualDescendants().OfType<SquadBuilderView>().First();
-            Assert.NotEmpty(sb.GetVisualDescendants().OfType<TacticalPitchControl>());
+            var sbPitch = sb.GetVisualDescendants().OfType<TacticalPitchControl>().First();
+            AssertZeroPitchTokenOverlap(sbPitch);
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "04-squad-builder.png"));
 
@@ -148,6 +151,19 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "08-scouting-hub.png"));
 
+            // Render Players Browser (section 0) & Clubs & World (section 1)
+            shell.SelectSection(0);
+            ForceLayout(shell);
+            Assert.NotEmpty(shell.GetVisualDescendants().OfType<PlayersBrowserView>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "09-players-browser.png"));
+
+            shell.SelectSection(1);
+            ForceLayout(shell);
+            Assert.NotEmpty(shell.GetVisualDescendants().OfType<ClubsAndWorldView>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "10-clubs-world.png"));
+
             shell.Close();
             HeadlessDispatcher.Pump();
         });
@@ -156,18 +172,23 @@ public class DesktopUiTests
     [Fact]
     public void SwitchingLanguageAndThemeUpdatesWithoutErrors()
     {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
         HeadlessDispatcher.Run(() =>
         {
-            Loc.SetLanguage(UiLanguage.English);
-            OriginTheme.SetMode(UiThemeMode.Light);
+            var lightState = new WorkspaceState();
+            lightState.Preferences.Language = UiLanguage.English;
+            lightState.Preferences.Theme = UiThemeMode.Light;
+
+            var shell = new MainShellWindow(lightState);
             Assert.False(Loc.IsVi);
             Assert.False(OriginTheme.IsDark);
 
-            var shell = new MainShellWindow();
-            shell.Width = 1280;
-            shell.Height = 800;
+            shell.Width = 1480;
+            shell.Height = 920;
             shell.Show();
             ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "11-light-theme.png"));
             shell.Close();
 
             // Restore defaults
@@ -198,6 +219,27 @@ public class DesktopUiTests
             if (barRect is { } bp && lblRect is { } lp && lbl.Bounds.Width > 0 && bar.Bounds.Width > 0)
                 Assert.True(lp.X + lbl.Bounds.Width <= bp.X + 1.0, "Label and MetricBar should never overlap.");
         }
+    }
+
+    static void AssertZeroPitchTokenOverlap(TacticalPitchControl pitch)
+    {
+        var canvas = pitch.GetVisualDescendants().OfType<Canvas>().First();
+        var rects = new List<Rect>();
+        foreach (var btn in canvas.Children.OfType<Button>())
+        {
+            double x = Canvas.GetLeft(btn);
+            double y = Canvas.GetTop(btn);
+            double w = btn.Width;
+            double h = btn.Height;
+            Assert.True(x >= 0 && y >= 0, $"Token outside pitch top/left ({x},{y})");
+            Assert.True(x + w <= pitch.Bounds.Width + 1.0 && y + h <= pitch.Bounds.Height + 1.0,
+                $"Token overflows pitch ({x + w},{y + h}) > ({pitch.Bounds.Width},{pitch.Bounds.Height})");
+            var r = new Rect(x + 1, y + 1, Math.Max(1, w - 2), Math.Max(1, h - 2));
+            foreach (var prev in rects)
+                Assert.False(prev.Intersects(r), $"Pitch tokens overlap: {prev} vs {r}");
+            rects.Add(r);
+        }
+        Assert.Equal(11, rects.Count);
     }
 
     static void SavePng(Window win, string path)

@@ -50,21 +50,64 @@ public sealed class TacticalPitchControl : Border
         _overlay.Children.Clear();
         if (_lastPicks.Count == 0 || w < 80 || h < 80) return;
 
+        bool compact = h < 395 || w < 340;
+        double circleSize = compact ? 22 : 30;
+        double tokenW = compact ? Math.Clamp(w * 0.24, 62, 74) : 90;
+        double tokenH = compact ? 52 : 60;
+
+        var placed = new List<(SlotAssignment Pick, double Left, double Top)>(_lastPicks.Count);
         foreach (var pick in _lastPicks)
         {
-            bool selected = pick.Slot.Index == _selectedSlotIndex;
-            double cx = Math.Clamp(pick.Slot.PitchX, 0.08, 0.92) * w;
-            double cy = Math.Clamp(pick.Slot.PitchY, 0.08, 0.91) * h;
+            double cx = Math.Clamp(pick.Slot.PitchX, 0.12, 0.88) * w;
+            double normY = Math.Clamp((pick.Slot.PitchY - 0.12) / 0.80, 0.0, 1.0);
+            double top = 3 + normY * Math.Max(0, h - tokenH - 6);
+            double left = Math.Clamp(cx - tokenW / 2.0, 2, w - tokenW - 2);
+            placed.Add((pick, left, top));
+        }
 
+        // Pairwise vertical collision avoidance: sort top-to-bottom then bottom-to-top squeeze so no two tokens overlap
+        placed.Sort((a, b) => a.Top.CompareTo(b.Top));
+        double minYGap = tokenH + 2;
+        for (int pass = 0; pass < 4; pass++)
+        {
+            for (int i = placed.Count - 2; i >= 0; i--)
+            {
+                for (int j = i + 1; j < placed.Count; j++)
+                {
+                    if (Math.Abs(placed[i].Left - placed[j].Left) < tokenW)
+                    {
+                        double overlap = (placed[i].Top + minYGap) - placed[j].Top;
+                        if (overlap > 0)
+                            placed[i] = (placed[i].Pick, placed[i].Left, Math.Max(4, placed[i].Top - overlap));
+                    }
+                }
+            }
+            for (int i = 1; i < placed.Count; i++)
+            {
+                for (int j = 0; j < i; j++)
+                {
+                    if (Math.Abs(placed[i].Left - placed[j].Left) < tokenW)
+                    {
+                        double overlap = (placed[j].Top + minYGap) - placed[i].Top;
+                        if (overlap > 0)
+                            placed[i] = (placed[i].Pick, placed[i].Left, Math.Min(h - tokenH - 4, placed[i].Top + overlap));
+                    }
+                }
+            }
+        }
+
+        foreach (var (pick, left, top) in placed)
+        {
+            bool selected = pick.Slot.Index == _selectedSlotIndex;
             var badgeBg = pick.Starter is null
                 ? new SolidColorBrush(Color.Parse("#1E293B"))
                 : new SolidColorBrush(((SolidColorBrush)OriginTheme.ScoreBrush(pick.StarterScore)).Color);
 
             var scoreCircle = new Border
             {
-                Width = 30,
-                Height = 30,
-                CornerRadius = new CornerRadius(15),
+                Width = circleSize,
+                Height = circleSize,
+                CornerRadius = new CornerRadius(circleSize / 2.0),
                 Background = badgeBg,
                 BorderBrush = selected ? Brushes.White : new SolidColorBrush(Color.Parse("#081C11")),
                 BorderThickness = new Thickness(selected ? 2.5 : 1.5),
@@ -72,7 +115,7 @@ public sealed class TacticalPitchControl : Border
                 Child = new TextBlock
                 {
                     Text = pick.Starter is null ? pick.Slot.Label : $"{pick.StarterScore:0}",
-                    FontSize = pick.Starter is null ? 10 : 12,
+                    FontSize = compact ? (pick.Starter is null ? 9.5 : 11) : (pick.Starter is null ? 10 : 12),
                     FontWeight = FontWeight.Bold,
                     Foreground = pick.Starter is null ? Brushes.White : new SolidColorBrush(Color.Parse("#06130B")),
                     HorizontalAlignment = HorizontalAlignment.Center,
@@ -80,27 +123,40 @@ public sealed class TacticalPitchControl : Border
                 },
             };
 
+            Control tokenHead = selected
+                ? new Border
+                {
+                    CornerRadius = new CornerRadius(circleSize / 2.0 + 3),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                    BorderThickness = new Thickness(2),
+                    Padding = new Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = scoreCircle,
+                }
+                : scoreCircle;
+
             var labelStack = new StackPanel
             {
                 Spacing = 1,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Children = { scoreCircle },
+                Children = { tokenHead },
             };
 
             if (_showPlayerNames && pick.Starter is not null)
             {
                 labelStack.Children.Add(new Border
                 {
-                    Background = new SolidColorBrush(Color.FromArgb(205, 8, 15, 28)),
+                    Background = new SolidColorBrush(Color.FromArgb(215, 8, 15, 28)),
                     CornerRadius = new CornerRadius(3),
-                    Padding = new Thickness(5, 1),
+                    Padding = new Thickness(compact ? 4 : 5, 0.5),
                     Child = new TextBlock
                     {
                         Text = string.IsNullOrWhiteSpace(pick.Starter.CommonName) ? pick.Starter.LastName : pick.Starter.CommonName,
-                        FontSize = 11,
+                        FontSize = compact ? 10 : 11,
                         FontWeight = FontWeight.SemiBold,
                         Foreground = Brushes.White,
                         HorizontalAlignment = HorizontalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
                     },
                 });
             }
@@ -108,7 +164,7 @@ public sealed class TacticalPitchControl : Border
             labelStack.Children.Add(new TextBlock
             {
                 Text = pick.Role.ShortLabel,
-                FontSize = 10,
+                FontSize = compact ? 9 : 10,
                 FontWeight = FontWeight.Medium,
                 Foreground = new SolidColorBrush(Color.Parse("#BBF7D0")),
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -119,9 +175,12 @@ public sealed class TacticalPitchControl : Border
                 Content = labelStack,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Padding = new Thickness(2),
+                Padding = new Thickness(1),
                 MinWidth = 0,
                 MinHeight = 0,
+                Width = tokenW,
+                Height = tokenH,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 Cursor = _onSelectSlot is not null ? new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) : null,
             };
             if (_onSelectSlot is { } handler)
@@ -130,10 +189,8 @@ public sealed class TacticalPitchControl : Border
                 btn.Click += (_, _) => handler(idx);
             }
 
-            double estWidth = 90;
-            Canvas.SetLeft(btn, Math.Clamp(cx - estWidth / 2, 2, w - estWidth - 2));
-            Canvas.SetTop(btn, Math.Clamp(cy - 24, 4, h - 62));
-            btn.Width = estWidth;
+            Canvas.SetLeft(btn, left);
+            Canvas.SetTop(btn, top);
             _overlay.Children.Add(btn);
         }
     }
@@ -147,29 +204,39 @@ public sealed class TacticalPitchControl : Border
             double h = Bounds.Height;
             if (w <= 10 || h <= 10) return;
 
-            int bands = 8;
+            int bands = 10;
             double bandH = h / bands;
             var stripeA = new SolidColorBrush(Color.Parse("#11472A"));
             var stripeB = new SolidColorBrush(Color.Parse("#0D3B22"));
             for (int i = 0; i < bands; i++)
                 context.DrawRectangle(i % 2 == 0 ? stripeA : stripeB, null, new Rect(0, i * bandH, w, bandH + 1));
 
-            var linePen = new Pen(new SolidColorBrush(Color.FromArgb(120, 220, 252, 231)), 1.3);
+            var lineColor = Color.FromArgb(125, 220, 252, 231);
+            var lineBrush = new SolidColorBrush(lineColor);
+            var linePen = new Pen(lineBrush, 1.3);
             double m = 12;
             var pitch = new Rect(m, m, w - 2 * m, h - 2 * m);
             context.DrawRectangle(null, linePen, pitch);
 
-            // Half-way line + center circle
+            // Half-way line + center circle + center spot
             double midY = h / 2.0;
             context.DrawLine(linePen, new Point(pitch.Left, midY), new Point(pitch.Right, midY));
             double cr = Math.Min(w, h) * 0.14;
             context.DrawEllipse(null, linePen, new Point(w / 2.0, midY), cr, cr);
+            context.DrawEllipse(lineBrush, null, new Point(w / 2.0, midY), 2.5, 2.5);
 
-            // Top & bottom penalty boxes
-            double boxW = pitch.Width * 0.46;
-            double boxH = pitch.Height * 0.16;
+            // Top & bottom penalty boxes + 6-yard boxes + penalty spots
+            double boxW = pitch.Width * 0.48;
+            double boxH = pitch.Height * 0.15;
+            double sixW = pitch.Width * 0.22;
+            double sixH = pitch.Height * 0.055;
             context.DrawRectangle(null, linePen, new Rect((w - boxW) / 2.0, pitch.Top, boxW, boxH));
+            context.DrawRectangle(null, linePen, new Rect((w - sixW) / 2.0, pitch.Top, sixW, sixH));
+            context.DrawEllipse(lineBrush, null, new Point(w / 2.0, pitch.Top + pitch.Height * 0.105), 2.0, 2.0);
+
             context.DrawRectangle(null, linePen, new Rect((w - boxW) / 2.0, pitch.Bottom - boxH, boxW, boxH));
+            context.DrawRectangle(null, linePen, new Rect((w - sixW) / 2.0, pitch.Bottom - sixH, sixW, sixH));
+            context.DrawEllipse(lineBrush, null, new Point(w / 2.0, pitch.Bottom - pitch.Height * 0.105), 2.0, 2.0);
         }
     }
 }

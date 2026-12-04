@@ -39,20 +39,37 @@ public sealed class LeagueScatterChart : Control
         double MapX(double atk) => plot.Left + (atk - minX) / Math.Max(1, maxX - minX) * plot.Width;
         double MapY(double def) => plot.Bottom - (def - minY) / Math.Max(1, maxY - minY) * plot.Height;
 
-        // League average crosshairs
-        var dashPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 148, 163, 184)), 1, new DashStyle([4, 4], 0));
+        // 4 subtle Data Hub quadrant washes
         double avgPx = MapX(AvgAttack);
         double avgPy = MapY(AvgDefence);
+        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(16, 34, 197, 94)), null, new Rect(avgPx, plot.Top, Math.Max(0, plot.Right - avgPx), Math.Max(0, avgPy - plot.Top)));
+        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(11, 239, 68, 68)), null, new Rect(plot.Left, avgPy, Math.Max(0, avgPx - plot.Left), Math.Max(0, plot.Bottom - avgPy)));
+
+        // League average crosshairs
+        var dashPen = new Pen(new SolidColorBrush(Color.FromArgb(145, 148, 163, 184)), 1, new DashStyle([4, 4], 0));
         context.DrawLine(dashPen, new Point(avgPx, plot.Top), new Point(avgPx, plot.Bottom));
         context.DrawLine(dashPen, new Point(plot.Left, avgPy), new Point(plot.Right, avgPy));
 
         var axisTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
-        var atkLabel = new FormattedText(Loc.T("Attack ->", "Tấn công ->"), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, OriginTheme.TextMuted);
-        var defLabel = new FormattedText(Loc.T("Defence", "Phòng ngự"), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, OriginTheme.TextMuted);
+        var qTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
+
+        void DrawCornerNote(string txt, IBrush brush, double x, double y, bool rightAlign)
+        {
+            var ft = new FormattedText(txt, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, qTf, 10, brush);
+            context.DrawText(ft, new Point(rightAlign ? x - ft.Width : x, y));
+        }
+        DrawCornerNote(Loc.T("Balanced", "Công thủ tốt"), OriginTheme.AccentEmerald, plot.Right - 8, plot.Top + 6, true);
+        DrawCornerNote(Loc.T("Solid Def", "Chắc chắn"), OriginTheme.TextMuted, plot.Left + 8, plot.Top + 6, false);
+        DrawCornerNote(Loc.T("Leaky", "Cần cải thiện"), OriginTheme.TextMuted, plot.Left + 8, plot.Bottom - 18, false);
+        DrawCornerNote(Loc.T("Attack Heavy", "Tấn công mạnh"), OriginTheme.TextMuted, plot.Right - 8, plot.Bottom - 18, true);
+
+        var atkLabel = new FormattedText(Loc.T($"Attack ({minX:0}-{maxX:0}) ->", $"Tấn công ({minX:0}-{maxX:0}) ->"), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, OriginTheme.TextMuted);
+        var defLabel = new FormattedText(Loc.T($"Def ({maxY:0})", $"Thủ ({maxY:0})"), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, OriginTheme.TextMuted);
         context.DrawText(atkLabel, new Point(plot.Right - atkLabel.Width, plot.Bottom + 6));
         context.DrawText(defLabel, new Point(4, plot.Top));
 
         // Draw ordinary clubs first, then opponent, then target club so highlights stay crisp on top
+        var placedLabels = new List<Rect>();
         foreach (var club in Clubs.OrderBy(c => c.IsTargetClub ? 2 : c.IsOpponentClub ? 1 : 0))
         {
             double px = MapX(club.AttackScore);
@@ -69,8 +86,12 @@ public sealed class LeagueScatterChart : Control
             if (club.IsTargetClub || club.IsOpponentClub || club.OverallScore >= Clubs.Max(x => x.OverallScore) - 2.0)
             {
                 var lbl = new FormattedText(club.ShortName.Length > 0 ? club.ShortName : club.ClubName, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, club.IsTargetClub ? OriginTheme.AccentEmerald : OriginTheme.TextPrimary);
-                double tx = Math.Clamp(px + 7, plot.Left + 2, plot.Right - lbl.Width - 2);
+                double tx = Math.Clamp(px + 8, plot.Left + 2, plot.Right - lbl.Width - 2);
                 double ty = Math.Clamp(py - lbl.Height / 2.0, plot.Top + 2, plot.Bottom - lbl.Height - 2);
+                var rect = new Rect(tx, ty, lbl.Width, lbl.Height);
+                if (placedLabels.Any(p => p.Intersects(rect)))
+                    ty = Math.Clamp(ty - (lbl.Height + 4), plot.Top + 2, plot.Bottom - lbl.Height - 2);
+                placedLabels.Add(new Rect(tx, ty, lbl.Width, lbl.Height));
                 context.DrawText(lbl, new Point(tx, ty));
             }
         }

@@ -11,6 +11,8 @@ public sealed class HexRadarChart : Control
     public IReadOnlyList<string> Axes { get; set; } = [];
     public IReadOnlyList<double> PrimaryValues { get; set; } = [];
     public IReadOnlyList<double>? SecondaryValues { get; set; }
+    public string? PrimaryLegend { get; set; }
+    public string? SecondaryLegend { get; set; }
     public double MaxScale { get; set; } = 100.0;
     public Color PrimaryColor { get; set; } = Color.Parse("#38BDF8");
     public Color SecondaryColor { get; set; } = Color.Parse("#F59E0B");
@@ -65,6 +67,15 @@ public sealed class HexRadarChart : Control
         // Primary series (Team / Candidate)
         DrawSeries(context, PrimaryValues, n, Vertex, PrimaryColor, 0.28);
 
+        // Crisp 3px vertex dots on Primary series
+        var dotFill = new SolidColorBrush(PrimaryColor);
+        var dotRing = new Pen(OriginTheme.CardBg, 1.2);
+        for (int i = 0; i < n; i++)
+        {
+            double frac = Math.Clamp(PrimaryValues[i] / MaxScale, 0.05, 1.0);
+            context.DrawEllipse(dotFill, dotRing, Vertex(i, frac), 3.0, 3.0);
+        }
+
         // Draw crisp axis labels + primary numeric values
         var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
         var valTypeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
@@ -81,6 +92,22 @@ public sealed class HexRadarChart : Control
             double ty = Math.Clamp(ly - (lbl.Height + valText.Height) / 2.0, 2, h - lbl.Height - valText.Height - 2);
             context.DrawText(lbl, new Point(tx, ty));
             context.DrawText(valText, new Point(Math.Clamp(tx + (lbl.Width - valText.Width) / 2.0, 2, w - valText.Width - 2), ty + lbl.Height - 1));
+        }
+
+        if (!string.IsNullOrWhiteSpace(PrimaryLegend))
+        {
+            double lx = 6;
+            double ly = 4;
+            context.DrawEllipse(new SolidColorBrush(PrimaryColor), null, new Point(lx + 4, ly + 6), 4, 4);
+            var pTxt = new FormattedText(PrimaryLegend, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, OriginTheme.TextSecondary);
+            context.DrawText(pTxt, new Point(lx + 12, ly));
+            if (!string.IsNullOrWhiteSpace(SecondaryLegend) && SecondaryValues is { Count: > 0 })
+            {
+                double sx = lx + 18 + pTxt.Width;
+                context.DrawEllipse(new SolidColorBrush(SecondaryColor), null, new Point(sx + 4, ly + 6), 4, 4);
+                var sTxt = new FormattedText(SecondaryLegend, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, OriginTheme.TextMuted);
+                context.DrawText(sTxt, new Point(sx + 12, ly));
+            }
         }
     }
 

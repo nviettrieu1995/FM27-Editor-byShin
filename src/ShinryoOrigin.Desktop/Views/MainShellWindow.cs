@@ -14,11 +14,15 @@ public sealed class MainShellWindow : Window
 {
     public WorkspaceState State { get; }
     readonly Dictionary<int, (Button TabBtn, PlayerProfileEditorView View)> _playerTabs = [];
-    readonly StackPanel _railPanel = new() { Spacing = 4, Margin = new Thickness(8, 10) };
-    readonly WrapPanel _playerTabStrip = new() { ItemSpacing = 6, LineSpacing = 6, IsVisible = false, Margin = new Thickness(12, 6, 12, 0) };
+    readonly StackPanel _railPanel = new() { Spacing = 4, Margin = new Thickness(10, 10) };
+    readonly Border _railFooterCard = new() { Margin = new Thickness(10, 0, 10, 10) };
+    readonly WrapPanel _playerTabStrip = new() { ItemSpacing = 6, LineSpacing = 6 };
+    readonly Border _playerTabStripHost = new() { IsVisible = false, Padding = new Thickness(12, 6), BorderThickness = new Thickness(0, 0, 0, 1) };
+    readonly List<(int Idx, Button Btn, Border Strip)> _navButtons = [];
     readonly ContentControl _sectionHost = new();
     readonly TextBlock _statusText = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _dirtyBadge = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
+    Avalonia.Controls.Shapes.Ellipse? _modeDot;
 
     int _activeSectionIdx = 3; // Tactics & Data Hub default
     int? _activePlayerId;
@@ -50,6 +54,8 @@ public sealed class MainShellWindow : Window
 
         State.WorldReloaded += RefreshStatusBar;
         State.Ledger.Changed += RefreshStatusBar;
+        State.TacticsStateChanged += RefreshSidebarFooter;
+        State.WorldReloaded += RefreshSidebarFooter;
 
         KeyDown += (_, e) =>
         {
@@ -64,24 +70,76 @@ public sealed class MainShellWindow : Window
     void BuildLayout()
     {
         // Top Header Bar
+        _modeDot = new Avalonia.Controls.Shapes.Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = OriginTheme.AccentCyan,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         var brandBadge = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#0F2942")),
+            Background = OriginTheme.CardElevatedBg,
             BorderBrush = OriginTheme.AccentCyan,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 4),
-            Child = new TextBlock
+            Child = new StackPanel
             {
-                Text = "SHINRYO FM27 · ORIGIN",
-                FontSize = 14,
-                FontWeight = FontWeight.Black,
-                Foreground = OriginTheme.AccentCyan,
-                LetterSpacing = 0.6,
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    _modeDot,
+                    new TextBlock
+                    {
+                        Text = "SHINRYO FM27 · ORIGIN",
+                        FontSize = 13.5,
+                        FontWeight = FontWeight.Black,
+                        Foreground = OriginTheme.AccentCyan,
+                        LetterSpacing = 0.6,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                    OriginTheme.Pill("v1.2", OriginTheme.AccentViolet, 10.5),
+                },
             },
         };
 
-        var searchBtn = new Button { Content = Loc.T("Quick Jump (Ctrl+K)…", "Tìm nhanh cầu thủ / CLB (Ctrl+K)…"), MinWidth = 260, Height = 30 };
+        var searchBtn = new Button
+        {
+            MinWidth = 280,
+            Height = 32,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = OriginTheme.RailBg,
+            Content = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 8,
+                Children =
+                {
+                    OriginTheme.NavGlyph("M15.5,14H14.71L14.43,13.73A6.5,6.5 0 1,0 13.73,14.43L14,14.71V15.5L19,20.5L20.5,19L15.5,14M9.5,14A4.5,4.5 0 1,1 14,9.5A4.5,4.5 0 0,1 9.5,14Z", OriginTheme.TextMuted, 14),
+                    SetCol(new TextBlock
+                    {
+                        Text = Loc.T("Quick jump player or club…", "Tìm nhanh cầu thủ hoặc CLB…"),
+                        FontSize = 12,
+                        Foreground = OriginTheme.TextMuted,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    }, 1),
+                    SetCol(new Border
+                    {
+                        Background = OriginTheme.SurfaceBg,
+                        BorderBrush = OriginTheme.BorderSubtle,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(6, 1),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock { Text = "Ctrl+K", FontSize = 10.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextSecondary },
+                    }, 2),
+                },
+            },
+        };
         searchBtn.Click += async (_, _) => await OpenQuickJumpAsync();
 
         var loadLiveBtn = new Button { Content = Loc.T("Attach Live FM27", "Kết nối FM27 đang chạy"), Height = 30, Classes = { "accent" } };
@@ -160,17 +218,27 @@ public sealed class MainShellWindow : Window
 
         RebuildWorkspaceTabs();
 
+        var railContent = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        railContent.Children.Add(new ScrollViewer { Content = _railPanel });
+        Grid.SetRow(_railFooterCard, 1);
+        railContent.Children.Add(_railFooterCard);
+        RefreshSidebarFooter();
+
         var rail = new Border
         {
-            Width = 200,
+            Width = 216,
             Background = OriginTheme.RailBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(0, 0, 1, 0),
-            Child = _railPanel,
+            Child = railContent,
         };
 
+        _playerTabStripHost.Background = OriginTheme.RailBg;
+        _playerTabStripHost.BorderBrush = OriginTheme.BorderSubtle;
+        _playerTabStripHost.Child = _playerTabStrip;
+
         var contentArea = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        contentArea.Children.Add(_playerTabStrip);
+        contentArea.Children.Add(_playerTabStripHost);
         Grid.SetRow(_sectionHost, 1);
         contentArea.Children.Add(_sectionHost);
 
@@ -209,30 +277,66 @@ public sealed class MainShellWindow : Window
         _liveToolsView = new LiveToolsView(State);
 
         _railPanel.Children.Clear();
-        (string En, string Vi, int Idx)[] nav =
-        [
-            ("Players", "Cầu thủ", 0),
-            ("Clubs & World", "CLB & Thế giới", 1),
-            ("Squad Builder", "Xếp đội hình", 2),
-            ("Tactics & Data Hub", "Đánh giá chiến thuật", 3),
-            ("Scouting Hub", "Tuyển trạch", 4),
-            ("Live Tools", "Công cụ Live", 5),
-        ];
-        foreach (var (en, vi, idx) in nav)
+        _navButtons.Clear();
+
+        void AddSectionHeader(string en, string vi) => _railPanel.Children.Add(new TextBlock
         {
+            Text = Loc.T(en, vi).ToUpperInvariant(),
+            FontSize = 10,
+            FontWeight = FontWeight.Bold,
+            Foreground = OriginTheme.TextMuted,
+            LetterSpacing = 0.8,
+            Margin = new Thickness(8, 10, 8, 2),
+        });
+
+        void AddNav(string en, string vi, int idx, string glyphPath)
+        {
+            var strip = new Border
+            {
+                Width = 3,
+                Height = 16,
+                CornerRadius = new CornerRadius(2),
+                Background = Brushes.Transparent,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var icon = OriginTheme.NavGlyph(glyphPath, OriginTheme.TextSecondary, 15);
+            var text = new TextBlock
+            {
+                Text = Loc.T(en, vi),
+                FontSize = 13,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             var btn = new Button
             {
-                Content = Loc.T(en, vi),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 9,
+                    Children = { strip, icon, text },
+                },
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Height = 36,
-                Padding = new Thickness(12, 6),
+                Classes = { "nav-btn" },
                 Tag = idx,
             };
             int target = idx;
             btn.Click += (_, _) => SelectSection(target);
+            _navButtons.Add((idx, btn, strip));
             _railPanel.Children.Add(btn);
         }
+
+        AddSectionHeader("Squad & World", "Đội hình & Dữ liệu");
+        AddNav("Players", "Cầu thủ", 0, "M16,17V19H2V17S2,13 9,13 16,17 16,17M12.5,7.5A3.5,3.5 0 1,0 9,11A3.5,3.5 0 0,0 12.5,7.5M15.94,13A5.32,5.32 0 0,1 18,17V19H22V17S22,13.37 15.94,13M15,4A3.39,3.39 0 0,0 13.07,4.59A5,5 0 0,1 13.07,10.41A3.39,3.39 0 0,0 15,11A3.5,3.5 0 0,0 18.5,7.5A3.5,3.5 0 0,0 15,4Z");
+        AddNav("Clubs & World", "CLB & Thế giới", 1, "M12,2L2,7V9H22V7M4,11V18H7V11M10.5,11V18H13.5V11M17,11V18H20V11M2,20V22H22V20H2Z");
+
+        AddSectionHeader("Tactics & Scouting", "Chiến thuật & Tuyển trạch");
+        AddNav("Squad Builder", "Xếp đội hình", 2, "M3,3H21V21H3V3M5,5V19H19V5H5M12,7A2,2 0 0,1 14,9A2,2 0 0,1 12,11A2,2 0 0,1 10,9A2,2 0 0,1 12,7M7,14A2,2 0 0,1 9,16A2,2 0 0,1 7,18A2,2 0 0,1 5,16A2,2 0 0,1 7,14M17,14A2,2 0 0,1 19,16A2,2 0 0,1 17,18A2,2 0 0,1 15,16A2,2 0 0,1 17,14Z");
+        AddNav("Tactics & Data Hub", "Đánh giá chiến thuật", 3, "M3,13H7V21H3V13M10,7H14V21H10V7M17,2H21V21H17V2Z");
+        AddNav("Scouting Hub", "Tuyển trạch", 4, "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15Z");
+
+        AddSectionHeader("Live Memory", "Công cụ RAM");
+        AddNav("Live Tools", "Công cụ Live", 5, "M7,2V13H10V22L17,10H13L17,2H7Z");
 
         if (_activePlayerId is { } pid && _playerTabs.TryGetValue(pid, out var pEntry))
             _sectionHost.Content = pEntry.View;
@@ -240,6 +344,7 @@ public sealed class MainShellWindow : Window
             SelectSection(_activeSectionIdx);
 
         RebuildPlayerTabStrip();
+        RefreshSidebarFooter();
     }
 
     public void SelectSection(int index)
@@ -255,12 +360,40 @@ public sealed class MainShellWindow : Window
             4 => _scoutingView,
             _ => _liveToolsView,
         };
-        foreach (var btn in _railPanel.Children.OfType<Button>())
+        foreach (var (idx, btn, strip) in _navButtons)
         {
             btn.Classes.Clear();
-            if (btn.Tag is int idx && idx == _activeSectionIdx)
-                btn.Classes.Add("accent");
+            btn.Classes.Add("nav-btn");
+            bool isActive = idx == _activeSectionIdx;
+            if (isActive) btn.Classes.Add("nav-active");
+            strip.Background = isActive ? OriginTheme.AccentCyan : Brushes.Transparent;
         }
+        RebuildPlayerTabStrip();
+    }
+
+    void RefreshSidebarFooter()
+    {
+        var club = State.TargetClub;
+        bool isLive = State.LiveSession is not null;
+        if (_modeDot is not null)
+            _modeDot.Fill = isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan;
+
+        _railFooterCard.Background = OriginTheme.SurfaceBg;
+        _railFooterCard.BorderBrush = OriginTheme.BorderSubtle;
+        _railFooterCard.BorderThickness = new Thickness(1);
+        _railFooterCard.CornerRadius = new CornerRadius(7);
+        _railFooterCard.Padding = new Thickness(10, 8);
+        _railFooterCard.Child = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("ACTIVE CLUB", "CLB ĐANG CHỌN"), FontSize = 9.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted, LetterSpacing = 0.6 },
+                new TextBlock { Text = club?.Name ?? "-", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = $"{State.SelectedFormationName} · {State.World.GameDate:dd/MM/yyyy}", FontSize = 11, Foreground = OriginTheme.TextSecondary },
+                OriginTheme.Pill(isLive ? Loc.T("Live RAM Attached", "Đã kết nối RAM") : Loc.T("Sandbox Demo", "Dữ liệu Demo"), isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan, 10.5),
+            },
+        };
     }
 
     public void OpenPlayerProfile(PlayerEntity player)
@@ -280,7 +413,7 @@ public sealed class MainShellWindow : Window
     void RebuildPlayerTabStrip()
     {
         _playerTabStrip.Children.Clear();
-        _playerTabStrip.IsVisible = _playerTabs.Count > 0;
+        _playerTabStripHost.IsVisible = _playerTabs.Count > 0;
         foreach (var kv in _playerTabs.ToArray())
         {
             int pid = kv.Key;
@@ -292,7 +425,7 @@ public sealed class MainShellWindow : Window
                 Content = label,
                 Height = 26,
                 Padding = new Thickness(10, 2),
-                Classes = { _activePlayerId == pid ? "accent" : "secondary" },
+                Classes = { _activePlayerId == pid ? "accent" : "chip" },
             };
             openBtn.Click += (_, _) =>
             {
@@ -300,7 +433,7 @@ public sealed class MainShellWindow : Window
                 _sectionHost.Content = view;
                 RebuildPlayerTabStrip();
             };
-            var closeBtn = new Button { Content = "×", Width = 24, Height = 26, Padding = new Thickness(0) };
+            var closeBtn = new Button { Content = "×", Width = 24, Height = 26, Padding = new Thickness(0), Classes = { "chip" } };
             closeBtn.Click += (_, _) =>
             {
                 _playerTabs.Remove(pid);

@@ -253,7 +253,19 @@ public sealed class TacticsRatingView : UserControl
 
         var takeaways = new StackPanel { Spacing = 5 };
         foreach (var note in (vi ? mySum.KeyTakeawaysVi : mySum.KeyTakeawaysEn))
-            takeaways.Children.Add(new TextBlock { Text = $"✓ {note}", FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap });
+        {
+            bool isRisk = note.Contains("Weakest", StringComparison.OrdinalIgnoreCase)
+                       || note.Contains("yếu", StringComparison.OrdinalIgnoreCase)
+                       || note.Contains("cần gia cố", StringComparison.OrdinalIgnoreCase)
+                       || note.Contains("thấp", StringComparison.OrdinalIgnoreCase);
+            bool isStrength = !isRisk && (note.Contains("Strongest", StringComparison.OrdinalIgnoreCase)
+                                       || note.Contains("mạnh nhất", StringComparison.OrdinalIgnoreCase)
+                                       || note.Contains("Hợp", StringComparison.OrdinalIgnoreCase)
+                                       || note.Contains("fit", StringComparison.OrdinalIgnoreCase));
+            IBrush color = isRisk ? OriginTheme.AccentAmber : (isStrength ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan);
+            string glyph = isRisk ? "▲" : "✓";
+            takeaways.Children.Add(new TextBlock { Text = $"{glyph} {note}", FontSize = 12, Foreground = color, TextWrapping = TextWrapping.Wrap });
+        }
 
         var leftCol = new StackPanel { Spacing = 10, Children = { OriginTheme.Card(Loc.T("Overall Rating", "Điểm chiến thuật"), scoreBlock), OriginTheme.Card(Loc.T("Key Takeaways", "Nhận định chính"), takeaways) } };
 
@@ -281,7 +293,7 @@ public sealed class TacticsRatingView : UserControl
 
         var cmpCard = OriginTheme.Card($"{myClub.Name} vs {oppClub?.Name ?? "Benchmark"}", cmpStack);
 
-        var pitch = new TacticalPitchControl(320);
+        var pitch = new TacticalPitchControl(370);
         pitch.RenderAssignments(mySum.Picks, -1, null, true);
         var pitchCard = OriginTheme.Card($"{Loc.T("Formation & Roles", "Đội hình & Vai trò")} ({mySum.FormationName})", pitch);
 

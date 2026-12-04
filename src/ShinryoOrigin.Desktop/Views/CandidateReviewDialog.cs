@@ -146,15 +146,28 @@ public sealed class CandidateReviewDialog : Window
             Axes = report.RadarLabels,
             PrimaryValues = report.CandidateRadarValues,
             SecondaryValues = report.Starter is null ? null : report.StarterRadarValues,
+            PrimaryLegend = report.Candidate.LastName,
+            SecondaryLegend = report.Starter?.LastName,
             MaxScale = 20.0,
             PrimaryColor = Color.Parse("#22C55E"),
             SecondaryColor = Color.Parse("#38BDF8"),
-            MinHeight = 230,
+            MinHeight = 235,
         };
 
         var tab1Split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.2*,*"), ColumnSpacing = 14 };
-        tab1Split.Children.Add(OriginTheme.Card(Loc.T("Role attribute comparison", "So sánh chỉ số theo vai trò"), new ScrollViewer { MaxHeight = 250, Content = attrList }));
-        var radarCard = OriginTheme.Card(Loc.T("6-axis role radar", "Radar 6 chỉ số vai trò"), radar);
+        tab1Split.Children.Add(OriginTheme.Card(Loc.T("Role attribute comparison", "So sánh chỉ số theo vai trò"), new ScrollViewer { MaxHeight = 250, Padding = new Thickness(0, 0, 14, 0), Content = attrList }));
+        var radarLegendHeader = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                OriginTheme.Pill(report.Candidate.LastName, OriginTheme.AccentEmerald, 10.5),
+            },
+        };
+        if (report.Starter is not null)
+            radarLegendHeader.Children.Insert(0, OriginTheme.Pill(report.Starter.LastName, OriginTheme.AccentCyan, 10.5));
+        var radarCard = OriginTheme.Card(Loc.T("6-axis role radar", "Radar 6 chỉ số vai trò"), radar, radarLegendHeader);
         Grid.SetColumn(radarCard, 1);
         tab1Split.Children.Add(radarCard);
 
@@ -306,9 +319,12 @@ public sealed class CandidateReviewDialog : Window
             },
         };
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        var avatar = OriginTheme.AvatarMonogram(p.DisplayName, p.PrimaryPositionCode(), accent, 48);
+        grid.Children.Add(avatar);
+        Grid.SetColumn(info, 1);
         grid.Children.Add(info);
-        Grid.SetColumn(scoreBox, 1);
+        Grid.SetColumn(scoreBox, 2);
         grid.Children.Add(scoreBox);
 
         return new Border

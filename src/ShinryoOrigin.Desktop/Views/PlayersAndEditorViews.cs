@@ -90,13 +90,13 @@ public sealed class PlayersBrowserView : UserControl
 
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(195) });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(85) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(60) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(72) });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(150) });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc tịch"), Binding = new Binding(nameof(PlayerRowVm.Nation)), Width = new DataGridLength(120) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding(nameof(PlayerRowVm.Ca)), Width = new DataGridLength(65) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding(nameof(PlayerRowVm.Pa)), Width = new DataGridLength(65) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding(nameof(PlayerRowVm.Ca)), Width = new DataGridLength(68) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding(nameof(PlayerRowVm.Pa)), Width = new DataGridLength(68) });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding(nameof(PlayerRowVm.ValueText)), Width = new DataGridLength(95) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Wage/wk", "Lương/tuần"), Binding = new Binding(nameof(PlayerRowVm.WageText)), Width = new DataGridLength(95) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Wage/wk", "Lương/tuần"), Binding = new Binding(nameof(PlayerRowVm.WageText)), Width = new DataGridLength(118) });
 
         _grid.DoubleTapped += (_, _) =>
         {
@@ -140,16 +140,61 @@ public sealed class PlayersBrowserView : UserControl
             Children = { _queryBox, _clubFilter, _posFilter, resetBtn, exportCsvBtn, _massActionBox, applyMassBtn, _countLabel },
         };
 
+        var chipsRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        var chipButtons = new List<Button>();
+        void AddQuickChip(string en, string vi, Action apply)
+        {
+            var cbtn = new Button { Content = Loc.T(en, vi), Classes = { "chip" }, Height = 26 };
+            cbtn.Click += (_, _) =>
+            {
+                foreach (var b in chipButtons) { b.Classes.Clear(); b.Classes.Add("chip"); }
+                cbtn.Classes.Add("chip-active");
+                apply();
+            };
+            chipButtons.Add(cbtn);
+            chipsRow.Children.Add(cbtn);
+        }
+        AddQuickChip("All Players", "Tất cả", () =>
+        {
+            _suppress = true; _queryBox.Text = ""; _clubFilter.SelectedIndex = 0; _posFilter.SelectedIndex = 0; _suppress = false; ApplyFilter();
+        });
+        chipButtons[0].Classes.Add("chip-active");
+        AddQuickChip("Wonderkids U21", "Thần đồng U21", () =>
+        {
+            _suppress = true; _queryBox.Text = "u21 pa>=160"; _clubFilter.SelectedIndex = 0; _suppress = false; ApplyFilter();
+        });
+        AddQuickChip("Elite CA >= 165", "Siêu sao CA >= 165", () =>
+        {
+            _suppress = true; _queryBox.Text = "ca>=165"; _clubFilter.SelectedIndex = 0; _suppress = false; ApplyFilter();
+        });
+        AddQuickChip("High Potential PA >= 175", "Tiềm năng PA >= 175", () =>
+        {
+            _suppress = true; _queryBox.Text = "pa>=175"; _clubFilter.SelectedIndex = 0; _suppress = false; ApplyFilter();
+        });
+        AddQuickChip("My Club", "CLB đang chọn", () =>
+        {
+            _suppress = true;
+            _queryBox.Text = "";
+            if (_state.TargetClub is { } tc && _clubFilter.ItemsSource is IEnumerable<string> items)
+            {
+                int idx = items.TakeWhile(x => x != tc.Name).Count();
+                if (idx < items.Count()) _clubFilter.SelectedIndex = idx;
+            }
+            _suppress = false;
+            ApplyFilter();
+        });
+
         Content = new Grid
         {
             Margin = new Thickness(14),
-            RowDefinitions = new RowDefinitions("Auto,Auto,*"),
-            RowSpacing = 10,
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"),
+            RowSpacing = 8,
             Children =
             {
                 new TextBlock { Text = Loc.T("Players Database & Mass Edit", "Danh sách cầu thủ & Chỉnh sửa hàng loạt"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
                 SetRow(bar, 1),
-                SetRow(OriginTheme.Card(Loc.T("Players (double-click to edit)", "Danh sách cầu thủ (nhấp đúp để mở hồ sơ)"), _grid), 2),
+                SetRow(chipsRow, 2),
+                SetRow(OriginTheme.Card(Loc.T("Players (double-click to edit)", "Danh sách cầu thủ (nhấp đúp để mở hồ sơ)"), _grid), 3),
             },
         };
     }
@@ -270,13 +315,18 @@ public sealed class PlayerProfileEditorView : UserControl
                 var (en, vn) = EnumCatalog.AttrName(a);
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,58"), ColumnSpacing = 8 };
                 row.Children.Add(new TextBlock { Text = vi ? vn : en, FontSize = 12.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
+                int initVal = _player.GetAttr(a);
+                var initBrush = OriginTheme.AttrBrush(initVal);
                 var nud = new NumericUpDown
                 {
-                    Minimum = 1, Maximum = 20, Value = _player.GetAttr(a),
+                    Minimum = 1, Maximum = 20, Value = initVal,
                     Increment = 1, FormatString = "0", Height = 26, MinHeight = 26, Width = 54,
                     ShowButtonSpinner = false,
                     HorizontalContentAlignment = HorizontalAlignment.Center,
                     Padding = new Thickness(4, 2),
+                    FontWeight = FontWeight.Bold,
+                    Foreground = initBrush,
+                    BorderBrush = initBrush,
                 };
                 Attr captured = a;
                 nud.ValueChanged += (_, e) =>
@@ -284,6 +334,9 @@ public sealed class PlayerProfileEditorView : UserControl
                     if (e.NewValue is decimal d)
                     {
                         byte v = (byte)Math.Clamp((int)d, 1, 20);
+                        var brush = OriginTheme.AttrBrush(v);
+                        nud.Foreground = brush;
+                        nud.BorderBrush = brush;
                         if (_state.LiveSession is not null)
                             _state.LiveSession.WritePlayerField(_player, _state.Ledger, captured, v);
                         else
@@ -444,8 +497,45 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(persCard, 1);
         bioGrid.Children.Add(persCard);
 
+        double techAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Technical).Average(a => _player.GetAttr(a));
+        double mentAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Mental).Average(a => _player.GetAttr(a));
+        double physAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Physical).Average(a => _player.GetAttr(a));
+        var playerArch = PersonalityClassifier.Classify(_player);
+
+        var kpiGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
+        kpiGrid.Children.Add(OriginTheme.KpiTile(Loc.T("Technical Avg", "TB Kỹ thuật"), $"{techAvg:0.0}", OriginTheme.ScoreBrush(techAvg * 5.0)));
+        var kpi2 = OriginTheme.KpiTile(Loc.T("Mental Avg", "TB Tinh thần"), $"{mentAvg:0.0}", OriginTheme.ScoreBrush(mentAvg * 5.0));
+        Grid.SetColumn(kpi2, 1); kpiGrid.Children.Add(kpi2);
+        var kpi3 = OriginTheme.KpiTile(Loc.T("Physical Avg", "TB Thể chất"), $"{physAvg:0.0}", OriginTheme.ScoreBrush(physAvg * 5.0));
+        Grid.SetColumn(kpi3, 2); kpiGrid.Children.Add(kpi3);
+        var kpi4 = OriginTheme.KpiTile(Loc.T("Personality", "Tính cách"), vi ? playerArch.NameVi : playerArch.NameEn, new SolidColorBrush(Color.Parse(playerArch.TierColorHex)));
+        Grid.SetColumn(kpi4, 3); kpiGrid.Children.Add(kpi4);
+
+        var profileRadar = new HexRadarChart
+        {
+            Axes = [Loc.T("Pace", "Tốc độ"), Loc.T("Shooting", "Dứt điểm"), Loc.T("Passing", "Chuyền"), Loc.T("Dribbling", "Rê bóng"), Loc.T("Mental", "Tinh thần"), Loc.T("Physical", "Thể chất")],
+            PrimaryValues =
+            [
+                (_player.GetAttr(Attr.Pace) + _player.GetAttr(Attr.Acceleration)) / 2.0,
+                (_player.GetAttr(Attr.Finishing) + _player.GetAttr(Attr.LongShots)) / 2.0,
+                (_player.GetAttr(Attr.Passing) + _player.GetAttr(Attr.Vision)) / 2.0,
+                (_player.GetAttr(Attr.Dribbling) + _player.GetAttr(Attr.FirstTouch)) / 2.0,
+                mentAvg,
+                physAvg,
+            ],
+            MaxScale = 20.0,
+            PrimaryColor = Color.Parse("#38BDF8"),
+            MinHeight = 195,
+        };
+
+        var topOverviewSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.4*,*"), ColumnSpacing = 12 };
+        topOverviewSplit.Children.Add(OriginTheme.Card("Top 5 FM27 Roles", topRolesWrap));
+        var radarCard = OriginTheme.Card(Loc.T("Player DNA (1-20)", "Biểu đồ DNA Cầu thủ"), profileRadar);
+        Grid.SetColumn(radarCard, 1);
+        topOverviewSplit.Children.Add(radarCard);
+
         var tabs = new TabControl();
-        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card("Top 5 FM27 Roles", topRolesWrap), attrGrid } } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrGrid } } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card(Loc.T("Positional Familiarity (1-20)", "Độ quen 14 vị trí trên sân"), posWrap) } } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
         tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsWrap) } });
@@ -466,6 +556,7 @@ public sealed class PlayerProfileEditorView : UserControl
                         LineSpacing = 8,
                         Children =
                         {
+                            OriginTheme.AvatarMonogram(_player.DisplayName, _player.PrimaryPositionCode(), OriginTheme.ScoreBrush(_player.Ca / 2.0), 46),
                             OriginTheme.Pill($"{_player.PrimaryPositionCode()} · {_player.ClubName}", OriginTheme.AccentCyan, 12),
                             OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)}y · {_player.NationalityName}", OriginTheme.TextSecondary, 12),
                             new TextBlock { Text = "CA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, caBox,
