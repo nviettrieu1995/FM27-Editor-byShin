@@ -211,6 +211,11 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "16-player-bio-personality.png"));
 
+            pedTabs.SelectedIndex = 3;
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "21-player-traits.png"));
+
             // Render Scouting Hub (section 4) with Master-Detail PlayerSpotlightCard
             shell.SelectSection(4);
             ForceLayout(shell);
@@ -244,6 +249,7 @@ public class DesktopUiTests
             var staffGrid = clubsView.GetVisualDescendants().OfType<DataGrid>().First();
             Assert.False(staffGrid.AutoGenerateColumns);
             Assert.True(staffGrid.Columns.Count >= 6);
+            Assert.NotEmpty(clubsView.GetVisualDescendants().OfType<PlayerPortraitControl>());
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "15-clubs-staff.png"));
 

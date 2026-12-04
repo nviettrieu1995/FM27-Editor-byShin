@@ -1051,11 +1051,25 @@ public sealed class TacticsRatingView : UserControl
             });
         }
 
+        var briefCard = OriginTheme.HeroCard(
+            Loc.T("Selected Instruction Tactical Brief (click any card)", "Chi tiết chỉ đạo chiến thuật (bấm vào thẻ bất kỳ)"),
+            adviceHost,
+            OriginTheme.AccentCyan);
+
+        var outStack = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                InstructionCard(Loc.T("Out of Possession (9 Instructions)", "Khi không có bóng (9 chỉ đạo FM27)"), deep.OutOfPossessionInstructions),
+                briefCard,
+            },
+        };
+
         var instrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
         instrGrid.Children.Add(InstructionCard(Loc.T("In Possession (14 Instructions)", "Khi có bóng (14 chỉ đạo FM27)"), deep.InPossessionInstructions));
-        var outCard = InstructionCard(Loc.T("Out of Possession (9 Instructions)", "Khi không có bóng (9 chỉ đạo FM27)"), deep.OutOfPossessionInstructions);
-        Grid.SetColumn(outCard, 1);
-        instrGrid.Children.Add(outCard);
+        Grid.SetColumn(outStack, 1);
+        instrGrid.Children.Add(outStack);
 
         var topInstruction = deep.InPossessionInstructions.Concat(deep.OutOfPossessionInstructions).OrderByDescending(x => x.FitScore).FirstOrDefault();
         if (topInstruction is not null) SelectInstruction(topInstruction);
@@ -1067,7 +1081,6 @@ public sealed class TacticsRatingView : UserControl
             {
                 phaseGrid,
                 instrGrid,
-                OriginTheme.Card(Loc.T("Selected Instruction Tactical Brief (click any card above)", "Chi tiết chỉ đạo chiến thuật (bấm vào thẻ bất kỳ phía trên)"), adviceHost),
                 OriginTheme.Card(Loc.T("Player-Named Diagnostics & Team Traits Audit", "Chẩn đoán đích danh cầu thủ & Rà soát Traits toàn đội"), diagStack),
             },
         };

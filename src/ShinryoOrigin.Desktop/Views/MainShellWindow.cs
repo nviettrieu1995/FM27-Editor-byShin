@@ -162,7 +162,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v1.8", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v1.9", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -536,11 +536,24 @@ public sealed class MainShellWindow : Window
             var view = kv.Value.View;
             var player = State.World.Players.FirstOrDefault(p => p.Id == pid);
             string label = player?.DisplayName ?? $"#{pid}";
+            Control tabContent = player is not null
+                ? new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new PlayerPortraitControl(player, OriginTheme.ScoreBrush(player.Ca / 2.0), 18, showPositionBadge: false),
+                        new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center },
+                    },
+                }
+                : new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+
             var openBtn = new Button
             {
-                Content = label,
-                Height = 26,
-                Padding = new Thickness(10, 2),
+                Content = tabContent,
+                Height = 28,
+                Padding = new Thickness(6, 2, 10, 2),
                 Classes = { _activePlayerId == pid ? "accent" : "chip" },
             };
             openBtn.Click += (_, _) =>

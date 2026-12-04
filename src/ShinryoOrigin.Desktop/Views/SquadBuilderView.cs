@@ -30,9 +30,11 @@ public sealed class SquadBuilderView : UserControl
     readonly CheckBox _poolMyClubCheck = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly CheckBox _optRoleCheck = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly TextBox _candidateSearch = new() { Height = 30, MinWidth = 190 };
-    readonly NumericUpDown _maxAgeBox = new() { Minimum = 16, Maximum = 45, Value = 45, Increment = 1, FormatString = "0", Width = 64, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Height = 30 };
-    readonly NumericUpDown _minCaBox = new() { Minimum = 0, Maximum = 200, Value = 0, Increment = 5, FormatString = "0", Width = 64, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Height = 30 };
-    readonly Button _clearPinsBtn = new() { Height = 30 };
+    readonly NumericUpDown _maxAgeBox = new() { Minimum = 16, Maximum = 45, Value = 45, Increment = 1, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Height = 30 };
+    readonly NumericUpDown _minCaBox = new() { Minimum = 0, Maximum = 200, Value = 0, Increment = 5, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Height = 30 };
+    readonly Button _clearPinsBtn = new() { Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly ContentControl _leftClubBriefHost = new();
+    readonly TextBlock _pinCountHint = new() { FontSize = 11, Foreground = OriginTheme.TextMuted };
     readonly TacticalPitchControl _pitch = new(400);
     readonly ListBox _candidatesList = new() { MinHeight = 320, MaxHeight = 460 };
     readonly TextBlock _summaryHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald };
@@ -139,7 +141,7 @@ public sealed class SquadBuilderView : UserControl
             _state.NotifyTacticsChanged();
         };
 
-        var loadFmfBtn = new Button { Content = Loc.T("Load .fmf tactic…", "Nạp file .fmf…"), Height = 30 };
+        var loadFmfBtn = new Button { Content = Loc.T("Load .fmf tactic…", "Nạp file .fmf…"), Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
         loadFmfBtn.Click += async (_, _) => await LoadFmfAsync();
 
         var autoXiBtn = new Button { Content = Loc.T("Auto Best XI", "Tự xếp đội hình mạnh nhất"), Height = 30, Classes = { "accent" } };
@@ -176,6 +178,7 @@ public sealed class SquadBuilderView : UserControl
             Spacing = 8,
             Children =
             {
+                _leftClubBriefHost,
                 new TextBlock { Text = Loc.T("TACTICAL SETUP", "CẤU HÌNH CHIẾN THUẬT"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentCyan },
                 new TextBlock { Text = Loc.T("Formation", "Sơ đồ chiến thuật"), FontSize = 11.5, Foreground = OriginTheme.TextMuted },
                 _formationCombo,
@@ -189,6 +192,7 @@ public sealed class SquadBuilderView : UserControl
                 _poolMyClubCheck,
                 filterGrid,
                 _clearPinsBtn,
+                _pinCountHint,
                 loadFmfBtn,
                 _fmfStatus,
             },
@@ -402,6 +406,31 @@ public sealed class SquadBuilderView : UserControl
 
             var formation = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
             var squad = _state.SquadOf(_state.TargetClub);
+            double avgCa = squad.Count > 0 ? squad.Average(p => p.Ca) : 0;
+            if (_state.TargetClub is { } activeClub)
+            {
+                var clubBrief = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+                clubBrief.Children.Add(new ClubCrestControl(activeClub, 26));
+                clubBrief.Children.Add(SetColSimple(new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock { Text = activeClub.Name, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new TextBlock { Text = Loc.T($"{squad.Count} players · Avg CA {avgCa:0.0}", $"{squad.Count} cầu thủ · TB CA {avgCa:0.0}"), FontSize = 10.5, Foreground = OriginTheme.TextMuted },
+                    },
+                }, 1));
+                _leftClubBriefHost.Content = new Border
+                {
+                    Background = OriginTheme.SurfaceBg,
+                    BorderBrush = OriginTheme.BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(8, 6),
+                    Child = clubBrief,
+                };
+            }
+            _pinCountHint.Text = Loc.T($"{_state.PinnedStarters.Count}/11 slot(s) pinned", $"Đã chốt {_state.PinnedStarters.Count}/11 vị trí");
             _currentSummary = TacticsEngine.EvaluateSquad(
                 squad,
                 formation,

@@ -229,8 +229,18 @@ public sealed class PlayerPortraitControl : Control
         }
         context.DrawGeometry(null, new Pen(new SolidColorBrush(kit.Trim), Math.Max(1.4, s * 0.032)), collar);
 
-        // 3. Neck & Ears
+        // Micro jersey club badge on chest for hero portraits
+        if (s >= 42)
+        {
+            var badgeCenter = new Point(s * 0.62, s * 0.77);
+            double br = s * 0.048;
+            context.DrawEllipse(new SolidColorBrush(kit.Primary), new Pen(new SolidColorBrush(kit.Trim), 1.1), badgeCenter, br, br * 1.12);
+            context.DrawEllipse(new SolidColorBrush(kit.Secondary), null, badgeCenter, br * 0.48, br * 0.55);
+        }
+
+        // 3. Neck, chin cast shadow & Ears
         context.DrawRectangle(new SolidColorBrush(skinShadow), null, new RoundedRect(new Rect(s * 0.425, s * 0.52, s * 0.15, s * 0.16), s * 0.04));
+        context.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, 0, 0, 0)), null, new Point(s * 0.50, s * 0.57), s * 0.085, s * 0.036);
         context.DrawEllipse(new SolidColorBrush(skinShadow), null, new Point(s * 0.325, s * 0.41), s * 0.035, s * 0.055);
         context.DrawEllipse(new SolidColorBrush(skinShadow), null, new Point(s * 0.675, s * 0.41), s * 0.035, s * 0.055);
 
@@ -263,13 +273,28 @@ public sealed class PlayerPortraitControl : Control
             context.DrawGeometry(new SolidColorBrush(hair, 0.45), null, beard);
         }
 
-        // Minimalist crisp eyes & eyebrows (when size >= 30)
+        // Minimalist crisp eyes, iris & eyebrows (when size >= 28)
         if (s >= 28)
         {
-            var featureBrush = new SolidColorBrush(Color.FromArgb(205, 24, 24, 27));
+            var featureBrush = new SolidColorBrush(Color.FromArgb(220, 24, 24, 27));
             double eyeR = Math.Max(1.1, s * 0.022);
-            context.DrawEllipse(featureBrush, null, new Point(s * 0.435, s * 0.395), eyeR, eyeR * 0.85);
-            context.DrawEllipse(featureBrush, null, new Point(s * 0.565, s * 0.395), eyeR, eyeR * 0.85);
+            var leftEye = new Point(s * 0.435, s * 0.395);
+            var rightEye = new Point(s * 0.565, s * 0.395);
+            if (s >= 44)
+            {
+                var sclera = new SolidColorBrush(Color.FromArgb(225, 248, 250, 252));
+                context.DrawEllipse(sclera, null, leftEye, eyeR * 1.45, eyeR * 0.95);
+                context.DrawEllipse(sclera, null, rightEye, eyeR * 1.45, eyeR * 0.95);
+                context.DrawEllipse(featureBrush, null, leftEye, eyeR * 0.95, eyeR * 0.95);
+                context.DrawEllipse(featureBrush, null, rightEye, eyeR * 0.95, eyeR * 0.95);
+                context.DrawEllipse(Brushes.White, null, new Point(leftEye.X - eyeR * 0.3, leftEye.Y - eyeR * 0.28), Math.Max(0.5, eyeR * 0.32), Math.Max(0.5, eyeR * 0.32));
+                context.DrawEllipse(Brushes.White, null, new Point(rightEye.X - eyeR * 0.3, rightEye.Y - eyeR * 0.28), Math.Max(0.5, eyeR * 0.32), Math.Max(0.5, eyeR * 0.32));
+            }
+            else
+            {
+                context.DrawEllipse(featureBrush, null, leftEye, eyeR, eyeR * 0.85);
+                context.DrawEllipse(featureBrush, null, rightEye, eyeR, eyeR * 0.85);
+            }
             var browPen = new Pen(new SolidColorBrush(hair, 0.88), Math.Max(1.0, s * 0.022));
             context.DrawLine(browPen, new Point(s * 0.40, s * 0.355), new Point(s * 0.465, s * 0.35));
             context.DrawLine(browPen, new Point(s * 0.535, s * 0.35), new Point(s * 0.60, s * 0.355));

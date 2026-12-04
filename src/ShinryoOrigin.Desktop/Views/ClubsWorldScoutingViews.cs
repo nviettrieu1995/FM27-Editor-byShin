@@ -66,43 +66,160 @@ public sealed class ClubsAndWorldView : UserControl
 
         var staffSearchBox = new TextBox { Watermark = Loc.T("Filter staff by name, role, or club…", "Lọc HLV/nhân sự theo tên, vai trò hoặc CLB…"), Width = 320, Height = 30, HorizontalAlignment = HorizontalAlignment.Left };
         var staffGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 380, BorderThickness = new Thickness(0) };
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Name", "Họ tên"), Binding = new Binding("Name"), Width = new DataGridLength(195) });
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("Role"), Width = new DataGridLength(165) });
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(150) });
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(68) });
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(68) });
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pref Formation", "Sơ đồ ưa thích"), Binding = new Binding("Formation"), Width = new DataGridLength(135) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Name", "Họ tên"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 175 });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("Role"), Width = new DataGridLength(135) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(135) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(60) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(60) });
+        staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pref Formation", "Sơ đồ ưa thích"), Binding = new Binding("Formation"), Width = new DataGridLength(125) });
 
         var compGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
-        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Competition", "Tên giải đấu"), Binding = new Binding("Name"), Width = new DataGridLength(240) });
-        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(95) });
-        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Nation"), Width = new DataGridLength(165) });
-        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Reputation", "Danh tiếng"), Binding = new Binding("Reputation"), Width = new DataGridLength(110) });
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Competition", "Tên giải đấu"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 210 });
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(105) });
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Nation"), Width = new DataGridLength(195) });
+        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Reputation", "Danh tiếng"), Binding = new Binding("Reputation"), Width = new DataGridLength(125) });
 
         var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Name"), Width = new DataGridLength(210) });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(85) });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Youth Rating", "Chỉ số đào tạo trẻ"), Binding = new Binding("YouthRating"), Width = new DataGridLength(145) });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Rank", "Hạng FIFA"), Binding = new Binding("FifaRanking"), Width = new DataGridLength(110) });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Points", "Điểm FIFA"), Binding = new Binding("FifaPoints"), Width = new DataGridLength(115) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 200 });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(95) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Youth Rating", "Chỉ số đào tạo trẻ"), Binding = new Binding("YouthRating"), Width = new DataGridLength(160) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Rank", "Hạng FIFA"), Binding = new Binding("FifaRanking"), Width = new DataGridLength(125) });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Points", "Điểm FIFA"), Binding = new Binding("FifaPoints"), Width = new DataGridLength(130) });
 
         var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
-        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stadium", "Tên sân vận động"), Binding = new Binding("Name"), Width = new DataGridLength(240) });
-        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB chủ quản"), Binding = new Binding("Club"), Width = new DataGridLength(175) });
-        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Capacity", "Sức chứa"), Binding = new Binding("Capacity"), Width = new DataGridLength(120) });
-        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Seating", "Ghế ngồi"), Binding = new Binding("Seating"), Width = new DataGridLength(120) });
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stadium", "Tên sân vận động"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 220 });
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB chủ quản"), Binding = new Binding("Club"), Width = new DataGridLength(200) });
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Capacity", "Sức chứa"), Binding = new Binding("Capacity"), Width = new DataGridLength(135) });
+        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Seating", "Ghế ngồi"), Binding = new Binding("Seating"), Width = new DataGridLength(135) });
+
+        var tabs = new TabControl();
+        var staffSpotlightHost = new Border
+        {
+            Width = 292,
+            Background = OriginTheme.CardElevatedBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(13, 12),
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+
+        void UpdateStaffSpotlight(StaffEntity? s)
+        {
+            if (s is null)
+            {
+                staffSpotlightHost.BorderBrush = OriginTheme.BorderSubtle;
+                staffSpotlightHost.Child = new TextBlock
+                {
+                    Text = Loc.T("Select a staff member to inspect", "Chọn nhân sự / HLV để xem chi tiết"),
+                    Foreground = OriginTheme.TextMuted,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                };
+                return;
+            }
+
+            var clubObj = _state.World.Clubs.FirstOrDefault(c => string.Equals(c.Name, s.ClubName, StringComparison.OrdinalIgnoreCase));
+            string clubShort = clubObj?.ShortName is { Length: > 0 } sn ? sn : (s.ClubName.Length >= 3 ? s.ClubName[..3].ToUpperInvariant() : s.ClubName.ToUpperInvariant());
+            IBrush staffAccent = OriginTheme.ScoreBrush(s.Ca / 2.0);
+            staffSpotlightHost.BorderBrush = new SolidColorBrush(((SolidColorBrush)staffAccent).Color, 0.55);
+
+            var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+            head.Children.Add(new PlayerPortraitControl(s.Id, s.DisplayName, s.ClubName, "MGR", staffAccent, 64, showPositionBadge: false));
+            var meta = new StackPanel
+            {
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = s.DisplayName, FontSize = 15.5, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 5,
+                        Children =
+                        {
+                            new ClubCrestControl(clubObj?.Id ?? 0, s.ClubName, clubShort, 17),
+                            new TextBlock { Text = $"{s.RoleTitle} · {s.ClubName}", FontSize = 11.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
+                        },
+                    },
+                    new WrapPanel
+                    {
+                        ItemSpacing = 5,
+                        LineSpacing = 4,
+                        Children =
+                        {
+                            OriginTheme.Pill($"{Loc.T("Form", "Sơ đồ")}: {s.PreferredFormation}", OriginTheme.AccentCyan, 10.5),
+                            OriginTheme.Pill($"CA {s.Ca} / PA {s.Pa}", staffAccent, 10.5),
+                        },
+                    },
+                },
+            };
+            Grid.SetColumn(meta, 1);
+            head.Children.Add(meta);
+
+            var coachingMetrics = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    MetricBar.Row("CA", s.Ca, $"{s.Ca}/200", 200, staffAccent, 115),
+                    MetricBar.Row("PA", s.Pa, $"{s.Pa}/200", 200, OriginTheme.AccentCyan, 115),
+                    MetricBar.Row(Loc.T("Tactical", "Chiến thuật"), s.CoachingTactical, $"{s.CoachingTactical}/20", 20, OriginTheme.AttrBrush(s.CoachingTactical), 115),
+                    MetricBar.Row(Loc.T("Attacking", "Tấn công"), s.CoachingAttacking, $"{s.CoachingAttacking}/20", 20, OriginTheme.AttrBrush(s.CoachingAttacking), 115),
+                    MetricBar.Row(Loc.T("Defending", "Phòng ngự"), s.CoachingDefending, $"{s.CoachingDefending}/20", 20, OriginTheme.AttrBrush(s.CoachingDefending), 115),
+                    MetricBar.Row(Loc.T("Youth Work", "Đào tạo trẻ"), s.WorkingWithYoungsters, $"{s.WorkingWithYoungsters}/20", 20, OriginTheme.AttrBrush(s.WorkingWithYoungsters), 115),
+                    MetricBar.Row(Loc.T("Judge PA", "Nhìn tiềm năng"), s.JudgingPlayerPotential, $"{s.JudgingPlayerPotential}/20", 20, OriginTheme.AttrBrush(s.JudgingPlayerPotential), 115),
+                },
+            };
+
+            var bodyStack = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("STAFF SPOTLIGHT", "CHI TIẾT BAN HUẤN LUYỆN"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentCyan },
+                    head,
+                    OriginTheme.SectionDivider(),
+                    coachingMetrics,
+                },
+            };
+
+            if (clubObj is not null)
+            {
+                var jumpBtn = new Button { Content = Loc.T($"Inspect {clubObj.Name}", $"Xem CLB {clubObj.Name}"), Height = 28, Classes = { "accent" }, HorizontalAlignment = HorizontalAlignment.Left };
+                jumpBtn.Click += (_, _) =>
+                {
+                    _clubsList.SelectedItem = clubObj;
+                    tabs.SelectedIndex = 0;
+                };
+                bodyStack.Children.Add(OriginTheme.SectionDivider());
+                bodyStack.Children.Add(jumpBtn);
+            }
+
+            staffSpotlightHost.Child = bodyStack;
+        }
 
         void BindStaff()
         {
             string q = staffSearchBox.Text?.Trim() ?? "";
-            staffGrid.ItemsSource = _state.World.Staff
+            var rows = _state.World.Staff
                 .Where(s => string.IsNullOrEmpty(q)
                          || s.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
                          || s.RoleTitle.Contains(q, StringComparison.OrdinalIgnoreCase)
                          || s.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .Select(s => new StaffRowVm(s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, s.PreferredFormation))
+                .Select(s => new StaffRowVm(s, s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, s.PreferredFormation))
                 .ToArray();
+            staffGrid.ItemsSource = rows;
+            if (rows.Length > 0) staffGrid.SelectedIndex = 0;
+            UpdateStaffSpotlight(rows.FirstOrDefault()?.Staff);
         }
+
+        staffGrid.SelectionChanged += (_, _) =>
+        {
+            if (staffGrid.SelectedItem is StaffRowVm vm) UpdateStaffSpotlight(vm.Staff);
+        };
 
         void BindWorldTables()
         {
@@ -116,10 +233,13 @@ public sealed class ClubsAndWorldView : UserControl
         _state.WorldReloaded += BindWorldTables;
 
         var staffTabBody = new StackPanel { Spacing = 8, Children = { staffSearchBox, staffGrid } };
+        var staffSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,296"), ColumnSpacing = 12 };
+        staffSplit.Children.Add(OriginTheme.Card(Loc.T("Staff Directory", "Ban huấn luyện"), staffTabBody));
+        Grid.SetColumn(staffSpotlightHost, 1);
+        staffSplit.Children.Add(staffSpotlightHost);
 
-        var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = Loc.T("Clubs & Finances", "CLB & Tài chính"), Content = clubsGrid });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Staff", "Nhân sự / HLV"), Content = OriginTheme.Card(Loc.T("Staff Directory", "Ban huấn luyện"), staffTabBody) });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Staff", "Nhân sự / HLV"), Content = staffSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Competitions", "Giải đấu"), Content = OriginTheme.Card(Loc.T("Competitions", "Các giải đấu"), compGrid) });
         tabs.Items.Add(new TabItem { Header = Loc.T("Nations", "Quốc gia"), Content = OriginTheme.Card(Loc.T("Nations", "Liên đoàn & Youth Rating"), natGrid) });
         tabs.Items.Add(new TabItem { Header = Loc.T("Stadiums", "Sân vận động"), Content = OriginTheme.Card(Loc.T("Stadiums", "Hệ thống sân vận động"), stadGrid) });
@@ -274,7 +394,7 @@ public sealed class ClubsAndWorldView : UserControl
         Children = { new TextBlock { Text = label, FontSize = 11.5, Foreground = OriginTheme.TextMuted }, c },
     };
 
-    sealed record StaffRowVm(string Name, string Role, string Club, short Ca, short Pa, string Formation);
+    sealed record StaffRowVm(StaffEntity Staff, string Name, string Role, string Club, short Ca, short Pa, string Formation);
     sealed record CompRowVm(string Name, string ShortName, string Nation, short Reputation);
     sealed record NationRowVm(string Name, string ShortName, short YouthRating, int FifaRanking, float FifaPoints);
     sealed record StadiumRowVm(string Name, string Club, int Capacity, int Seating);
@@ -347,7 +467,7 @@ public sealed class ScoutingHubView : UserControl
     {
         // Tab 1: Wonderkids U21
         var wkGrid = MakeGrid();
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(158) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 152 });
         wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding("Age"), Width = new DataGridLength(66) });
         wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(114) });
         wkGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(60) });
@@ -377,7 +497,7 @@ public sealed class ScoutingHubView : UserControl
 
         // Tab 2: Youth Intake U18 Radar (with Personality Archetype & Professionalism)
         var youthGrid = MakeGrid();
-        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(158) });
+        youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 152 });
         youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding("Age"), Width = new DataGridLength(66) });
         youthGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(114) });
         youthGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(60) });
@@ -398,7 +518,7 @@ public sealed class ScoutingHubView : UserControl
 
         // Tab 3: Interactive 98-role Moneyball Radar
         var mbGrid = MakeGrid();
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(158) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 152 });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(114) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("RoleCode"), Width = new DataGridLength(74) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Score", "Điểm"), Binding = new Binding("RoleScore"), Width = new DataGridLength(72) });
@@ -467,14 +587,46 @@ public sealed class ScoutingHubView : UserControl
                 var delBtn = new Button { Content = Loc.T("Delete", "Xóa"), Height = 26, IsVisible = bucket.Id != "primary" };
                 string bId = bucket.Id;
                 delBtn.Click += (_, _) => { _state.ShortlistVault.DeleteBucket(bId); RebuildShortlistBuckets(); };
-                slListHost.Children.Add(OriginTheme.Card($"{bucket.Name} ({playersInBucket.Length})", new TextBlock
+
+                Control bucketBody;
+                if (playersInBucket.Length == 0)
                 {
-                    Text = playersInBucket.Length == 0
-                        ? Loc.T("Empty shortlist bucket. Open any player profile and click '+ Add to Shortlist'.", "Danh sách trống. Mở hồ sơ cầu thủ và bấm '+ Thêm vào Shortlist'.")
-                        : string.Join(" · ", playersInBucket.Select(p => $"{p.DisplayName} (CA {p.Ca}/PA {p.Pa})")),
-                    Foreground = OriginTheme.TextSecondary,
-                    TextWrapping = TextWrapping.Wrap,
-                }, headerRight: delBtn));
+                    bucketBody = new TextBlock
+                    {
+                        Text = Loc.T("Empty shortlist bucket. Open any player profile or click '+ Shortlist' in the Spotlight card.", "Danh sách trống. Mở hồ sơ cầu thủ hoặc bấm '+ Shortlist' ở khung Chi tiết cầu thủ."),
+                        Foreground = OriginTheme.TextMuted,
+                        TextWrapping = TextWrapping.Wrap,
+                    };
+                }
+                else
+                {
+                    var chips = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+                    foreach (var p in playersInBucket)
+                    {
+                        var chipBtn = new Button
+                        {
+                            Content = new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal,
+                                Spacing = 6,
+                                Children =
+                                {
+                                    new PlayerPortraitControl(p, OriginTheme.ScoreBrush(p.Ca / 2.0), 22, showPositionBadge: false),
+                                    new TextBlock { Text = $"{p.DisplayName} · {p.PrimaryPositionCode()} ({p.Ca}/{p.Pa})", VerticalAlignment = VerticalAlignment.Center },
+                                },
+                            },
+                            Classes = { "chip" },
+                            Height = 30,
+                            Padding = new Thickness(6, 2, 10, 2),
+                        };
+                        PlayerEntity targetP = p;
+                        chipBtn.Click += (_, _) => _openPlayer(targetP);
+                        chips.Children.Add(chipBtn);
+                    }
+                    bucketBody = chips;
+                }
+
+                slListHost.Children.Add(OriginTheme.Card($"{bucket.Name} ({playersInBucket.Length})", bucketBody, headerRight: delBtn));
             }
         }
         createBucketBtn.Click += (_, _) =>

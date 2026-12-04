@@ -90,7 +90,7 @@ public sealed class PlayersBrowserView : UserControl
                 },
             });
 
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(155) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 148 });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(68) });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(66) });
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(112) });
@@ -466,25 +466,31 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(pCard, 2);
         attrGrid.Children.Add(pCard);
 
-        // Traits editor with live search + Owned-only filter
+        // Traits editor with live search, Owned-only filter, and styled Toggle Cards
         var traitsSearch = new TextBox { Watermark = Loc.T("Filter traits by name…", "Tìm tên tuyệt kỹ / trait…"), Width = 240, Height = 30 };
         var ownedOnlyCheck = new CheckBox { Content = Loc.T("Owned only", "Chỉ hiện đã sở hữu"), VerticalAlignment = VerticalAlignment.Center };
+        var clearTraitsBtn = new Button { Content = Loc.T("Clear All", "Bỏ chọn hết"), Classes = { "chip" }, Height = 26 };
         var traitCountBadge = OriginTheme.Pill($"{EnumCatalog.AllTraits.Count(t => (_player.Traits & t) == t)} / {EnumCatalog.AllTraits.Count}", OriginTheme.AccentCyan, 11.5);
-        var traitsWrap = new WrapPanel { ItemSpacing = 10, LineSpacing = 6 };
-        var traitItems = new List<(CheckBox Box, TraitFlag Flag, string En, string Vi)>();
+        var traitsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        var traitItems = new List<(Border Card, CheckBox Box, TraitFlag Flag, string En, string Vi)>();
 
         void RefreshTraitFilter()
         {
             string q = traitsSearch.Text?.Trim() ?? "";
             bool onlyOwned = ownedOnlyCheck.IsChecked == true;
             int ownedCount = 0;
-            foreach (var (box, flag, en, vn) in traitItems)
+            Color emColor = OriginTheme.AccentEmerald.Color;
+            foreach (var (card, box, flag, en, vn) in traitItems)
             {
                 bool has = (_player.Traits & flag) == flag;
                 if (has) ownedCount++;
+                card.Background = has ? new SolidColorBrush(emColor, 0.14) : OriginTheme.SurfaceBg;
+                card.BorderBrush = has ? OriginTheme.AccentEmerald : OriginTheme.BorderSubtle;
+                box.FontWeight = has ? FontWeight.SemiBold : FontWeight.Normal;
+                box.Foreground = has ? OriginTheme.TextPrimary : OriginTheme.TextSecondary;
                 bool match = (string.IsNullOrEmpty(q) || en.Contains(q, StringComparison.OrdinalIgnoreCase) || vn.Contains(q, StringComparison.OrdinalIgnoreCase))
                              && (!onlyOwned || has);
-                box.IsVisible = match;
+                card.IsVisible = match;
             }
             if (traitCountBadge.Child is TextBlock tb)
                 tb.Text = Loc.T($"{ownedCount} / {EnumCatalog.AllTraits.Count} active", $"{ownedCount} / {EnumCatalog.AllTraits.Count} đang sở hữu");
@@ -497,8 +503,16 @@ public sealed class PlayerProfileEditorView : UserControl
             {
                 Content = vi ? vn : en,
                 IsChecked = (_player.Traits & tf) == tf,
-                FontSize = 12,
-                Width = 250,
+                FontSize = 11.5,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var card = new Border
+            {
+                Width = 256,
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 5),
+                Child = cb,
             };
             TraitFlag captured = tf;
             cb.IsCheckedChanged += (_, _) =>
@@ -510,9 +524,19 @@ public sealed class PlayerProfileEditorView : UserControl
                     _player.Traits = next;
                 RefreshTraitFilter();
             };
-            traitItems.Add((cb, captured, en, vn));
-            traitsWrap.Children.Add(cb);
+            traitItems.Add((card, cb, captured, en, vn));
+            traitsWrap.Children.Add(card);
         }
+        clearTraitsBtn.Click += (_, _) =>
+        {
+            if (_state.LiveSession is not null)
+                _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, TraitFlag.None);
+            else
+                _player.Traits = TraitFlag.None;
+            foreach (var (_, box, _, _, _) in traitItems) box.IsChecked = false;
+            RefreshTraitFilter();
+            _state.NotifyToast(Loc.T("Cleared all traits.", "Đã bỏ chọn toàn bộ tuyệt kỹ."));
+        };
         traitsSearch.TextChanged += (_, _) => RefreshTraitFilter();
         ownedOnlyCheck.IsCheckedChanged += (_, _) => RefreshTraitFilter();
         RefreshTraitFilter();
@@ -775,7 +799,7 @@ public sealed class PlayerProfileEditorView : UserControl
             Spacing = 10,
             Children =
             {
-                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { traitsSearch, ownedOnlyCheck, traitCountBadge } },
+                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { traitsSearch, ownedOnlyCheck, traitCountBadge, clearTraitsBtn } },
                 traitsWrap,
             },
         };
