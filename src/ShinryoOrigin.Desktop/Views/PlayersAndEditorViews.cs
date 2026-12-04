@@ -1,0 +1,383 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using ShinryoOrigin.Analytics.Roles;
+using ShinryoOrigin.Analytics.Scouting;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Storage;
+using ShinryoOrigin.Desktop.Controls;
+using ShinryoOrigin.Desktop.Theme;
+
+namespace ShinryoOrigin.Desktop.Views;
+
+public sealed record PlayerRowVm(
+    PlayerEntity Player,
+    string Name,
+    string Pos,
+    int Age,
+    string Club,
+    string Nation,
+    short Ca,
+    short Pa,
+    string ValueText,
+    string WageText);
+
+/// <summary>Player browser with smart query parser, multi-filter toolbar, CSV export, and Mass Edit actions.</summary>
+public sealed class PlayersBrowserView : UserControl
+{
+    readonly WorkspaceState _state;
+    readonly Action<PlayerEntity> _openPlayer;
+
+    readonly TextBox _queryBox = new() { MinWidth = 280, Height = 30 };
+    readonly ComboBox _clubFilter = new() { MinWidth = 150, Height = 30 };
+    readonly ComboBox _posFilter = new() { MinWidth = 120, Height = 30 };
+    readonly ComboBox _massActionBox = new() { MinWidth = 210, Height = 30 };
+    readonly TextBlock _countLabel = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+    readonly DataGrid _grid = new()
+    {
+        IsReadOnly = true,
+        AutoGenerateColumns = false,
+        CanUserResizeColumns = true,
+        CanUserSortColumns = true,
+        SelectionMode = DataGridSelectionMode.Extended,
+        RowHeight = 28,
+        BorderThickness = new Thickness(0),
+    };
+
+    IReadOnlyList<PlayerEntity> _filtered = [];
+    bool _suppress;
+
+    public PlayersBrowserView(WorkspaceState state, Action<PlayerEntity> openPlayer)
+    {
+        _state = state;
+        _openPlayer = openPlayer;
+        BuildUi();
+        RefreshFiltersAndGrid();
+        _state.WorldReloaded += RefreshFiltersAndGrid;
+    }
+
+    void BuildUi()
+    {
+        Loc.Bind(() =>
+        {
+            _queryBox.Watermark = Loc.T("Query: st u21 ca>140 arsenal", "Tìm: st u21 ca>140 milan…");
+        });
+
+        _posFilter.ItemsSource = new object[] { Loc.T("All Positions", "Mọi vị trí") }
+            .Concat(Enum.GetValues<PositionSlot>().Cast<object>())
+            .ToArray();
+        _posFilter.SelectedIndex = 0;
+
+        _massActionBox.ItemsSource = Enum.GetValues<MassEditActionKind>();
+        _massActionBox.SelectedIndex = 0;
+        _massActionBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
+            new TextBlock
+            {
+                Text = v switch
+                {
+                    MassEditActionKind.HealAndPeakCondition => Loc.T("Mass: Heal + 100% Fit", "Hàng loạt: Chữa chấn thương + Thể lực 100%"),
+                    MassEditActionKind.MaxMoraleAndFreshness => Loc.T("Mass: Max Morale + Fresh", "Hàng loạt: Tinh thần tối đa"),
+                    MassEditActionKind.MatchCaToPa => Loc.T("Mass: Match CA = PA", "Hàng loạt: Đẩy CA = PA"),
+                    MassEditActionKind.BoostAllAttributes => Loc.T("Mass: +2 All Attributes", "Hàng loạt: +2 toàn bộ chỉ số"),
+                    MassEditActionKind.SetPotentialAbility => Loc.T("Mass: Set PA = 195", "Hàng loạt: Đặt PA = 195"),
+                    MassEditActionKind.ExtendContractsTwoYears => Loc.T("Mass: +2Y Contract", "Hàng loạt: Gia hạn HĐ +2 năm"),
+                    _ => v?.ToString() ?? "",
+                },
+            });
+
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(195) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(85) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(60) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(150) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc tịch"), Binding = new Binding(nameof(PlayerRowVm.Nation)), Width = new DataGridLength(120) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding(nameof(PlayerRowVm.Ca)), Width = new DataGridLength(65) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding(nameof(PlayerRowVm.Pa)), Width = new DataGridLength(65) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding(nameof(PlayerRowVm.ValueText)), Width = new DataGridLength(95) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Wage/wk", "Lương/tuần"), Binding = new Binding(nameof(PlayerRowVm.WageText)), Width = new DataGridLength(95) });
+
+        _grid.DoubleTapped += (_, _) =>
+        {
+            if (_grid.SelectedItem is PlayerRowVm vm) _openPlayer(vm.Player);
+        };
+
+        _queryBox.TextChanged += (_, _) => ApplyFilter();
+        _clubFilter.SelectionChanged += (_, _) => { if (!_suppress) ApplyFilter(); };
+        _posFilter.SelectionChanged += (_, _) => { if (!_suppress) ApplyFilter(); };
+
+        var resetBtn = new Button { Content = Loc.T("Reset", "Đặt lại"), Height = 30 };
+        resetBtn.Click += (_, _) =>
+        {
+            _suppress = true;
+            _queryBox.Text = "";
+            _clubFilter.SelectedIndex = 0;
+            _posFilter.SelectedIndex = 0;
+            _suppress = false;
+            ApplyFilter();
+        };
+
+        var applyMassBtn = new Button { Content = Loc.T("Apply to Selected / Filtered", "Áp dụng"), Height = 30, Classes = { "accent" } };
+        applyMassBtn.Click += (_, _) =>
+        {
+            if (_massActionBox.SelectedItem is not MassEditActionKind action) return;
+            var targets = _grid.SelectedItems.OfType<PlayerRowVm>().Select(x => x.Player).ToArray();
+            if (targets.Length == 0) targets = _filtered.ToArray();
+            int param = action == MassEditActionKind.SetPotentialAbility ? 195 : 2;
+            int count = MassEditEngine.ApplyBatch(targets, action, param, _state.LiveSession?.Abi, _state.Ledger);
+            ApplyFilter();
+            _countLabel.Text = Loc.T($"Applied to {count} players.", $"Đã áp dụng lên {count} cầu thủ.");
+        };
+
+        var exportCsvBtn = new Button { Content = "CSV", Height = 30 };
+        exportCsvBtn.Click += async (_, _) => await ExportCsvAsync();
+
+        var bar = new WrapPanel
+        {
+            ItemSpacing = 8,
+            LineSpacing = 8,
+            Children = { _queryBox, _clubFilter, _posFilter, resetBtn, exportCsvBtn, _massActionBox, applyMassBtn, _countLabel },
+        };
+
+        Content = new Grid
+        {
+            Margin = new Thickness(14),
+            RowDefinitions = new RowDefinitions("Auto,Auto,*"),
+            RowSpacing = 10,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Players Database & Mass Edit", "Danh sách cầu thủ & Chỉnh sửa hàng loạt"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                SetRow(bar, 1),
+                SetRow(OriginTheme.Card(Loc.T("Players (double-click to edit)", "Danh sách cầu thủ (nhấp đúp để mở hồ sơ)"), _grid), 2),
+            },
+        };
+    }
+
+    public void RefreshFiltersAndGrid()
+    {
+        _suppress = true;
+        try
+        {
+            var clubs = new[] { Loc.T("All Clubs", "Mọi CLB") }.Concat(_state.World.Clubs.Select(c => c.Name)).ToArray();
+            _clubFilter.ItemsSource = clubs;
+            _clubFilter.SelectedIndex = 0;
+        }
+        finally { _suppress = false; }
+        ApplyFilter();
+    }
+
+    void ApplyFilter()
+    {
+        string? club = _clubFilter.SelectedIndex > 0 ? _clubFilter.SelectedItem as string : null;
+        PositionSlot? pos = _posFilter.SelectedItem is PositionSlot ps ? ps : null;
+        _filtered = QueryParser.Filter(_state.World.Players, _queryBox.Text, _state.World.GameDate, pos, club)
+            .OrderByDescending(p => p.Ca)
+            .ToArray();
+
+        _grid.ItemsSource = _filtered
+            .Take(2000)
+            .Select(p => new PlayerRowVm(
+                p,
+                p.DisplayName,
+                p.PrimaryPositionCode(),
+                p.AgeAt(_state.World.GameDate),
+                p.ClubName,
+                p.NationalityName,
+                p.Ca,
+                p.Pa,
+                $"€{p.AskingPriceEur / 1_000_000.0:0.0}M",
+                $"€{p.WageWeeklyEur:N0}"))
+            .ToArray();
+        _countLabel.Text = Loc.T($"{_filtered.Count:N0} player(s)", $"{_filtered.Count:N0} cầu thủ");
+    }
+
+    async Task ExportCsvAsync()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.StorageProvider is null) return;
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            SuggestedFileName = "shinryo-players.csv",
+            DefaultExtension = "csv",
+        });
+        if (file is null) return;
+        string csv = ShortlistVault.ExportPlayersCsv(_filtered, _state.World.GameDate);
+        await using var s = await file.OpenWriteAsync();
+        await using var w = new StreamWriter(s);
+        await w.WriteAsync(csv);
+    }
+
+    static Control SetRow(Control c, int r) { Grid.SetRow(c, r); return c; }
+}
+
+/// <summary>Full player profile & attribute/trait/contract editor.</summary>
+public sealed class PlayerProfileEditorView : UserControl
+{
+    readonly WorkspaceState _state;
+    readonly PlayerEntity _player;
+    readonly TextBlock _statusLabel = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
+
+    public PlayerProfileEditorView(WorkspaceState state, PlayerEntity player)
+    {
+        _state = state;
+        _player = player;
+        BuildUi();
+    }
+
+    void BuildUi()
+    {
+        bool vi = Loc.IsVi;
+        var healBtn = new Button { Content = Loc.T("Heal + 100% Condition", "Hồi phục 100% thể lực"), Height = 30, Classes = { "accent" } };
+        healBtn.Click += (_, _) =>
+        {
+            MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _statusLabel.Text = Loc.T("Player condition & sharpness set to 100%.", "Đã hồi 100% thể lực & cảm giác bóng.");
+        };
+
+        var maxPotBtn = new Button { Content = Loc.T("Match CA = PA", "Đẩy CA = PA"), Height = 30 };
+        maxPotBtn.Click += (_, _) =>
+        {
+            MassEditEngine.ApplyBatch([_player], MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger);
+            BuildUi();
+        };
+
+        var addShortlistBtn = new Button { Content = Loc.T("+ Add to Shortlist", "+ Thêm vào Shortlist"), Height = 30 };
+        addShortlistBtn.Click += (_, _) =>
+        {
+            _state.ShortlistVault.AddPlayer("primary", _player.Id);
+            _statusLabel.Text = Loc.T("Added to Primary Shortlist.", "Đã thêm vào Shortlist chính.");
+        };
+
+        // Attributes columns (Technical, Mental, Physical, Goalkeeping/Hidden)
+        var attrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 12 };
+        Control AttrGroupCard(string title, IEnumerable<Attr> attrs)
+        {
+            var sp = new StackPanel { Spacing = 5 };
+            foreach (Attr a in attrs)
+            {
+                var (en, vn) = EnumCatalog.AttrName(a);
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,68"), ColumnSpacing = 8 };
+                row.Children.Add(new TextBlock { Text = vi ? vn : en, FontSize = 12.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
+                var nud = new NumericUpDown
+                {
+                    Minimum = 1, Maximum = 20, Value = _player.GetAttr(a),
+                    Increment = 1, FormatString = "0", Height = 26, MinHeight = 26, Width = 66,
+                };
+                Attr captured = a;
+                nud.ValueChanged += (_, e) =>
+                {
+                    if (e.NewValue is decimal d)
+                    {
+                        byte v = (byte)Math.Clamp((int)d, 1, 20);
+                        if (_state.LiveSession is not null)
+                            _state.LiveSession.WritePlayerField(_player, _state.Ledger, captured, v);
+                        else
+                            _player.SetAttr(captured, v);
+                    }
+                };
+                Grid.SetColumn(nud, 1);
+                row.Children.Add(nud);
+                sp.Children.Add(row);
+            }
+            return OriginTheme.Card(title, sp);
+        }
+
+        attrGrid.Children.Add(AttrGroupCard(Loc.T("Technical", "Kỹ thuật"), EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Technical)));
+        var mCard = AttrGroupCard(Loc.T("Mental", "Tinh thần"), EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Mental));
+        Grid.SetColumn(mCard, 1);
+        attrGrid.Children.Add(mCard);
+        var pCard = AttrGroupCard(Loc.T("Physical & Hidden", "Thể chất & Ẩn"),
+            EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Physical).Concat(EnumCatalog.HiddenAttrs));
+        Grid.SetColumn(pCard, 2);
+        attrGrid.Children.Add(pCard);
+
+        // Traits editor
+        var traitsWrap = new WrapPanel { ItemSpacing = 10, LineSpacing = 6 };
+        foreach (TraitFlag tf in EnumCatalog.AllTraits)
+        {
+            var (en, vn) = EnumCatalog.TraitName(tf);
+            var cb = new CheckBox
+            {
+                Content = vi ? vn : en,
+                IsChecked = (_player.Traits & tf) == tf,
+                FontSize = 12,
+                Width = 250,
+            };
+            TraitFlag captured = tf;
+            cb.IsCheckedChanged += (_, _) =>
+            {
+                TraitFlag next = cb.IsChecked == true ? (_player.Traits | captured) : (_player.Traits & ~captured);
+                if (_state.LiveSession is not null)
+                    _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
+                else
+                    _player.Traits = next;
+            };
+            traitsWrap.Children.Add(cb);
+        }
+
+        // Top 5 Roles + Notes
+        var topRolesWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        foreach (var r in RoleEvaluator.TopRoles(_player, 5))
+            topRolesWrap.Children.Add(OriginTheme.Pill($"{r.Role.ShortLabel} · {r.Score:0.0} ({r.Grade})", OriginTheme.ScoreBrush(r.Score), 12));
+
+        var notesBox = new TextBox
+        {
+            Text = PlayerNotesVault.Load(_player.Id),
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 140,
+            Watermark = Loc.T("Personal scouting notes for this player…", "Ghi chú riêng cho cầu thủ này…"),
+        };
+        notesBox.TextChanged += (_, _) => PlayerNotesVault.Save(_player.Id, notesBox.Text ?? "");
+
+        var caBox = new NumericUpDown { Minimum = 1, Maximum = 200, Value = _player.Ca, FormatString = "0", Width = 95 };
+        var paBox = new NumericUpDown { Minimum = 1, Maximum = 200, Value = _player.Pa, FormatString = "0", Width = 95 };
+        caBox.ValueChanged += (_, _) =>
+        {
+            short ca = (short)(caBox.Value ?? _player.Ca);
+            short pa = (short)(paBox.Value ?? _player.Pa);
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerAbilities(_player, _state.Ledger, ca, pa);
+            else _player.Ca = ca;
+        };
+        paBox.ValueChanged += (_, _) =>
+        {
+            short ca = (short)(caBox.Value ?? _player.Ca);
+            short pa = (short)(paBox.Value ?? _player.Pa);
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerAbilities(_player, _state.Ledger, ca, pa);
+            else _player.Pa = pa;
+        };
+
+        var tabs = new TabControl();
+        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card("Top 5 FM27 Roles", topRolesWrap), attrGrid } } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsWrap) } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Scouting Notes", "Ghi chú"), Content = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card(Loc.T("Saved automatically locally", "Tự động lưu cục bộ"), notesBox) } } });
+        tabs.SelectedIndex = 0;
+
+        Content = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(14),
+                Spacing = 10,
+                Children =
+                {
+                    OriginTheme.Card(_player.DisplayName, new WrapPanel
+                    {
+                        ItemSpacing = 10,
+                        LineSpacing = 8,
+                        Children =
+                        {
+                            OriginTheme.Pill($"{_player.PrimaryPositionCode()} · {_player.ClubName}", OriginTheme.AccentCyan, 12),
+                            OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)}y · {_player.NationalityName}", OriginTheme.TextSecondary, 12),
+                            new TextBlock { Text = "CA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, caBox,
+                            new TextBlock { Text = "PA:", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted }, paBox,
+                            healBtn, maxPotBtn, addShortlistBtn, _statusLabel,
+                        },
+                    }),
+                    tabs,
+                },
+            },
+        };
+    }
+}

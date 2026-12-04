@@ -1,0 +1,378 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using ShinryoOrigin.Analytics.Roles;
+using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Desktop.Controls;
+using ShinryoOrigin.Desktop.Theme;
+
+namespace ShinryoOrigin.Desktop.Views;
+
+/// <summary>Squad Builder screen: 12 FM27 formations, 98 distinct roles, .fmf loader, live pitch tokens, and candidate comparison.</summary>
+public sealed class SquadBuilderView : UserControl
+{
+    readonly WorkspaceState _state;
+    readonly Action<PlayerEntity> _openPlayer;
+    readonly Action _navigateToTactics;
+
+    int _selectedSlotIndex = 10; // default striker
+    bool _poolOnlyClub = false;
+    string _searchNeedle = "";
+    TacticalReviewSummary _currentSummary = null!;
+
+    readonly ComboBox _formationCombo = new() { MinWidth = 140, Height = 30 };
+    readonly ComboBox _presetCombo = new() { MinWidth = 170, Height = 30 };
+    readonly ComboBox _clubCombo = new() { MinWidth = 160, Height = 30 };
+    readonly ComboBox _slotRoleCombo = new() { MinWidth = 240, Height = 30 };
+    readonly CheckBox _poolMyClubCheck = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox _optRoleCheck = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _candidateSearch = new() { Height = 30, MinWidth = 190 };
+    readonly TacticalPitchControl _pitch = new(400);
+    readonly ListBox _candidatesList = new() { MinHeight = 320, MaxHeight = 460 };
+    readonly TextBlock _summaryHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald };
+    readonly TextBlock _slotRoleHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary };
+    readonly WrapPanel _slotTraitsPreview = new() { ItemSpacing = 6, LineSpacing = 6 };
+    readonly TextBlock _fmfStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
+
+    bool _suppress;
+
+    public SquadBuilderView(WorkspaceState state, Action<PlayerEntity> openPlayer, Action navigateToTactics)
+    {
+        _state = state;
+        _openPlayer = openPlayer;
+        _navigateToTactics = navigateToTactics;
+
+        BuildUi();
+        RefreshAll();
+        _state.WorldReloaded += RefreshAll;
+        _state.TacticsStateChanged += RefreshAll;
+    }
+
+    void BuildUi()
+    {
+        _formationCombo.ItemsSource = FormationCatalog.All.Select(f => f.Name).ToArray();
+        _presetCombo.ItemsSource = TacticalPresets.OfficialTen
+            .Select(p => p.Kind)
+            .Append(TacticalPresetKind.Balanced)
+            .ToArray();
+        _presetCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
+            new TextBlock { Text = v is TacticalPresetKind k ? TacticalPresets.NameOf(k, Loc.IsVi) : "" });
+
+        _clubCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
+            new TextBlock { Text = c?.Name ?? Loc.T("All Players", "Mọi cầu thủ") });
+
+        _slotRoleCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RoleDefinition>((r, _) =>
+            new TextBlock { Text = r?.DisplayName(Loc.IsVi) ?? "" });
+
+        Loc.Bind(() =>
+        {
+            _poolMyClubCheck.Content = Loc.T("My club only", "Chỉ CLB đang chọn");
+            _optRoleCheck.Content = Loc.T("Auto best role per slot", "Tối ưu role từng vị trí");
+            _candidateSearch.Watermark = Loc.T("Search candidate or club…", "Tìm tên cầu thủ hoặc CLB…");
+        });
+
+        _formationCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppress || _formationCombo.SelectedItem is not string fName) return;
+            _state.SelectedFormationName = fName;
+            _state.CustomSlotRoles.Clear();
+            _state.PinnedStarters.Clear();
+            _selectedSlotIndex = 10;
+            _state.NotifyTacticsChanged();
+        };
+        _presetCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppress || _presetCombo.SelectedItem is not TacticalPresetKind k) return;
+            _state.SelectedPreset = k;
+            _state.NotifyTacticsChanged();
+        };
+        _clubCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppress || _clubCombo.SelectedItem is not ClubEntity c) return;
+            _state.SelectedClubId = c.Id;
+            _state.PinnedStarters.Clear();
+            _state.NotifyTacticsChanged();
+        };
+        _optRoleCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_suppress) return;
+            _state.OptimizeRolesPerSlot = _optRoleCheck.IsChecked == true;
+            _state.NotifyTacticsChanged();
+        };
+        _poolMyClubCheck.IsCheckedChanged += (_, _) =>
+        {
+            _poolOnlyClub = _poolMyClubCheck.IsChecked == true;
+            RefreshCandidates();
+        };
+        _candidateSearch.TextChanged += (_, _) =>
+        {
+            _searchNeedle = _candidateSearch.Text?.Trim() ?? "";
+            RefreshCandidates();
+        };
+        _slotRoleCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppress || _slotRoleCombo.SelectedItem is not RoleDefinition role) return;
+            _state.CustomSlotRoles[_selectedSlotIndex] = role;
+            _state.NotifyTacticsChanged();
+        };
+
+        var loadFmfBtn = new Button { Content = Loc.T("Load .fmf tactic…", "Nạp file .fmf…"), Height = 30 };
+        loadFmfBtn.Click += async (_, _) => await LoadFmfAsync();
+
+        var autoXiBtn = new Button { Content = Loc.T("Auto Best XI", "Tự xếp đội hình mạnh nhất"), Height = 30, Classes = { "accent" } };
+        autoXiBtn.Click += (_, _) =>
+        {
+            _state.PinnedStarters.Clear();
+            _state.NotifyTacticsChanged();
+        };
+
+        var syncTacticsBtn = new Button { Content = Loc.T("Analyze in Tactics & Data Hub ->", "Sang Đánh giá chiến thuật ->"), Height = 30 };
+        syncTacticsBtn.Click += (_, _) => _navigateToTactics();
+
+        var leftConfig = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Formation", "Sơ đồ chiến thuật"), FontSize = 12, Foreground = OriginTheme.TextMuted },
+                _formationCombo,
+                new TextBlock { Text = Loc.T("FM27 Preset", "Phong cách FM27"), FontSize = 12, Foreground = OriginTheme.TextMuted },
+                _presetCombo,
+                new TextBlock { Text = Loc.T("Target Club", "CLB mục tiêu"), FontSize = 12, Foreground = OriginTheme.TextMuted },
+                _clubCombo,
+                _optRoleCheck,
+                _poolMyClubCheck,
+                loadFmfBtn,
+                _fmfStatus,
+            },
+        };
+
+        _candidatesList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<CandidateRankItem>((item, _) =>
+        {
+            if (item is null) return new TextBlock();
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,110,55,48,48,44"), ColumnSpacing = 8 };
+            row.Children.Add(new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = item.Player.DisplayName, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = $"{item.Player.PrimaryPositionCode()} · {item.Player.AgeAt(_state.World.GameDate)}y", FontSize = 11, Foreground = OriginTheme.TextMuted },
+                },
+            });
+            var clubTxt = new TextBlock { Text = item.Player.ClubName, FontSize = 12, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            Grid.SetColumn(clubTxt, 1);
+            row.Children.Add(clubTxt);
+
+            var fitTxt = new TextBlock { Text = $"{item.Score:0.0}", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = OriginTheme.ScoreBrush(item.Score), VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
+            Grid.SetColumn(fitTxt, 2);
+            row.Children.Add(fitTxt);
+
+            var deltaTxt = new TextBlock { Text = $"{(item.DeltaVsStarter >= 0 ? "+" : "")}{item.DeltaVsStarter:0.0}", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = item.DeltaVsStarter >= 0 ? OriginTheme.AccentEmerald : OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
+            Grid.SetColumn(deltaTxt, 3);
+            row.Children.Add(deltaTxt);
+
+            var caTxt = new TextBlock { Text = $"CA {item.Player.Ca}", FontSize = 11.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(caTxt, 4);
+            row.Children.Add(caTxt);
+
+            var gr = OriginTheme.GradeBadge(item.Grade, 11);
+            Grid.SetColumn(gr, 5);
+            row.Children.Add(gr);
+            return row;
+        });
+
+        _candidatesList.DoubleTapped += async (_, _) =>
+        {
+            if (_candidatesList.SelectedItem is CandidateRankItem item)
+                await OpenCandidateReviewAsync(item.Player);
+        };
+
+        var compareBtn = new Button { Content = Loc.T("Review Selected Candidate…", "So sánh & Xếp ứng viên…"), Height = 30, Classes = { "accent" } };
+        compareBtn.Click += async (_, _) =>
+        {
+            if (_candidatesList.SelectedItem is CandidateRankItem item)
+                await OpenCandidateReviewAsync(item.Player);
+        };
+
+        var mainGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("245,1.05*,1.25*"),
+            ColumnSpacing = 12,
+        };
+
+        mainGrid.Children.Add(OriginTheme.Card(Loc.T("Squad Setup", "Thiết lập đội hình"), leftConfig));
+
+        var centerStack = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { autoXiBtn, syncTacticsBtn, _summaryHeader } },
+                _pitch,
+            },
+        };
+        var centerCard = OriginTheme.Card(Loc.T("Formation & Roles on Pitch", "Sơ đồ & Vai trò trên sân"), centerStack);
+        Grid.SetColumn(centerCard, 1);
+        mainGrid.Children.Add(centerCard);
+
+        var rightStack = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                OriginTheme.Card(Loc.T("Selected Slot & Role (98 FM27 Roles)", "Vị trí đang chọn & Vai trò FM27"), new StackPanel
+                {
+                    Spacing = 8,
+                    Children =
+                    {
+                        _slotRoleHeader,
+                        new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _slotRoleCombo } },
+                        _slotTraitsPreview,
+                    },
+                }),
+                OriginTheme.Card(Loc.T("Best Candidates (double-click to compare)", "Ứng viên phù hợp (nhấp đúp để so sánh)"), new StackPanel
+                {
+                    Spacing = 8,
+                    Children =
+                    {
+                        new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _candidateSearch, compareBtn } },
+                        _candidatesList,
+                    },
+                }),
+            },
+        };
+        Grid.SetColumn(rightStack, 2);
+        mainGrid.Children.Add(rightStack);
+
+        Content = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(14),
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("Squad Builder · 98 FM27 Roles & Candidate Evaluation", "Xếp đội hình · 98 Vai trò FM27 & So sánh ứng viên"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                    mainGrid,
+                },
+            },
+        };
+    }
+
+    public void RefreshAll()
+    {
+        _suppress = true;
+        try
+        {
+            _formationCombo.SelectedItem = _state.SelectedFormationName;
+            _presetCombo.SelectedItem = _state.SelectedPreset;
+            _clubCombo.ItemsSource = _state.World.Clubs;
+            _clubCombo.SelectedItem = _state.TargetClub;
+            _optRoleCheck.IsChecked = _state.OptimizeRolesPerSlot;
+
+            var formation = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
+            var squad = _state.SquadOf(_state.TargetClub);
+            _currentSummary = TacticsEngine.EvaluateSquad(
+                squad,
+                formation,
+                _state.SelectedPreset,
+                _state.SelectedMentality,
+                _state.OptimizeRolesPerSlot,
+                _state.CustomSlotRoles,
+                _state.PinnedStarters);
+
+            _summaryHeader.Text = $"XI: {_currentSummary.OverallScore:0.0} ({_currentSummary.Grade}) · {formation.Name}";
+            _pitch.RenderAssignments(_currentSummary.Picks, _selectedSlotIndex, idx =>
+            {
+                _selectedSlotIndex = idx;
+                RefreshAll();
+            });
+
+            if (_selectedSlotIndex < 0 || _selectedSlotIndex >= _currentSummary.Picks.Count)
+                _selectedSlotIndex = 0;
+
+            var activePick = _currentSummary.Picks[_selectedSlotIndex];
+            var validRoles = RoleCatalog.ForSlot(activePick.Slot.Position);
+            _slotRoleCombo.ItemsSource = validRoles;
+            _slotRoleCombo.SelectedItem = validRoles.FirstOrDefault(r => r.UniqueKey == activePick.Role.UniqueKey) ?? validRoles.FirstOrDefault();
+
+            _slotRoleHeader.Text = activePick.Starter is null
+                ? $"{activePick.Slot.Label} · {activePick.Role.DisplayName(Loc.IsVi)}"
+                : $"{activePick.Slot.Label}: {activePick.Starter.DisplayName} ({activePick.StarterScore:0.0} {activePick.Grade})";
+
+            _slotTraitsPreview.Children.Clear();
+            if (activePick.Starter is not null)
+            {
+                var audit = ShinryoOrigin.Analytics.Traits.TraitFitEngine.EvaluateForSlot(
+                    activePick.Starter, activePick.Slot.Position, activePick.Role, _state.SelectedPreset);
+                foreach (var ev in audit.Evaluations.Take(5))
+                {
+                    var color = ev.Fit switch
+                    {
+                        ShinryoOrigin.Analytics.Traits.TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
+                        ShinryoOrigin.Analytics.Traits.TraitFitLevel.Conflict => OriginTheme.AccentRed,
+                        _ => OriginTheme.TextMuted,
+                    };
+                    _slotTraitsPreview.Children.Add(OriginTheme.Pill(Loc.IsVi ? ev.NameVi : ev.NameEn, color, 11));
+                }
+            }
+        }
+        finally
+        {
+            _suppress = false;
+        }
+        RefreshCandidates();
+    }
+
+    void RefreshCandidates()
+    {
+        if (_currentSummary is null || _selectedSlotIndex >= _currentSummary.Picks.Count) return;
+        var activePick = _currentSummary.Picks[_selectedSlotIndex];
+        IEnumerable<PlayerEntity> pool = _poolOnlyClub ? _state.SquadOf(_state.TargetClub) : _state.World.Players;
+        if (!string.IsNullOrWhiteSpace(_searchNeedle))
+        {
+            pool = pool.Where(p =>
+                p.DisplayName.Contains(_searchNeedle, StringComparison.OrdinalIgnoreCase)
+                || p.ClubName.Contains(_searchNeedle, StringComparison.OrdinalIgnoreCase));
+        }
+        _candidatesList.ItemsSource = TacticsEngine.RankCandidatesForSlot(pool, activePick.Slot, activePick.Role, activePick.StarterScore, 100);
+    }
+
+    async Task OpenCandidateReviewAsync(PlayerEntity candidate)
+    {
+        var activePick = _currentSummary.Picks[_selectedSlotIndex];
+        var report = TacticsEngine.BuildCandidateComparison(
+            activePick.Slot, activePick.Role, _state.SelectedPreset, activePick.Starter, candidate, Loc.IsVi);
+        var dlg = new CandidateReviewDialog(report, _state.World.GameDate, _openPlayer);
+        if (TopLevel.GetTopLevel(this) is Window owner)
+            await dlg.ShowDialog(owner);
+        if (dlg.Accepted)
+        {
+            _state.PinnedStarters[_selectedSlotIndex] = candidate;
+            _state.NotifyTacticsChanged();
+        }
+    }
+
+    async Task LoadFmfAsync()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.StorageProvider is null) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("FM Tactic") { Patterns = ["*.fmf"] }],
+        });
+        if (files.Count == 0) return;
+        await using var stream = await files[0].OpenReadAsync();
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
+        if (probe.FormationName is not null) _state.SelectedFormationName = probe.FormationName;
+        if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
+        _fmfStatus.Text = $"{probe.FileName} -> {probe.FormationName ?? _state.SelectedFormationName} · {TacticalPresets.NameOf(_state.SelectedPreset, Loc.IsVi)}";
+        _state.NotifyTacticsChanged();
+    }
+}

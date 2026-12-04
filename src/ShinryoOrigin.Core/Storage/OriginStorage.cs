@@ -1,0 +1,359 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using ShinryoOrigin.Core.Domain;
+
+namespace ShinryoOrigin.Core.Storage;
+
+/// <summary>Isolated per-user storage directory under %LocalApplicationData%\ShinryoFM27-Origin\.</summary>
+public static class OriginPaths
+{
+    public static string DataDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShinryoFM27-Origin");
+
+    public static string File(params string[] parts) =>
+        Path.Combine([DataDirectory, .. parts]);
+
+    public static string Directory(params string[] parts) =>
+        Path.Combine([DataDirectory, .. parts]);
+}
+
+public enum UiLanguage { Vietnamese, English }
+public enum UiThemeMode { Dark, Light }
+
+public sealed class UserPreferences
+{
+    public UiLanguage Language { get; set; } = UiLanguage.Vietnamese;
+    public UiThemeMode Theme { get; set; } = UiThemeMode.Dark;
+    public string CurrencyCode { get; set; } = "EUR";
+    public string DatePattern { get; set; } = "dd-MM-yyyy";
+
+    public static UserPreferences Load(string? path = null)
+    {
+        path ??= OriginPaths.File("preferences.json");
+        var prefs = new UserPreferences();
+        try
+        {
+            if (!System.IO.File.Exists(path)) return prefs;
+            var obj = JsonNode.Parse(System.IO.File.ReadAllText(path))?.AsObject();
+            if (obj is null) return prefs;
+            if (Enum.TryParse<UiLanguage>(obj["language"]?.GetValue<string>(), out var lang)) prefs.Language = lang;
+            if (Enum.TryParse<UiThemeMode>(obj["theme"]?.GetValue<string>(), out var theme)) prefs.Theme = theme;
+            if (obj["currency"]?.GetValue<string>() is { Length: > 0 } cur) prefs.CurrencyCode = cur;
+            if (obj["datePattern"]?.GetValue<string>() is { Length: > 0 } dp) prefs.DatePattern = dp;
+        }
+        catch { /* fallback to defaults */ }
+        return prefs;
+    }
+
+    public void Save(string? path = null)
+    {
+        path ??= OriginPaths.File("preferences.json");
+        try
+        {
+            if (Path.GetDirectoryName(path) is { Length: > 0 } dir) System.IO.Directory.CreateDirectory(dir);
+            var obj = new JsonObject
+            {
+                ["language"] = Language.ToString(),
+                ["theme"] = Theme.ToString(),
+                ["currency"] = CurrencyCode,
+                ["datePattern"] = DatePattern,
+            };
+            System.IO.File.WriteAllText(path, obj.ToJsonString(), Encoding.UTF8);
+        }
+        catch { }
+    }
+}
+
+public sealed record StoredTacticEntry(
+    string Id,
+    string Author,
+    string Title,
+    string Formation,
+    string Preset,
+    string Description,
+    string? FmfFileName,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<StoredTacticNote> Notes);
+
+public sealed record StoredTacticNote(string Id, string Author, string Text, DateTimeOffset CreatedAt);
+
+/// <summary>100% offline local Tactics Library supporting search, .fmf Base64 storage, notes, and safe atomic persistence.</summary>
+public sealed class TacticVault
+{
+    readonly string _filePath;
+    readonly object _gate = new();
+
+    public TacticVault(string? filePath = null)
+    {
+        _filePath = filePath ?? OriginPaths.File("tactic-vault.json");
+    }
+
+    public IReadOnlyList<StoredTacticEntry> List()
+    {
+        lock (_gate)
+        {
+            var root = ReadRoot();
+            var list = new List<StoredTacticEntry>();
+            foreach (var obj in (root["tactics"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                string id = obj["id"]?.GetValue<string>() ?? "";
+                if (id.Length == 0) continue;
+                var notes = (obj["notes"] as JsonArray ?? []).OfType<JsonObject>()
+                    .Select(n => new StoredTacticNote(
+                        n["id"]?.GetValue<string>() ?? "",
+                        n["author"]?.GetValue<string>() ?? "",
+                        n["text"]?.GetValue<string>() ?? "",
+                        ParseDate(n["createdAt"])))
+                    .OrderBy(n => n.CreatedAt)
+                    .ToArray();
+                list.Add(new StoredTacticEntry(
+                    id,
+                    obj["author"]?.GetValue<string>() ?? "",
+                    obj["title"]?.GetValue<string>() ?? "",
+                    obj["formation"]?.GetValue<string>() ?? "",
+                    obj["preset"]?.GetValue<string>() ?? "",
+                    obj["description"]?.GetValue<string>() ?? "",
+                    obj["fmfFileName"]?.GetValue<string>() is { Length: > 0 } fn ? fn : null,
+                    ParseDate(obj["createdAt"]),
+                    notes));
+            }
+            return list.OrderByDescending(t => t.CreatedAt).ToArray();
+        }
+    }
+
+    public string SaveTactic(string author, string title, string formation, string preset, string description, string? fmfFileName, byte[]? fmfBytes)
+    {
+        if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Tactic title cannot be empty.");
+        lock (_gate)
+        {
+            var root = ReadRoot();
+            var arr = root["tactics"] as JsonArray ?? [];
+            root["tactics"] = arr;
+            string id = NewId();
+            var obj = new JsonObject
+            {
+                ["id"] = id,
+                ["author"] = string.IsNullOrWhiteSpace(author) ? "Shinryo" : author.Trim(),
+                ["title"] = title.Trim(),
+                ["formation"] = formation,
+                ["preset"] = preset,
+                ["description"] = description.Trim(),
+                ["createdAt"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                ["notes"] = new JsonArray(),
+            };
+            if (fmfBytes is { Length: > 0 } && !string.IsNullOrWhiteSpace(fmfFileName))
+            {
+                obj["fmfFileName"] = Path.GetFileName(fmfFileName);
+                obj["fmfBase64"] = Convert.ToBase64String(fmfBytes);
+            }
+            arr.Add((JsonNode)obj);
+            WriteRoot(root);
+            return id;
+        }
+    }
+
+    public byte[]? GetFmfBytes(string tacticId)
+    {
+        lock (_gate)
+        {
+            var root = ReadRoot();
+            var target = (root["tactics"] as JsonArray ?? []).OfType<JsonObject>()
+                .FirstOrDefault(o => string.Equals(o["id"]?.GetValue<string>(), tacticId, StringComparison.Ordinal));
+            string? b64 = target?["fmfBase64"]?.GetValue<string>();
+            return string.IsNullOrEmpty(b64) ? null : Convert.FromBase64String(b64);
+        }
+    }
+
+    public string AddNote(string tacticId, string author, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Note cannot be empty.");
+        lock (_gate)
+        {
+            var root = ReadRoot();
+            var target = (root["tactics"] as JsonArray ?? []).OfType<JsonObject>()
+                .FirstOrDefault(o => string.Equals(o["id"]?.GetValue<string>(), tacticId, StringComparison.Ordinal))
+                ?? throw new InvalidOperationException("Tactic not found.");
+            var notes = target["notes"] as JsonArray ?? [];
+            target["notes"] = notes;
+            string nid = NewId();
+            notes.Add((JsonNode)new JsonObject
+            {
+                ["id"] = nid,
+                ["author"] = string.IsNullOrWhiteSpace(author) ? "Shinryo" : author.Trim(),
+                ["text"] = text.Trim(),
+                ["createdAt"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            });
+            WriteRoot(root);
+            return nid;
+        }
+    }
+
+    public bool DeleteTactic(string tacticId)
+    {
+        lock (_gate)
+        {
+            var root = ReadRoot();
+            if (root["tactics"] is not JsonArray arr) return false;
+            for (int i = arr.Count - 1; i >= 0; i--)
+            {
+                if (arr[i] is JsonObject o && string.Equals(o["id"]?.GetValue<string>(), tacticId, StringComparison.Ordinal))
+                {
+                    arr.RemoveAt(i);
+                    WriteRoot(root);
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    JsonObject ReadRoot()
+    {
+        try
+        {
+            if (!File.Exists(_filePath)) return new JsonObject { ["tactics"] = new JsonArray() };
+            var root = JsonNode.Parse(File.ReadAllText(_filePath))?.AsObject() ?? new JsonObject();
+            if (root["tactics"] is not JsonArray) root["tactics"] = new JsonArray();
+            return root;
+        }
+        catch
+        {
+            return new JsonObject { ["tactics"] = new JsonArray() };
+        }
+    }
+
+    void WriteRoot(JsonObject root)
+    {
+        if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+        string tmp = _filePath + ".tmp";
+        File.WriteAllText(tmp, root.ToJsonString(), Encoding.UTF8);
+        File.Move(tmp, _filePath, overwrite: true);
+    }
+
+    static DateTimeOffset ParseDate(JsonNode? n) =>
+        n?.GetValue<string>() is { } s && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto)
+            ? dto
+            : DateTimeOffset.MinValue;
+
+    static string NewId() => Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+}
+
+public sealed record ShortlistBucket(string Id, string Name, List<int> PlayerIds);
+
+public sealed class ShortlistVault
+{
+    readonly string _filePath;
+    readonly object _gate = new();
+
+    public ShortlistVault(string? filePath = null)
+    {
+        _filePath = filePath ?? OriginPaths.File("shortlists.json");
+    }
+
+    public IReadOnlyList<ShortlistBucket> LoadBuckets()
+    {
+        lock (_gate)
+        {
+            if (!File.Exists(_filePath))
+            {
+                return
+                [
+                    new ShortlistBucket("primary", "Shortlist Chính", []),
+                    new ShortlistBucket("wonderkids", "Wonderkids U21", []),
+                    new ShortlistBucket("bargains", "Giá hời / Hết hợp đồng", []),
+                ];
+            }
+            try
+            {
+                var arr = JsonNode.Parse(File.ReadAllText(_filePath))?["buckets"] as JsonArray ?? [];
+                var res = new List<ShortlistBucket>();
+                foreach (var o in arr.OfType<JsonObject>())
+                {
+                    string id = o["id"]?.GetValue<string>() ?? "";
+                    string name = o["name"]?.GetValue<string>() ?? id;
+                    var ids = (o["playerIds"] as JsonArray ?? []).Select(v => v?.GetValue<int>() ?? 0).Where(x => x > 0).ToList();
+                    if (id.Length > 0) res.Add(new ShortlistBucket(id, name, ids));
+                }
+                return res;
+            }
+            catch
+            {
+                return [new ShortlistBucket("primary", "Shortlist Chính", [])];
+            }
+        }
+    }
+
+    public void AddPlayer(string bucketId, int playerId)
+    {
+        lock (_gate)
+        {
+            var buckets = LoadBuckets().ToList();
+            var b = buckets.FirstOrDefault(x => x.Id == bucketId);
+            if (b is null)
+            {
+                b = new ShortlistBucket(bucketId, bucketId, []);
+                buckets.Add(b);
+            }
+            if (!b.PlayerIds.Contains(playerId))
+                b.PlayerIds.Add(playerId);
+            Save(buckets);
+        }
+    }
+
+    public void RemovePlayer(string bucketId, int playerId)
+    {
+        lock (_gate)
+        {
+            var buckets = LoadBuckets().ToList();
+            var b = buckets.FirstOrDefault(x => x.Id == bucketId);
+            if (b is null) return;
+            b.PlayerIds.Remove(playerId);
+            Save(buckets);
+        }
+    }
+
+    void Save(IEnumerable<ShortlistBucket> buckets)
+    {
+        if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+        var arr = new JsonArray();
+        foreach (var b in buckets)
+        {
+            var ids = new JsonArray();
+            foreach (int id in b.PlayerIds) ids.Add((JsonNode)JsonValue.Create(id)!);
+            arr.Add((JsonNode)new JsonObject
+            {
+                ["id"] = b.Id,
+                ["name"] = b.Name,
+                ["playerIds"] = ids,
+            });
+        }
+        File.WriteAllText(_filePath, new JsonObject { ["buckets"] = arr }.ToJsonString(), Encoding.UTF8);
+    }
+
+    public static string ExportPlayersCsv(IEnumerable<PlayerEntity> players, DateOnly gameDate)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("ID,Name,Age,Nation,Club,Pos,CA,PA,ValueEUR,WageEUR");
+        foreach (var p in players)
+            sb.AppendLine($"{p.Id},\"{p.DisplayName.Replace("\"", "\"\"")}\",{p.AgeAt(gameDate)},\"{p.NationalityName}\",\"{p.ClubName}\",{p.PrimaryPositionCode()},{p.Ca},{p.Pa},{p.AskingPriceEur},{p.WageWeeklyEur}");
+        return sb.ToString();
+    }
+}
+
+public static class PlayerNotesVault
+{
+    public static string Load(int playerId)
+    {
+        string path = OriginPaths.File("notes", $"{playerId}.txt");
+        return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : "";
+    }
+
+    public static void Save(int playerId, string text)
+    {
+        string path = OriginPaths.File("notes", $"{playerId}.txt");
+        if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+        File.WriteAllText(path, text, Encoding.UTF8);
+    }
+}

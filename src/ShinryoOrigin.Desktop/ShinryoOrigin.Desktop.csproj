@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>ShinryoFM27-Origin</AssemblyName>
+    <RootNamespace>ShinryoOrigin.Desktop</RootNamespace>
+    <Product>ShinryoFM27-Origin</Product>
+    <Authors>Shinryo</Authors>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.10" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.10" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.10" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.10" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.3.10" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ShinryoOrigin.Core\ShinryoOrigin.Core.csproj" />
+    <ProjectReference Include="..\ShinryoOrigin.Analytics\ShinryoOrigin.Analytics.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\data\fm27-win64-profiles.json" Link="data\fm27-win64-profiles.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

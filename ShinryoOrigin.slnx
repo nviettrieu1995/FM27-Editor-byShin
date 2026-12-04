@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ShinryoOrigin.Core/ShinryoOrigin.Core.csproj" />
+    <Project Path="src/ShinryoOrigin.Analytics/ShinryoOrigin.Analytics.csproj" />
+    <Project Path="src/ShinryoOrigin.Desktop/ShinryoOrigin.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ShinryoOrigin.Tests/ShinryoOrigin.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,99 @@
+using ShinryoOrigin.Analytics.DataHub;
+using ShinryoOrigin.Analytics.Roles;
+using ShinryoOrigin.Analytics.Scouting;
+using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Analytics.Traits;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Memory;
+
+namespace ShinryoOrigin.Tests;
+
+public class AnalyticsTests
+{
+    [Fact]
+    public void RoleCatalogContains98UniqueNonDuplicateRoles()
+    {
+        Assert.Equal(98, RoleCatalog.All.Count);
+        Assert.Equal(98, RoleCatalog.All.Select(r => r.UniqueKey).Distinct(StringComparer.Ordinal).Count());
+
+        var signatures = RoleCatalog.All
+            .Select(r => string.Join(",", r.Primary) + "|" + string.Join(",", r.Secondary))
+            .ToArray();
+        Assert.Equal(98, signatures.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public void TraitFitEngineDistinguishesSynergyAndConflict()
+    {
+        var striker = new PlayerEntity
+        {
+            Id = 1, FirstName = "Test", LastName = "Poacher",
+            Traits = TraitFlag.GetsIntoOppositionArea | TraitFlag.StaysBackAtAllTimes | TraitFlag.PlacesShots,
+        };
+        var af = RoleCatalog.Find("AF_A")!;
+        var report = TraitFitEngine.EvaluateForSlot(striker, PositionSlot.Striker, af, TacticalPresetKind.Gegenpress);
+
+        Assert.Equal(2, report.SynergisticCount);
+        Assert.Equal(1, report.ConflictCount);
+        Assert.Contains(report.Evaluations, e => e.Trait == TraitFlag.StaysBackAtAllTimes && e.Fit == TraitFitLevel.Conflict);
+    }
+
+    [Fact]
+    public void FormationsPresetsAndDeepTacticsWorkEndToEnd()
+    {
+        Assert.Equal(12, FormationCatalog.All.Count);
+        Assert.Equal(10, TacticalPresets.OfficialTen.Count);
+        Assert.Equal(7, TacticalPresets.AllMentalities.Count);
+
+        var world = SandboxWorldGenerator.Create();
+        var milan = world.Clubs.First(c => c.Name == "Milan");
+        var squad = world.Players.Where(p => p.ClubId == milan.Id).ToArray();
+        var form343 = FormationCatalog.FindOrDefault("3-4-3");
+
+        var summary = TacticsEngine.EvaluateSquad(squad, form343, TacticalPresetKind.Gegenpress, TeamMentality.Positive, optimizeRolePerSlot: true);
+        Assert.Equal(11, summary.Picks.Count);
+        Assert.True(summary.OverallScore > 65);
+        Assert.Equal(11, summary.Picks.Where(p => p.Starter is not null).Select(p => p.Starter!.Id).Distinct().Count());
+
+        var deep = TacticsEngine.AnalyzeDeep(summary);
+        Assert.Equal(4, deep.Phases.Count);
+        Assert.Equal(14, deep.InPossessionInstructions.Count);
+        Assert.Equal(9, deep.OutOfPossessionInstructions.Count);
+        Assert.Equal(11, deep.TeamTraitAudits.Count);
+        Assert.Equal(10, deep.BestPresetsRanked.Count);
+    }
+
+    [Fact]
+    public void DataHubComputesThreeRadarsScatterAndFiveStandouts()
+    {
+        var world = SandboxWorldGenerator.Create();
+        var milan = world.Clubs.First(c => c.Name == "Milan");
+        var inter = world.Clubs.First(c => c.Name == "Inter");
+        var report = LeagueDataHubEngine.AnalyzeLeague(world, milan, inter, FormationCatalog.FindOrDefault("3-4-3"), TacticalPresetKind.Balanced);
+
+        Assert.Equal("Serie A", report.LeagueName);
+        Assert.True(report.ClubCount >= 16);
+        Assert.Equal(6, report.OverviewRadar.Axes.Count);
+        Assert.Equal(6, report.AttackRadar.Axes.Count);
+        Assert.Equal(6, report.DefenceRadar.Axes.Count);
+        Assert.Equal(5, report.PlayerStandouts.Count);
+        Assert.Contains(report.ScatterClubs, s => s.ClubId == milan.Id && s.IsTargetClub);
+    }
+
+    [Fact]
+    public void QueryParserAndScoutingFiltersMatchAccurately()
+    {
+        var world = SandboxWorldGenerator.Create();
+        var filtered = QueryParser.Filter(world.Players, "st u21 ca>=140", world.GameDate);
+        Assert.All(filtered, p =>
+        {
+            Assert.True(p.GetPos(PositionSlot.Striker) >= 15);
+            Assert.True(p.AgeAt(world.GameDate) <= 21);
+            Assert.True(p.Ca >= 140);
+        });
+
+        var wonderkids = ScoutingAnalytics.FindWonderkids(world.Players, world.GameDate, 21, 155);
+        Assert.NotEmpty(wonderkids);
+        Assert.All(wonderkids, w => Assert.True(w.Age <= 21 && w.Player.Pa >= 155));
+    }
+}

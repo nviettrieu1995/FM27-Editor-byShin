@@ -1,0 +1,237 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ShinryoOrigin.Analytics.Roles;
+using ShinryoOrigin.Analytics.Scouting;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Desktop.Theme;
+
+namespace ShinryoOrigin.Desktop.Views;
+
+/// <summary>Clubs, Finances/Facilities editor, Staff, Competitions, Nations, and Stadiums browser.</summary>
+public sealed class ClubsAndWorldView : UserControl
+{
+    readonly WorkspaceState _state;
+    readonly ListBox _clubsList = new() { MinHeight = 360, MaxHeight = 520 };
+    readonly ContentControl _clubDetail = new();
+
+    public ClubsAndWorldView(WorkspaceState state)
+    {
+        _state = state;
+        BuildUi();
+        RefreshAll();
+        _state.WorldReloaded += RefreshAll;
+    }
+
+    void BuildUi()
+    {
+        _clubsList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
+            c is null ? new TextBlock() : new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = c.Name, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
+                    new TextBlock { Text = $"{c.CompetitionName} · Rep {c.Reputation}", FontSize = 11.5, Foreground = OriginTheme.TextMuted },
+                },
+            });
+        _clubsList.SelectionChanged += (_, _) =>
+        {
+            if (_clubsList.SelectedItem is ClubEntity club) ShowClub(club);
+        };
+
+        var clubsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        clubsGrid.Children.Add(OriginTheme.Card(Loc.T("Clubs", "Câu lạc bộ"), _clubsList));
+        Grid.SetColumn(_clubDetail, 1);
+        clubsGrid.Children.Add(_clubDetail);
+
+        var staffGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 400 };
+        var compGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 360 };
+        var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 360 };
+        var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = true, MinHeight = 360 };
+
+        void BindWorldTables()
+        {
+            staffGrid.ItemsSource = _state.World.Staff.Select(s => new { Name = s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, Formation = s.PreferredFormation }).ToArray();
+            compGrid.ItemsSource = _state.World.Competitions.Select(c => new { c.Name, c.ShortName, c.NationName, c.Reputation }).ToArray();
+            natGrid.ItemsSource = _state.World.Nations.Select(n => new { n.Name, n.ShortName, n.YouthRating, n.FifaRanking, n.FifaPoints }).ToArray();
+            stadGrid.ItemsSource = _state.World.Stadiums.Select(st => new { st.Name, st.ClubName, st.Capacity, st.SeatingCapacity }).ToArray();
+        }
+        BindWorldTables();
+        _state.WorldReloaded += BindWorldTables;
+
+        var tabs = new TabControl();
+        tabs.Items.Add(new TabItem { Header = Loc.T("Clubs & Finances", "CLB & Tài chính"), Content = clubsGrid });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Staff", "Nhân sự / HLV"), Content = OriginTheme.Card(Loc.T("Staff Directory", "Ban huấn luyện"), staffGrid) });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Competitions", "Giải đấu"), Content = OriginTheme.Card(Loc.T("Competitions", "Các giải đấu"), compGrid) });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Nations", "Quốc gia"), Content = OriginTheme.Card(Loc.T("Nations", "Liên đoàn & Youth Rating"), natGrid) });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Stadiums", "Sân vận động"), Content = OriginTheme.Card(Loc.T("Stadiums", "Hệ thống sân vận động"), stadGrid) });
+        tabs.SelectedIndex = 0;
+
+        Content = new StackPanel
+        {
+            Margin = new Thickness(14),
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Clubs, Staff & World Directory", "CLB, Ban huấn luyện & Dữ liệu thế giới"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                tabs,
+            },
+        };
+    }
+
+    public void RefreshAll()
+    {
+        _clubsList.ItemsSource = _state.World.Clubs;
+        _clubsList.SelectedItem = _state.TargetClub ?? _state.World.Clubs.FirstOrDefault();
+    }
+
+    void ShowClub(ClubEntity club)
+    {
+        var balBox = new NumericUpDown { Value = club.BalanceEur, Increment = 5_000_000, Width = 180 };
+        var budBox = new NumericUpDown { Value = club.TransferBudgetEur, Increment = 2_000_000, Width = 180 };
+        var trnBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.TrainingFacilities, Width = 90 };
+        var ythBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.YouthFacilities, Width = 90 };
+
+        balBox.ValueChanged += (_, _) => { if (balBox.Value is decimal d) club.BalanceEur = (long)d; };
+        budBox.ValueChanged += (_, _) => { if (budBox.Value is decimal d) club.TransferBudgetEur = (long)d; };
+        trnBox.ValueChanged += (_, _) => { if (trnBox.Value is decimal d) club.TrainingFacilities = (byte)d; };
+        ythBox.ValueChanged += (_, _) => { if (ythBox.Value is decimal d) club.YouthFacilities = (byte)d; };
+
+        var boostBtn = new Button { Content = Loc.T("Maximize Facilities (20) & +€50M Budget", "Tối đa cơ sở (20) & +50M €"), Height = 30, Classes = { "accent" } };
+        boostBtn.Click += (_, _) =>
+        {
+            club.TrainingFacilities = 20;
+            club.YouthFacilities = 20;
+            club.JuniorCoaching = 20;
+            club.YouthRecruitment = 20;
+            club.TransferBudgetEur += 50_000_000;
+            ShowClub(club);
+        };
+
+        var risks = ScoutingAnalytics.AuditClubSquad(_state.SquadOf(club), _state.World.GameDate);
+        var riskStack = new StackPanel { Spacing = 4 };
+        foreach (var r in risks)
+            riskStack.Children.Add(new TextBlock { Text = $"• {(Loc.IsVi ? r.TitleVi : r.TitleEn)}: {(Loc.IsVi ? r.DetailVi : r.DetailEn)}", FontSize = 12, Foreground = r.Severity == "Ok" ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber, TextWrapping = TextWrapping.Wrap });
+
+        _clubDetail.Content = OriginTheme.Card($"{club.Name} ({club.ShortName}) · {club.CompetitionName}", new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { OriginTheme.Pill($"Stadium: {club.StadiumName}", OriginTheme.AccentCyan), OriginTheme.Pill($"Rep: {club.Reputation}", OriginTheme.TextSecondary), boostBtn } },
+                new WrapPanel
+                {
+                    ItemSpacing = 12, LineSpacing = 8,
+                    Children =
+                    {
+                        Labeled(Loc.T("Balance (€)", "Số dư (€)"), balBox),
+                        Labeled(Loc.T("Transfer Budget (€)", "Ngân sách CN (€)"), budBox),
+                        Labeled(Loc.T("Training (1-20)", "Tập luyện"), trnBox),
+                        Labeled(Loc.T("Youth Fac (1-20)", "Đào tạo trẻ"), ythBox),
+                    },
+                },
+                OriginTheme.Card(Loc.T("Squad Risk Audit", "Cảnh báo rủi ro đội hình"), riskStack),
+            },
+        });
+    }
+
+    static Control Labeled(string label, Control c) => new StackPanel
+    {
+        Spacing = 3,
+        Children = { new TextBlock { Text = label, FontSize = 11.5, Foreground = OriginTheme.TextMuted }, c },
+    };
+}
+
+/// <summary>Scouting Hub: Wonderkids, Moneyball Recruitment Radar, Youth Intake Radar, and Multi-Bucket Shortlist Matrix.</summary>
+public sealed class ScoutingHubView : UserControl
+{
+    readonly WorkspaceState _state;
+    readonly Action<PlayerEntity> _openPlayer;
+    readonly TabControl _tabs = new();
+
+    public ScoutingHubView(WorkspaceState state, Action<PlayerEntity> openPlayer)
+    {
+        _state = state;
+        _openPlayer = openPlayer;
+        BuildUi();
+        RefreshAll();
+        _state.WorldReloaded += RefreshAll;
+    }
+
+    void BuildUi()
+    {
+        Content = new StackPanel
+        {
+            Margin = new Thickness(14),
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Scouting & Recruitment Hub", "Trung tâm Tuyển trạch & Shortlist"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                _tabs,
+            },
+        };
+    }
+
+    public void RefreshAll()
+    {
+        var wkGrid = MakeGrid();
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(190) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding("Age"), Width = new DataGridLength(55) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(145) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(55) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(55) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Growth", "Tiềm năng +"), Binding = new Binding("Headroom"), Width = new DataGridLength(85) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Best Role", "Vai trò tốt nhất"), Binding = new Binding("TopRole"), Width = new DataGridLength(110) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding("ValueLabel"), Width = new DataGridLength(90) });
+
+        var wonderkids = ScoutingAnalytics.FindWonderkids(_state.World.Players, _state.World.GameDate, 21, 155);
+        wkGrid.ItemsSource = wonderkids.Select(w => new WonderkidRowVm(w.Player, w.Player.DisplayName, w.Age, w.Player.ClubName, w.Player.Ca, w.Player.Pa, w.Headroom, w.TopRole, w.ValueLabel)).ToArray();
+        wkGrid.DoubleTapped += (_, _) =>
+        {
+            if (wkGrid.SelectedItem is WonderkidRowVm row) _openPlayer(row.Player);
+        };
+
+        var mbGrid = MakeGrid();
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(190) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(140) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("RoleCode"), Width = new DataGridLength(80) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Score", "Điểm"), Binding = new Binding("RoleScore"), Width = new DataGridLength(75) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Asking €", "Giá €"), Binding = new Binding("Price"), Width = new DataGridLength(95) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding("Verdict"), Width = new DataGridLength(220) });
+
+        var stRole = RoleCatalog.Find("AF_A") ?? RoleCatalog.All[0];
+        var moneyball = ScoutingAnalytics.FindMoneyballTargets(_state.World.Players, PositionSlot.Striker, stRole, 45_000_000);
+        mbGrid.ItemsSource = moneyball.Select(m => new { Name = m.Player.DisplayName, Club = m.Player.ClubName, m.RoleCode, m.RoleScore, Price = $"€{m.Player.AskingPriceEur / 1_000_000.0:0.0}M", Verdict = Loc.IsVi ? m.VerdictVi : m.VerdictEn }).ToArray();
+
+        var slPanel = new StackPanel { Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var bucket in _state.ShortlistVault.LoadBuckets())
+        {
+            var playersInBucket = _state.World.Players.Where(p => bucket.PlayerIds.Contains(p.Id)).ToArray();
+            slPanel.Children.Add(OriginTheme.Card($"{bucket.Name} ({playersInBucket.Length})", new TextBlock
+            {
+                Text = playersInBucket.Length == 0
+                    ? Loc.T("Empty shortlist bucket. Open any player profile and click '+ Add to Shortlist'.", "Danh sách trống. Mở hồ sơ cầu thủ và bấm '+ Thêm vào Shortlist'.")
+                    : string.Join(" · ", playersInBucket.Select(p => $"{p.DisplayName} (CA {p.Ca}/PA {p.Pa})")),
+                Foreground = OriginTheme.TextSecondary,
+                TextWrapping = TextWrapping.Wrap,
+            }));
+        }
+
+        _tabs.Items.Clear();
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Wonderkids U21", "Thần đồng U21"), Content = OriginTheme.Card(Loc.T("Top U21 Prospects (PA >= 155)", "Tài năng trẻ U21 tiềm năng cao"), wkGrid) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Moneyball Radar", "Radar Moneyball (Giá hời)"), Content = OriginTheme.Card(Loc.T("High Role-Fit Value Targets (< €45M)", "Mục tiêu điểm Role cao · Giá dưới 45M €"), mbGrid) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Shortlists", "Danh sách Shortlist"), Content = new ScrollViewer { Content = slPanel } });
+        _tabs.SelectedIndex = 0;
+    }
+
+    sealed record WonderkidRowVm(PlayerEntity Player, string Name, int Age, string Club, short Ca, short Pa, int Headroom, string TopRole, string ValueLabel);
+
+    static DataGrid MakeGrid() => new()
+    {
+        IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true,
+        RowHeight = 28, MinHeight = 380, BorderThickness = new Thickness(0),
+    };
+}

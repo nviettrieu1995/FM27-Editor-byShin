@@ -1,0 +1,672 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using ShinryoOrigin.Analytics.DataHub;
+using ShinryoOrigin.Analytics.Roles;
+using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Analytics.Traits;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Storage;
+using ShinryoOrigin.Desktop.Controls;
+using ShinryoOrigin.Desktop.Theme;
+
+namespace ShinryoOrigin.Desktop.Views;
+
+/// <summary>
+/// Tactics Rating + FM27 Deep Tactical Dossier + FM27 Data Hub League Visuals + Offline Tactic Vault.
+/// </summary>
+public sealed class TacticsRatingView : UserControl
+{
+    readonly WorkspaceState _state;
+    readonly ComboBox _myClubBox = new() { MinWidth = 155, Height = 30 };
+    readonly ComboBox _myFormationBox = new() { MinWidth = 125, Height = 30 };
+    readonly ComboBox _myPresetBox = new() { MinWidth = 160, Height = 30 };
+    readonly ComboBox _myMentalityBox = new() { MinWidth = 165, Height = 30 };
+    readonly CheckBox _optRoleCheck = new() { VerticalAlignment = VerticalAlignment.Center };
+
+    readonly ComboBox _oppClubBox = new() { MinWidth = 155, Height = 30 };
+    readonly ComboBox _oppFormationBox = new() { MinWidth = 125, Height = 30 };
+    readonly ComboBox _oppPresetBox = new() { MinWidth = 160, Height = 30 };
+
+    readonly TabControl _tabs = new();
+    readonly Border _setupBar = new();
+    readonly Button _toggleSetupBtn = new() { Height = 28 };
+    readonly Button _vaultToggleBtn = new() { Height = 28 };
+    readonly Border _vaultHost = new() { IsVisible = false };
+
+    int _deepSubMode = 0; // 0 = FM27 Tactical & Instructions, 1 = Data Hub · League Visuals
+    bool _suppress;
+
+    public TacticsRatingView(WorkspaceState state)
+    {
+        _state = state;
+        BuildChrome();
+        RefreshAll();
+        _state.WorldReloaded += RefreshAll;
+        _state.TacticsStateChanged += RefreshAll;
+    }
+
+    void BuildChrome()
+    {
+        _myClubBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) => new TextBlock { Text = c?.Name ?? "" });
+        _oppClubBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) => new TextBlock { Text = c?.Name ?? "" });
+
+        _myFormationBox.ItemsSource = FormationCatalog.All.Select(f => f.Name).ToArray();
+        _oppFormationBox.ItemsSource = FormationCatalog.All.Select(f => f.Name).ToArray();
+
+        var presetItems = TacticalPresets.OfficialTen.Select(p => p.Kind).Append(TacticalPresetKind.Balanced).ToArray();
+        _myPresetBox.ItemsSource = presetItems;
+        _oppPresetBox.ItemsSource = presetItems;
+        var presetTpl = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
+            new TextBlock { Text = v is TacticalPresetKind k ? TacticalPresets.NameOf(k, Loc.IsVi) : "" });
+        _myPresetBox.ItemTemplate = presetTpl;
+        _oppPresetBox.ItemTemplate = presetTpl;
+
+        _myMentalityBox.ItemsSource = TacticalPresets.AllMentalities;
+        _myMentalityBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
+            new TextBlock { Text = v is TeamMentality m ? TacticalPresets.MentalityName(m, Loc.IsVi) : "" });
+
+        Loc.Bind(() =>
+        {
+            _optRoleCheck.Content = Loc.T("Optimize role per slot", "Tối ưu vai trò từng vị trí");
+            _toggleSetupBtn.Content = _setupBar.IsVisible ? Loc.T("Hide setup", "Ẩn thiết lập") : Loc.T("Show setup", "Hiện thiết lập");
+            _vaultToggleBtn.Content = Loc.T("Offline Tactic Vault", "Thư viện chiến thuật nội bộ");
+        });
+
+        _myClubBox.SelectionChanged += (_, _) => { if (!_suppress && _myClubBox.SelectedItem is ClubEntity c) { _state.SelectedClubId = c.Id; _state.PinnedStarters.Clear(); _state.NotifyTacticsChanged(); } };
+        _myFormationBox.SelectionChanged += (_, _) => { if (!_suppress && _myFormationBox.SelectedItem is string f) { _state.SelectedFormationName = f; _state.CustomSlotRoles.Clear(); _state.NotifyTacticsChanged(); } };
+        _myPresetBox.SelectionChanged += (_, _) => { if (!_suppress && _myPresetBox.SelectedItem is TacticalPresetKind k) { _state.SelectedPreset = k; _state.NotifyTacticsChanged(); } };
+        _myMentalityBox.SelectionChanged += (_, _) => { if (!_suppress && _myMentalityBox.SelectedItem is TeamMentality m) { _state.SelectedMentality = m; _state.NotifyTacticsChanged(); } };
+        _optRoleCheck.IsCheckedChanged += (_, _) => { if (!_suppress) { _state.OptimizeRolesPerSlot = _optRoleCheck.IsChecked == true; _state.NotifyTacticsChanged(); } };
+
+        _oppClubBox.SelectionChanged += (_, _) => { if (!_suppress && _oppClubBox.SelectedItem is ClubEntity c) { _state.OpponentClubId = c.Id; RefreshAll(); } };
+        _oppFormationBox.SelectionChanged += (_, _) => { if (!_suppress) RefreshAll(); };
+        _oppPresetBox.SelectionChanged += (_, _) => { if (!_suppress) RefreshAll(); };
+
+        var loadFmfBtn = new Button { Content = Loc.T("Load .fmf…", "Nạp .fmf…"), Height = 30 };
+        loadFmfBtn.Click += async (_, _) => await LoadFmfAsync();
+
+        var myCard = OriginTheme.Card(Loc.T("YOUR CLUB", "ĐỘI CỦA BẠN"), new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _myClubBox, _myFormationBox, _myPresetBox, _myMentalityBox } },
+                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { _optRoleCheck, loadFmfBtn, _vaultToggleBtn } },
+            },
+        }, accentBorder: OriginTheme.AccentCyan);
+
+        var oppCard = OriginTheme.Card(Loc.T("OPPONENT (OPTIONAL)", "ĐỐI THỦ (SO SÁNH)"), new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _oppClubBox, _oppFormationBox, _oppPresetBox } },
+                new TextBlock { Text = Loc.T("Benchmarks phases, lines, and League Efficiency scatter plot.", "Đối chiếu chỉ số các tuyến và biểu đồ Data Hub toàn giải."), FontSize = 11.5, Foreground = OriginTheme.TextMuted },
+            },
+        }, accentBorder: OriginTheme.AccentAmber);
+
+        var setupGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), ColumnSpacing = 10 };
+        setupGrid.Children.Add(myCard);
+        var vsTxt = OriginTheme.Pill("VS", OriginTheme.TextSecondary, 11);
+        vsTxt.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(vsTxt, 1);
+        setupGrid.Children.Add(vsTxt);
+        Grid.SetColumn(oppCard, 2);
+        setupGrid.Children.Add(oppCard);
+        _setupBar.Child = setupGrid;
+
+        _toggleSetupBtn.Click += (_, _) =>
+        {
+            _setupBar.IsVisible = !_setupBar.IsVisible;
+            _toggleSetupBtn.Content = _setupBar.IsVisible ? Loc.T("Hide setup", "Ẩn thiết lập") : Loc.T("Show setup", "Hiện thiết lập");
+        };
+
+        _vaultToggleBtn.Click += (_, _) =>
+        {
+            _vaultHost.IsVisible = !_vaultHost.IsVisible;
+            if (_vaultHost.IsVisible) BuildVaultPanel();
+        };
+
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        header.Children.Add(new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Tactics Rating & FM27 Data Hub", "Đánh giá chiến thuật & Data Hub FM27"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                new TextBlock { Text = Loc.T("10 FM27 presets · 7 mentalities · 98 roles · 4-phase & 23 instructions · Data Hub visuals", "Đủ 10 lối đá FM27 · 7 tâm lý · 98 vai trò · Phân tích 4 giai đoạn & 23 chỉ đạo · Data Hub"), FontSize = 12, Foreground = OriginTheme.TextMuted },
+            },
+        });
+        Grid.SetColumn(_toggleSetupBtn, 1);
+        header.Children.Add(_toggleSetupBtn);
+
+        Content = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(14),
+                Spacing = 12,
+                Children = { header, _setupBar, _vaultHost, _tabs },
+            },
+        };
+    }
+
+    public void RefreshAll()
+    {
+        bool vi = Loc.IsVi;
+        _suppress = true;
+        try
+        {
+            _myClubBox.ItemsSource = _state.World.Clubs;
+            _myClubBox.SelectedItem = _state.TargetClub;
+            _myFormationBox.SelectedItem = _state.SelectedFormationName;
+            _myPresetBox.SelectedItem = _state.SelectedPreset;
+            _myMentalityBox.SelectedItem = _state.SelectedMentality;
+            _optRoleCheck.IsChecked = _state.OptimizeRolesPerSlot;
+
+            _oppClubBox.ItemsSource = _state.World.Clubs;
+            if (_oppClubBox.SelectedItem is null) _oppClubBox.SelectedItem = _state.OpponentClub;
+            if (_oppFormationBox.SelectedItem is null) _oppFormationBox.SelectedItem = "4-2-3-1";
+            if (_oppPresetBox.SelectedItem is null) _oppPresetBox.SelectedItem = TacticalPresetKind.Gegenpress;
+        }
+        finally
+        {
+            _suppress = false;
+        }
+
+        var myClub = _state.TargetClub;
+        if (myClub is null) return;
+        var oppClub = _oppClubBox.SelectedItem as ClubEntity ?? _state.OpponentClub;
+
+        var myForm = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
+        var oppForm = FormationCatalog.FindOrDefault(_oppFormationBox.SelectedItem as string);
+        var oppPreset = _oppPresetBox.SelectedItem is TacticalPresetKind op ? op : TacticalPresetKind.Gegenpress;
+
+        var mySum = TacticsEngine.EvaluateSquad(
+            _state.SquadOf(myClub), myForm, _state.SelectedPreset, _state.SelectedMentality,
+            _state.OptimizeRolesPerSlot, _state.CustomSlotRoles, _state.PinnedStarters);
+
+        var oppSum = oppClub is null ? mySum : TacticsEngine.EvaluateSquad(_state.SquadOf(oppClub), oppForm, oppPreset);
+        var deep = TacticsEngine.AnalyzeDeep(mySum);
+        var dataHub = LeagueDataHubEngine.AnalyzeLeague(_state.World, myClub, oppClub, myForm, _state.SelectedPreset);
+
+        int prevIdx = _tabs.SelectedIndex;
+        _tabs.Items.Clear();
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Overview", "Tổng quan"), Content = BuildOverviewTab(myClub, oppClub, mySum, oppSum, dataHub, vi) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Head to Head", "Đối đầu"), Content = BuildHeadToHeadTab(myClub, oppClub, mySum, oppSum, vi) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Improvements", "Gợi ý cải thiện"), Content = BuildImprovementsTab(mySum, deep, vi) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("Full XI & Bench", "Đội hình chi tiết"), Content = BuildDetailXiTab(mySum, vi) });
+        _tabs.Items.Add(new TabItem { Header = Loc.T("FM27 Deep Analysis & Data Hub", "Phân tích sâu FM27 & Data Hub"), Content = BuildDeepAndDataHubTab(myClub, mySum, deep, dataHub, vi) });
+        int targetIdx = prevIdx >= 0 && prevIdx < 5 ? prevIdx : 0;
+        _tabs.SelectedIndex = targetIdx;
+    }
+
+    Control BuildOverviewTab(ClubEntity myClub, ClubEntity? oppClub, TacticalReviewSummary mySum, TacticalReviewSummary oppSum, DataHubLeagueReport hub, bool vi)
+    {
+        // Row 1: Score card + Key Takeaways | My vs Opponent | Pitch & Roles | Role Fit List
+        var scoreBlock = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = $"{myClub.Name} · {mySum.FormationName}", FontSize = 15, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = $"{mySum.OverallScore:0.0}", FontSize = 34, FontWeight = FontWeight.Black, Foreground = OriginTheme.ScoreBrush(mySum.OverallScore) },
+                        OriginTheme.GradeBadge(mySum.Grade, 16),
+                    },
+                },
+                new TextBlock
+                {
+                    Text = oppClub is null ? $"{TacticalPresets.NameOf(mySum.Preset, vi)}" : $"{myClub.Name} {mySum.OverallScore:0.0} — {oppSum.OverallScore:0.0} {oppClub.Name}",
+                    FontSize = 12,
+                    Foreground = OriginTheme.AccentCyan,
+                },
+            },
+        };
+
+        var takeaways = new StackPanel { Spacing = 5 };
+        foreach (var note in (vi ? mySum.KeyTakeawaysVi : mySum.KeyTakeawaysEn))
+            takeaways.Children.Add(new TextBlock { Text = $"✓ {note}", FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap });
+
+        var leftCol = new StackPanel { Spacing = 10, Children = { OriginTheme.Card(Loc.T("Overall Rating", "Điểm chiến thuật"), scoreBlock), OriginTheme.Card(Loc.T("Key Takeaways", "Nhận định chính"), takeaways) } };
+
+        var cmpStack = new StackPanel { Spacing = 8 };
+        void AddCmpRow(string label, double lVal, double rVal, string? rightOverride = null)
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("125,46,*,46"), ColumnSpacing = 8 };
+            g.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
+            var lv = new TextBlock { Text = $"{lVal:0.0}", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(lv, 1); g.Children.Add(lv);
+            var bar = new DuelBar(lVal, rVal, 15);
+            Grid.SetColumn(bar, 2); g.Children.Add(bar);
+            var rv = new TextBlock { Text = rightOverride ?? $"{rVal:0.0}", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(rv, 3); g.Children.Add(rv);
+            cmpStack.Children.Add(g);
+        }
+        AddCmpRow(Loc.T("Attack", "Tấn công"), mySum.AttackScore, oppSum.AttackScore);
+        AddCmpRow(Loc.T("Midfield", "Tuyến giữa"), mySum.MidfieldScore, oppSum.MidfieldScore);
+        AddCmpRow(Loc.T("Defence", "Phòng ngự"), mySum.DefenceScore, oppSum.DefenceScore);
+        AddCmpRow(Loc.T("Style Fit", "Hợp lối đá"), mySum.StyleFitScore, oppSum.StyleFitScore);
+        AddCmpRow(Loc.T("Bench Depth", "Chiều sâu"), mySum.BenchDepthScore, oppSum.BenchDepthScore);
+        AddCmpRow(Loc.T("XI Technical", "Kỹ thuật XI"), mySum.XiTechnicalAvg, oppSum.XiTechnicalAvg);
+        AddCmpRow(Loc.T("XI Mental", "Tinh thần XI"), mySum.XiMentalAvg, oppSum.XiMentalAvg);
+        AddCmpRow(Loc.T("XI Physical", "Thể chất XI"), mySum.XiPhysicalAvg, oppSum.XiPhysicalAvg);
+
+        var cmpCard = OriginTheme.Card($"{myClub.Name} vs {oppClub?.Name ?? "Benchmark"}", cmpStack);
+
+        var pitch = new TacticalPitchControl(320);
+        pitch.RenderAssignments(mySum.Picks, -1, null, true);
+        var pitchCard = OriginTheme.Card($"{Loc.T("Formation & Roles", "Đội hình & Vai trò")} ({mySum.FormationName})", pitch);
+
+        var roleFitStack = new StackPanel { Spacing = 6 };
+        foreach (var pick in mySum.Picks.OrderByDescending(x => x.StarterScore))
+        {
+            string lbl = pick.Starter is null ? pick.Role.ShortLabel : $"{pick.Starter.LastName} · {pick.Role.ShortLabel}";
+            roleFitStack.Children.Add(MetricBar.Row(lbl, pick.StarterScore, $"{pick.StarterScore:0}", 100, labelWidth: 165));
+        }
+        var fitCard = OriginTheme.Card(Loc.T("Role Suitability (High to Low)", "Độ hợp vai trò (cao xuống thấp)"), roleFitStack);
+
+        var topRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("0.9*,1.1*,1.05*,1.1*"),
+            ColumnSpacing = 10,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        topRow.Children.Add(leftCol);
+        Grid.SetColumn(cmpCard, 1); topRow.Children.Add(cmpCard);
+        Grid.SetColumn(pitchCard, 2); topRow.Children.Add(pitchCard);
+        Grid.SetColumn(fitCard, 3); topRow.Children.Add(fitCard);
+
+        // Row 2: 5-Axis Tactical Radar + League Rank Comparison
+        var radar5 = new HexRadarChart
+        {
+            Axes = [Loc.T("Attack", "Tấn công"), Loc.T("Midfield", "Tuyến giữa"), Loc.T("Depth", "Chiều sâu"), Loc.T("Style", "Hợp lối đá"), Loc.T("Defence", "Phòng ngự")],
+            PrimaryValues = [mySum.AttackScore, mySum.MidfieldScore, mySum.BenchDepthScore, mySum.StyleFitScore, mySum.DefenceScore],
+            SecondaryValues = oppClub is null ? null : [oppSum.AttackScore, oppSum.MidfieldScore, oppSum.BenchDepthScore, oppSum.StyleFitScore, oppSum.DefenceScore],
+            MaxScale = 100,
+            PrimaryColor = Color.Parse("#38BDF8"),
+            SecondaryColor = Color.Parse("#F59E0B"),
+            MinHeight = 210,
+        };
+
+        var leagueRankStack = new StackPanel { Spacing = 8 };
+        int myRank = Math.Max(1, hub.ScatterClubs.ToList().FindIndex(c => c.ClubId == myClub.Id) + 1);
+        leagueRankStack.Children.Add(new TextBlock { Text = $"{hub.LeagueName} · {hub.ClubCount} {Loc.T("clubs", "CLB")}", FontSize = 12, Foreground = OriginTheme.TextMuted });
+        leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Overall Rank", "Hạng tổng thể"), mySum.OverallScore, $"{myRank}/{hub.ClubCount}", 100, OriginTheme.AccentEmerald, 145));
+        leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Attack vs Avg", "Tấn công vs TB"), mySum.AttackScore, $"{mySum.AttackScore:0.0} / {hub.AvgAttackScore:0.0}", 100, OriginTheme.AccentCyan, 145));
+        leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Defence vs Avg", "Phòng ngự vs TB"), mySum.DefenceScore, $"{mySum.DefenceScore:0.0} / {hub.AvgDefenceScore:0.0}", 100, OriginTheme.AccentEmerald, 145));
+        leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Style Cohesion", "Độ hợp lối đá"), mySum.StyleFitScore, $"{mySum.StyleFitScore:0.0}", 100, OriginTheme.AccentViolet, 145));
+
+        var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,1.3*"), ColumnSpacing = 10 };
+        bottomRow.Children.Add(OriginTheme.Card(Loc.T("5-Axis Tactical Radar", "Radar năng lực chiến thuật"), radar5));
+        var rankCard = OriginTheme.Card(Loc.T("League Peers Benchmark", "So với các đội cùng giải"), leagueRankStack);
+        Grid.SetColumn(rankCard, 1);
+        bottomRow.Children.Add(rankCard);
+
+        return new StackPanel { Spacing = 10, Children = { topRow, bottomRow } };
+    }
+
+    Control BuildHeadToHeadTab(ClubEntity myClub, ClubEntity? oppClub, TacticalReviewSummary mySum, TacticalReviewSummary oppSum, bool vi)
+    {
+        var list = new StackPanel { Spacing = 8 };
+        void Line(string title, double a, double b)
+        {
+            string diff = (a - b) >= 0 ? $"+{a - b:0.0} {myClub.ShortName}" : $"+{b - a:0.0} {oppClub?.ShortName ?? "OPP"}";
+            list.Children.Add(MetricBar.Row($"{title} ({a:0.0} vs {b:0.0})", Math.Clamp(50 + (a - b) * 2.5, 5, 95), diff, 100, a >= b ? OriginTheme.AccentCyan : OriginTheme.AccentAmber, 250));
+        }
+        Line(Loc.T("Overall Strength", "Tổng thể đội hình"), mySum.OverallScore, oppSum.OverallScore);
+        Line(Loc.T("Attacking Unit", "Chất lượng hàng công"), mySum.AttackScore, oppSum.AttackScore);
+        Line(Loc.T("Midfield Control", "Kiểm soát tuyến giữa"), mySum.MidfieldScore, oppSum.MidfieldScore);
+        Line(Loc.T("Defensive Solidity", "Độ chắc hàng thủ"), mySum.DefenceScore, oppSum.DefenceScore);
+        Line(Loc.T("Technical (1-20)", "Kỹ thuật trung bình XI"), mySum.XiTechnicalAvg * 5, oppSum.XiTechnicalAvg * 5);
+        Line(Loc.T("Mental (1-20)", "Tinh thần & bản lĩnh XI"), mySum.XiMentalAvg * 5, oppSum.XiMentalAvg * 5);
+        Line(Loc.T("Pace & Aerial (1-20)", "Tốc độ & Không chiến XI"), mySum.XiPaceAerialAvg * 5, oppSum.XiPaceAerialAvg * 5);
+
+        return OriginTheme.Card($"{myClub.Name} ({mySum.FormationName}) vs {oppClub?.Name ?? "Benchmark"} ({oppSum.FormationName})", list);
+    }
+
+    Control BuildImprovementsTab(TacticalReviewSummary mySum, DeepTacticsAnalysisReport deep, bool vi)
+    {
+        var weakBox = new StackPanel { Spacing = 8 };
+        foreach (var pick in mySum.Picks.OrderBy(p => p.StarterScore).Take(4))
+        {
+            var topExternal = TacticsEngine.RankCandidatesForSlot(
+                _state.World.Players.Where(p => p.ClubId != _state.SelectedClubId),
+                pick.Slot, pick.Role, pick.StarterScore, 2);
+
+            string sugg = topExternal.Count == 0
+                ? "-"
+                : string.Join(" · ", topExternal.Select(t => $"{t.Player.DisplayName} ({t.Score:0.0}, {(t.DeltaVsStarter >= 0 ? "+" : "")}{t.DeltaVsStarter:0.0})"));
+
+            weakBox.Children.Add(new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 8),
+                Child = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new TextBlock { Text = $"{pick.Slot.Label} · {pick.Role.ShortLabel}: {pick.Starter?.DisplayName ?? "-"} ({pick.StarterScore:0.0})", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
+                        new TextBlock { Text = $"{Loc.T("Top market upgrades:", "Gợi ý nâng cấp từ thị trường:")} {sugg}", FontSize = 12, Foreground = OriginTheme.AccentEmerald, TextWrapping = TextWrapping.Wrap },
+                    },
+                },
+            });
+        }
+
+        var presetBox = new StackPanel { Spacing = 6 };
+        foreach (var (preset, sc) in deep.BestPresetsRanked.Take(6))
+            presetBox.Children.Add(MetricBar.Row(TacticalPresets.NameOf(preset, vi), sc, $"{sc:0.0}", 100, labelWidth: 185));
+
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("1.3*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        g.Children.Add(OriginTheme.Card(Loc.T("Lowest-Scoring Positions & Upgrades", "Vị trí điểm thấp & Phương án nâng cấp"), weakBox));
+        var pCard = OriginTheme.Card(Loc.T("Best-Fitting FM27 Presets", "Lối đá FM27 phù hợp nhất với đội"), presetBox);
+        Grid.SetColumn(pCard, 1);
+        g.Children.Add(pCard);
+        return g;
+    }
+
+    Control BuildDetailXiTab(TacticalReviewSummary mySum, bool vi)
+    {
+        var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var pick in mySum.Picks)
+        {
+            var p = pick.Starter;
+            string traitsSummary = p is null
+                ? "-"
+                : TraitFitEngine.EvaluateForSlot(p, pick.Slot.Position, pick.Role, mySum.Preset).SummaryText(vi);
+
+            var row = new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 7),
+                Child = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("60,180,120,65,*,200"),
+                    ColumnSpacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = pick.Slot.Label, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, VerticalAlignment = VerticalAlignment.Center },
+                        SetCol(new TextBlock { Text = p?.DisplayName ?? Loc.T("Unassigned", "Trống"), FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center }, 1),
+                        SetCol(new TextBlock { Text = pick.Role.ShortLabel, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center }, 2),
+                        SetCol(new TextBlock { Text = $"{pick.StarterScore:0.0} ({pick.Grade})", FontWeight = FontWeight.Bold, Foreground = OriginTheme.ScoreBrush(pick.StarterScore), VerticalAlignment = VerticalAlignment.Center }, 3),
+                        SetCol(new TextBlock { Text = traitsSummary, FontSize = 11.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, 4),
+                        SetCol(new TextBlock { Text = $"{Loc.T("Bench:", "Dự bị:")} {pick.Backup?.DisplayName ?? "-"} ({pick.BackupScore:0.0})", FontSize = 11.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, 5),
+                    },
+                },
+            };
+            stack.Children.Add(row);
+        }
+        return OriginTheme.Card(Loc.T("Starting XI & Backup Breakdown", "Chi tiết đội hình chính & dự bị"), stack);
+    }
+
+    Control BuildDeepAndDataHubTab(ClubEntity myClub, TacticalReviewSummary mySum, DeepTacticsAnalysisReport deep, DataHubLeagueReport hub, bool vi)
+    {
+        var bodyHost = new ContentControl();
+
+        var modeTacticsBtn = new Button { Content = Loc.T("FM27 Tactical & Instructions", "Phân tích chiến thuật & Chỉ đạo FM27"), Height = 30 };
+        var modeDataHubBtn = new Button { Content = Loc.T("Data Hub · League Visuals", "Data Hub · Biểu đồ vs Giải đấu"), Height = 30 };
+
+        void ApplyMode(int mode)
+        {
+            _deepSubMode = mode;
+            modeTacticsBtn.Classes.Clear();
+            modeDataHubBtn.Classes.Clear();
+            if (mode == 0) modeTacticsBtn.Classes.Add("accent");
+            else modeDataHubBtn.Classes.Add("accent");
+
+            bodyHost.Content = mode == 0 ? BuildDeepTacticalPanel(mySum, deep, vi) : BuildDataHubVisualsPanel(myClub, hub, vi);
+        }
+
+        modeTacticsBtn.Click += (_, _) => ApplyMode(0);
+        modeDataHubBtn.Click += (_, _) => ApplyMode(1);
+        ApplyMode(_deepSubMode);
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Margin = new Thickness(0, 8, 0, 0),
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { modeTacticsBtn, modeDataHubBtn } },
+                bodyHost,
+            },
+        };
+    }
+
+    static Control BuildDeepTacticalPanel(TacticalReviewSummary mySum, DeepTacticsAnalysisReport deep, bool vi)
+    {
+        var phaseGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
+        for (int i = 0; i < deep.Phases.Count && i < 4; i++)
+        {
+            var ph = deep.Phases[i];
+            var box = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = $"{ph.Score:0.0}/100", FontSize = 20, FontWeight = FontWeight.Bold, Foreground = OriginTheme.ScoreBrush(ph.Score) },
+                    new MetricBar(ph.Score, 100, OriginTheme.ScoreBrush(ph.Score)),
+                    new TextBlock { Text = vi ? ph.SummaryVi : ph.SummaryEn, FontSize = 11.5, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                },
+            };
+            var card = OriginTheme.Card(vi ? ph.PhaseVi : ph.PhaseEn, box);
+            Grid.SetColumn(card, i);
+            phaseGrid.Children.Add(card);
+        }
+
+        Control InstructionCard(string title, IReadOnlyList<InstructionRecommendation> items)
+        {
+            var wrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+            foreach (var it in items)
+            {
+                IBrush col = it.Verdict switch
+                {
+                    InstructionVerdict.Recommended => OriginTheme.AccentEmerald,
+                    InstructionVerdict.Caution => OriginTheme.AccentAmber,
+                    _ => OriginTheme.TextMuted,
+                };
+                string prefix = it.Verdict switch
+                {
+                    InstructionVerdict.Recommended => "✓",
+                    InstructionVerdict.Caution => "!",
+                    _ => "×",
+                };
+                var pill = OriginTheme.Pill($"{prefix} {(vi ? it.NameVi : it.NameEn)} ({it.FitScore:0})", col, 11.5);
+                ToolTip.SetTip(pill, vi ? it.ReasonVi : it.ReasonEn);
+                wrap.Children.Add(pill);
+            }
+            return OriginTheme.Card(title, wrap);
+        }
+
+        var diagStack = new StackPanel { Spacing = 6 };
+        foreach (var d in deep.Diagnostics.DefaultIfEmpty(new PlayerDiagnosticItem("-", "XI", "Ok", "No major tactical warnings across XI.", "Không phát hiện rủi ro chiến thuật lớn trong XI.")))
+        {
+            IBrush col = d.Severity == "Danger" ? OriginTheme.AccentRed : d.Severity == "Warn" ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald;
+            diagStack.Children.Add(new TextBlock
+            {
+                Text = $"[{d.PlayerName} · {d.SlotCode}] {(vi ? d.MessageVi : d.MessageEn)}",
+                FontSize = 12,
+                Foreground = col,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+
+        var instrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
+        instrGrid.Children.Add(InstructionCard(Loc.T("In Possession (14 Instructions)", "Khi có bóng (14 chỉ đạo FM27)"), deep.InPossessionInstructions));
+        var outCard = InstructionCard(Loc.T("Out of Possession (9 Instructions)", "Khi không có bóng (9 chỉ đạo FM27)"), deep.OutOfPossessionInstructions);
+        Grid.SetColumn(outCard, 1);
+        instrGrid.Children.Add(outCard);
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                phaseGrid,
+                instrGrid,
+                OriginTheme.Card(Loc.T("Player-Named Diagnostics & Team Traits Audit", "Chẩn đoán đích danh cầu thủ & Rà soát Traits toàn đội"), diagStack),
+            },
+        };
+    }
+
+    static Control BuildDataHubVisualsPanel(ClubEntity myClub, DataHubLeagueReport hub, bool vi)
+    {
+        var radarRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 10 };
+        TeamRadarBlock[] blocks = [hub.OverviewRadar, hub.AttackRadar, hub.DefenceRadar];
+        for (int i = 0; i < 3; i++)
+        {
+            var b = blocks[i];
+            var chart = new HexRadarChart
+            {
+                Axes = b.Axes.Select(a => vi ? a.AxisVi : a.AxisEn).ToArray(),
+                PrimaryValues = b.Axes.Select(a => a.TeamValue).ToArray(),
+                SecondaryValues = b.Axes.Select(a => a.LeagueAvgValue).ToArray(),
+                MaxScale = 100,
+                PrimaryColor = Color.Parse("#22C55E"),
+                SecondaryColor = Color.Parse("#94A3B8"),
+                MinHeight = 205,
+            };
+            var card = OriginTheme.Card(vi ? b.TitleVi : b.TitleEn, new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    OriginTheme.Pill(vi ? b.VerdictVi : b.VerdictEn, OriginTheme.AccentEmerald, 11),
+                    chart,
+                },
+            });
+            Grid.SetColumn(card, i);
+            radarRow.Children.Add(card);
+        }
+
+        var scatter = new LeagueScatterChart
+        {
+            Clubs = hub.ScatterClubs,
+            AvgAttack = hub.AvgAttackScore,
+            AvgDefence = hub.AvgDefenceScore,
+            MinHeight = 260,
+        };
+        var scatterCard = OriginTheme.Card($"{Loc.T("League Efficiency (Attack vs Defence)", "Hiệu suất Công vs Thủ toàn giải")} · {hub.LeagueName}", scatter);
+
+        var standoutsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*"), ColumnSpacing = 8 };
+        for (int i = 0; i < hub.PlayerStandouts.Count && i < 5; i++)
+        {
+            var s = hub.PlayerStandouts[i];
+            var miniRadar = new HexRadarChart
+            {
+                Axes = s.Axes,
+                PrimaryValues = s.PlayerValues,
+                SecondaryValues = s.LeagueAvgValues,
+                MaxScale = 100,
+                PrimaryColor = Color.Parse("#38BDF8"),
+                SecondaryColor = Color.Parse("#64748B"),
+                MinHeight = 155,
+            };
+            var c = OriginTheme.Card(vi ? s.CategoryVi : s.CategoryEn, new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock { Text = $"{s.PlayerName} ({s.PosCode})", FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan },
+                    new TextBlock { Text = vi ? s.HeadlineVi : s.HeadlineEn, FontSize = 11, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                    miniRadar,
+                },
+            });
+            Grid.SetColumn(c, i);
+            standoutsGrid.Children.Add(c);
+        }
+
+        return new StackPanel { Spacing = 10, Children = { radarRow, scatterCard, standoutsGrid } };
+    }
+
+    void BuildVaultPanel()
+    {
+        var list = new ListBox { MaxHeight = 200 };
+        var titleBox = new TextBox { Watermark = Loc.T("Tactic title…", "Tên chiến thuật…"), Width = 220, Height = 30 };
+        var descBox = new TextBox { Watermark = Loc.T("Notes…", "Ghi chú ngắn…"), Width = 240, Height = 30 };
+        var msg = new TextBlock { FontSize = 12, Foreground = OriginTheme.TextMuted };
+
+        void ReloadList() => list.ItemsSource = _state.TacticVault.List();
+        list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<StoredTacticEntry>((t, _) =>
+            t is null ? new TextBlock() : new TextBlock { Text = $"{t.Title} · {t.Formation} · {t.Preset} ({t.Notes.Count} notes)", Foreground = OriginTheme.TextPrimary });
+
+        var saveBtn = new Button { Content = Loc.T("Save Current Tactic", "Lưu chiến thuật hiện tại"), Height = 30, Classes = { "accent" } };
+        saveBtn.Click += (_, _) =>
+        {
+            try
+            {
+                _state.TacticVault.SaveTactic("Shinryo", titleBox.Text ?? "", _state.SelectedFormationName, _state.SelectedPreset.ToString(), descBox.Text ?? "", null, null);
+                titleBox.Text = "";
+                descBox.Text = "";
+                ReloadList();
+                msg.Text = Loc.T("Saved to local vault.", "Đã lưu vào thư viện nội bộ.");
+            }
+            catch (Exception ex) { msg.Text = ex.Message; }
+        };
+
+        var applyBtn = new Button { Content = Loc.T("Apply Selected", "Áp dụng chiến thuật đã chọn"), Height = 30 };
+        applyBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is not StoredTacticEntry entry) return;
+            _state.SelectedFormationName = entry.Formation;
+            if (Enum.TryParse<TacticalPresetKind>(entry.Preset, out var pk)) _state.SelectedPreset = pk;
+            _state.NotifyTacticsChanged();
+        };
+
+        var delBtn = new Button { Content = Loc.T("Delete", "Xóa"), Height = 30 };
+        delBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is not StoredTacticEntry entry) return;
+            _state.TacticVault.DeleteTactic(entry.Id);
+            ReloadList();
+        };
+
+        ReloadList();
+        _vaultHost.Child = OriginTheme.Card(Loc.T("Offline Local Tactic Vault (saved under %LocalApplicationData%\\ShinryoFM27-Origin)", "Thư viện chiến thuật nội bộ (lưu cục bộ tại máy)"), new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { titleBox, descBox, saveBtn, applyBtn, delBtn } },
+                msg,
+                list,
+            },
+        });
+    }
+
+    async Task LoadFmfAsync()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.StorageProvider is null) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("FM Tactic") { Patterns = ["*.fmf"] }],
+        });
+        if (files.Count == 0) return;
+        await using var stream = await files[0].OpenReadAsync();
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
+        if (probe.FormationName is not null) _state.SelectedFormationName = probe.FormationName;
+        if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
+        _state.NotifyTacticsChanged();
+    }
+
+    static Control SetCol(Control c, int col) { Grid.SetColumn(c, col); return c; }
+}

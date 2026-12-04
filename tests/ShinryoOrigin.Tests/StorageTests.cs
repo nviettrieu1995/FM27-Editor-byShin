@@ -1,0 +1,67 @@
+using ShinryoOrigin.Core.Memory;
+using ShinryoOrigin.Core.Storage;
+
+namespace ShinryoOrigin.Tests;
+
+public class StorageTests
+{
+    [Fact]
+    public void OriginPathsTargetIsolatedDirectory()
+    {
+        string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShinryoFM27-Origin");
+        Assert.Equal(expected, OriginPaths.DataDirectory);
+        Assert.Equal(Path.Combine(expected, "tactic-vault.json"), OriginPaths.File("tactic-vault.json"));
+        Assert.Equal(Path.Combine(expected, "logs"), OriginPaths.Directory("logs"));
+    }
+
+    [Fact]
+    public void TacticVaultSupportsOfflineSaveNotesFmfAndDelete()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"shinryo-origin-vault-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var vault = new TacticVault(Path.Combine(dir, "vault.json"));
+            byte[] sampleFmf = [0x46, 0x4D, 0x46, 0x27, 0x01];
+            string id = vault.SaveTactic("Shinryo", "Milan 3-4-3 Counter", "3-4-3", "FluidCounterAttack", "Fast transitions", "milan343.fmf", sampleFmf);
+
+            var list = vault.List();
+            var item = Assert.Single(list);
+            Assert.Equal(id, item.Id);
+            Assert.Equal("milan343.fmf", item.FmfFileName);
+            Assert.Equal(sampleFmf, vault.GetFmfBytes(id));
+
+            vault.AddNote(id, "Shinryo", "Works great away in Europe");
+            Assert.Single(vault.List()[0].Notes);
+
+            Assert.True(vault.DeleteTactic(id));
+            Assert.Empty(vault.List());
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ShortlistVaultExportsCsv()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"shinryo-origin-sl-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var sl = new ShortlistVault(Path.Combine(dir, "shortlists.json"));
+            sl.AddPlayer("primary", 50001);
+            var b = sl.LoadBuckets().First(x => x.Id == "primary");
+            Assert.Contains(50001, b.PlayerIds);
+
+            var world = SandboxWorldGenerator.Create();
+            string csv = ShortlistVault.ExportPlayersCsv(world.Players.Take(5), world.GameDate);
+            Assert.Contains("ID,Name,Age,Nation,Club,Pos,CA,PA,ValueEUR,WageEUR", csv);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+}

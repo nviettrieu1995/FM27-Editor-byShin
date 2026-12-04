@@ -1,0 +1,258 @@
+using System.Buffers.Binary;
+using ShinryoOrigin.Core.Memory;
+
+namespace ShinryoOrigin.Core.Domain;
+
+public sealed record MemoryPatch(ulong Address, byte[] Before, byte[] After, string Summary, DateTimeOffset Timestamp);
+
+public sealed record FreezeEntry(int PlayerId, string PlayerName, ulong Address, byte[] Bytes, string FieldLabel);
+
+/// <summary>Tracks all edits with full Undo/Redo support and applies live patches safely when attached.</summary>
+public sealed class TransactionLedger
+{
+    readonly List<MemoryPatch> _pending = [];
+    readonly Stack<MemoryPatch> _undoStack = [];
+    readonly Stack<MemoryPatch> _redoStack = [];
+    readonly object _gate = new();
+
+    public event Action? Changed;
+
+    public int PendingCount { get { lock (_gate) return _pending.Count; } }
+    public bool CanUndo { get { lock (_gate) return _undoStack.Count > 0; } }
+    public bool CanRedo { get { lock (_gate) return _redoStack.Count > 0; } }
+    public IReadOnlyList<MemoryPatch> PendingPatches { get { lock (_gate) return _pending.ToArray(); } }
+
+    public void Record(ulong address, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, string summary)
+    {
+        if (before.SequenceEqual(after)) return;
+        var patch = new MemoryPatch(address, before.ToArray(), after.ToArray(), summary, DateTimeOffset.UtcNow);
+        lock (_gate)
+        {
+            _pending.Add(patch);
+            _undoStack.Push(patch);
+            _redoStack.Clear();
+        }
+        Changed?.Invoke();
+    }
+
+    public int CommitAll(IMemoryChannel? liveChannel)
+    {
+        MemoryPatch[] snapshot;
+        lock (_gate)
+        {
+            snapshot = _pending.ToArray();
+            _pending.Clear();
+        }
+        int applied = 0;
+        if (liveChannel is not null)
+        {
+            foreach (var p in snapshot)
+            {
+                if (p.Address >= 0x10000 && liveChannel.TryWriteBytes(p.Address, p.After))
+                    applied++;
+            }
+        }
+        else
+        {
+            applied = snapshot.Length;
+        }
+        Changed?.Invoke();
+        return applied;
+    }
+
+    public MemoryPatch? Undo(IMemoryChannel? liveChannel)
+    {
+        MemoryPatch patch;
+        lock (_gate)
+        {
+            if (_undoStack.Count == 0) return null;
+            patch = _undoStack.Pop();
+            _pending.Remove(patch);
+            _redoStack.Push(patch);
+        }
+        if (liveChannel is not null && patch.Address >= 0x10000)
+            liveChannel.TryWriteBytes(patch.Address, patch.Before);
+        Changed?.Invoke();
+        return patch;
+    }
+
+    public MemoryPatch? Redo(IMemoryChannel? liveChannel)
+    {
+        MemoryPatch patch;
+        lock (_gate)
+        {
+            if (_redoStack.Count == 0) return null;
+            patch = _redoStack.Pop();
+            _undoStack.Push(patch);
+            _pending.Add(patch);
+        }
+        if (liveChannel is not null && patch.Address >= 0x10000)
+            liveChannel.TryWriteBytes(patch.Address, patch.After);
+        Changed?.Invoke();
+        return patch;
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _pending.Clear();
+            _undoStack.Clear();
+            _redoStack.Clear();
+        }
+        Changed?.Invoke();
+    }
+
+    public static byte[] Int16Bytes(short val)
+    {
+        var b = new byte[2];
+        BinaryPrimitives.WriteInt16LittleEndian(b, val);
+        return b;
+    }
+
+    public static byte[] Int32Bytes(int val)
+    {
+        var b = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(b, val);
+        return b;
+    }
+
+    public static byte[] UInt64Bytes(ulong val)
+    {
+        var b = new byte[8];
+        BinaryPrimitives.WriteUInt64LittleEndian(b, val);
+        return b;
+    }
+}
+
+public sealed class FreezeRegistry
+{
+    readonly List<FreezeEntry> _entries = [];
+    readonly object _gate = new();
+
+    public IReadOnlyList<FreezeEntry> Entries { get { lock (_gate) return _entries.ToArray(); } }
+
+    public void AddOrReplace(FreezeEntry entry)
+    {
+        lock (_gate)
+        {
+            _entries.RemoveAll(e => e.PlayerId == entry.PlayerId && e.Address == entry.Address);
+            _entries.Add(entry);
+        }
+    }
+
+    public void Remove(int playerId)
+    {
+        lock (_gate) _entries.RemoveAll(e => e.PlayerId == playerId);
+    }
+
+    public int Enforce(IMemoryChannel? channel)
+    {
+        if (channel is null) return 0;
+        FreezeEntry[] copy;
+        lock (_gate) copy = _entries.ToArray();
+        int count = 0;
+        foreach (var e in copy)
+        {
+            if (e.Address >= 0x10000 && channel.TryWriteBytes(e.Address, e.Bytes))
+                count++;
+        }
+        return count;
+    }
+}
+
+public enum MassEditActionKind
+{
+    HealAndPeakCondition,
+    MaxMoraleAndFreshness,
+    MatchCaToPa,
+    SetPotentialAbility,
+    BoostAllAttributes,
+    ExtendContractsTwoYears,
+}
+
+public static class MassEditEngine
+{
+    public static int ApplyBatch(
+        IEnumerable<PlayerEntity> players,
+        MassEditActionKind action,
+        int parameter = 2,
+        Fm27Win64Abi? abi = null,
+        TransactionLedger? ledger = null)
+    {
+        int modified = 0;
+        foreach (var p in players)
+        {
+            switch (action)
+            {
+                case MassEditActionKind.HealAndPeakCondition:
+                    p.InjuryName = null;
+                    p.InjuryDays = 0;
+                    p.IsBanned = false;
+                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                    {
+                        ledger.Record(p.Address + abi.PlayerCondition, TransactionLedger.Int16Bytes(p.Condition), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Condition=100%");
+                        ledger.Record(p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(p.MatchSharpness), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Sharpness=100%");
+                        ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(p.Jadedness), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Jadedness=0");
+                    }
+                    p.Condition = 10000;
+                    p.MatchSharpness = 10000;
+                    p.Jadedness = 0;
+                    modified++;
+                    break;
+
+                case MassEditActionKind.MaxMoraleAndFreshness:
+                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                    {
+                        ledger.Record(p.Address + abi.PlayerMorale, [p.Morale], [20], $"{p.DisplayName}: Morale=20");
+                        ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(p.Jadedness), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Fresh");
+                    }
+                    p.Morale = 20;
+                    p.Jadedness = 0;
+                    modified++;
+                    break;
+
+                case MassEditActionKind.MatchCaToPa:
+                    short targetCa = Math.Max(p.Ca, p.Pa);
+                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                        ledger.Record(p.Address + abi.PlayerCa, TransactionLedger.Int16Bytes(p.Ca), TransactionLedger.Int16Bytes(targetCa), $"{p.DisplayName}: CA={targetCa}");
+                    p.Ca = targetCa;
+                    modified++;
+                    break;
+
+                case MassEditActionKind.SetPotentialAbility:
+                    short newPa = (short)Math.Clamp(parameter, 1, 200);
+                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                        ledger.Record(p.Address + abi.PlayerPa, TransactionLedger.Int16Bytes(p.Pa), TransactionLedger.Int16Bytes(newPa), $"{p.DisplayName}: PA={newPa}");
+                    p.Pa = newPa;
+                    modified++;
+                    break;
+
+                case MassEditActionKind.BoostAllAttributes:
+                    int delta = Math.Clamp(parameter, -19, 19);
+                    foreach (Attr a in EnumCatalog.StandardPlayerAttrs)
+                    {
+                        byte before = (byte)p.GetAttr(a);
+                        byte after = (byte)Math.Clamp(before + delta, 1, 20);
+                        if (after != before)
+                        {
+                            p.SetAttr(a, after);
+                            if (abi is not null && ledger is not null && p.Address >= 0x10000 && abi.PlayerAttributeOffsets.TryGetValue(a, out uint off))
+                            {
+                                byte scale = (byte)Math.Max(1, abi.PlayerAttributeScale);
+                                ledger.Record(p.Address + off, [(byte)(before * scale)], [(byte)(after * scale)], $"{p.DisplayName}: {a}={after}");
+                            }
+                        }
+                    }
+                    modified++;
+                    break;
+
+                case MassEditActionKind.ExtendContractsTwoYears:
+                    p.ContractExpiry = p.ContractExpiry.AddYears(2);
+                    modified++;
+                    break;
+            }
+        }
+        return modified;
+    }
+}

@@ -1,0 +1,277 @@
+using System.Globalization;
+using System.Reflection;
+using System.Text.Json.Nodes;
+using ShinryoOrigin.Core.Domain;
+
+namespace ShinryoOrigin.Core.Memory;
+
+public sealed record Fm27BuildProfile(
+    string Build,
+    string Store,
+    string ModuleName,
+    uint PeTimestamp,
+    uint ImageSize,
+    uint GameDateRva,
+    uint GameDateVtableRva,
+    uint PlayerListRva,
+    uint PlayerListBeginOffset,
+    uint PlayerListEndOffset,
+    IReadOnlyList<uint> PlayerVtableRvas,
+    uint ClubVtableRva,
+    uint ClubFinanceVtableRva,
+    uint NationListRva,
+    uint NationListOffset,
+    uint CompetitionListRva,
+    uint CompetitionListOffset,
+    uint StadiumListRva,
+    uint StadiumListOffset,
+    uint StaffListRva);
+
+public sealed record Fm27Win64Abi(
+    uint GameDateOffset,
+    int PlayerAttributeScale,
+    uint PlayerId,
+    uint PlayerFirstName,
+    uint PlayerLastName,
+    uint PlayerCommonName,
+    uint PlayerDob,
+    uint PlayerHeight,
+    uint PlayerCa,
+    uint PlayerPa,
+    uint PlayerHomeRep,
+    uint PlayerCurRep,
+    uint PlayerWorldRep,
+    uint PlayerCondition,
+    uint PlayerSharpness,
+    uint PlayerJadedness,
+    uint PlayerMorale,
+    uint PlayerAskingPrice,
+    uint PlayerPreferredMoves,
+    uint PlayerNationPtr,
+    uint PlayerContractPtr,
+    uint PlayerTeamPtr,
+    IReadOnlyDictionary<Attr, uint> PlayerAttributeOffsets,
+    IReadOnlyDictionary<PositionSlot, uint> PlayerPositionOffsets,
+    IReadOnlyDictionary<PersonalityTrait, uint> PlayerPersonalityOffsets,
+    uint ContractOwner,
+    uint ContractTeam,
+    uint ContractTeamClub,
+    uint ContractWage,
+    uint ContractExpiryDate,
+    uint ContractSquadNumber,
+    uint TeamReputation,
+    uint ClubId,
+    uint ClubName,
+    uint ClubShortName,
+    uint ClubNationPtr,
+    uint ClubYearFounded,
+    uint ClubTraining,
+    uint ClubYouthFacilities,
+    uint ClubYouthCoaching,
+    uint ClubYouthRecruitment,
+    uint ClubMorale,
+    uint ClubCorporateFacilities,
+    uint ClubAverageAttendance,
+    uint ClubFinancePtr,
+    uint ClubBalance,
+    uint ClubTransferBudget,
+    uint ClubWageBudget,
+    uint ClubWageUsed,
+    uint NationId,
+    uint NationName,
+    uint NationShortName,
+    uint CompetitionId,
+    uint CompetitionName,
+    uint CompetitionShortName,
+    uint CompetitionReputation,
+    uint StadiumId,
+    uint StadiumName,
+    uint StadiumCapacity,
+    uint StaffId,
+    uint StaffFirstName,
+    uint StaffLastName,
+    uint StaffCommonName,
+    uint StaffCa,
+    uint StaffPa,
+    uint StaffDob);
+
+public sealed class Fm27BuildCatalog
+{
+    public Fm27Win64Abi Abi { get; }
+    public IReadOnlyList<Fm27BuildProfile> Builds { get; }
+
+    Fm27BuildCatalog(Fm27Win64Abi abi, IReadOnlyList<Fm27BuildProfile> builds)
+    {
+        Abi = abi;
+        Builds = builds;
+    }
+
+    public static Fm27BuildCatalog LoadDefault()
+    {
+        string diskPath = Path.Combine(AppContext.BaseDirectory, "data", "fm27-win64-profiles.json");
+        if (File.Exists(diskPath))
+            return Parse(File.ReadAllText(diskPath));
+
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream("ShinryoOrigin.Core.data.fm27-win64-profiles.json")
+            ?? throw new FileNotFoundException("Embedded fm27-win64-profiles.json not found.");
+        using var reader = new StreamReader(stream);
+        return Parse(reader.ReadToEnd());
+    }
+
+    public Fm27BuildProfile? Match(uint peTimestamp, uint imageSize) =>
+        Builds.FirstOrDefault(b => b.PeTimestamp == peTimestamp && b.ImageSize == imageSize);
+
+    public Fm27BuildProfile LatestSteamOrDefault() =>
+        Builds.LastOrDefault(b => b.Store.Equals("Steam", StringComparison.OrdinalIgnoreCase)) ?? Builds[^1];
+
+    static uint Hex(JsonNode? node)
+    {
+        string? raw = node?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(raw)) return 0;
+        raw = raw.Trim();
+        if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return uint.Parse(raw[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return uint.Parse(raw, CultureInfo.InvariantCulture);
+    }
+
+    static uint LastStep(JsonNode? node)
+    {
+        string raw = node?.GetValue<string>() ?? "0";
+        string last = raw.Split("->", StringSplitOptions.TrimEntries)[^1];
+        return last.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? uint.Parse(last[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+            : uint.Parse(last, CultureInfo.InvariantCulture);
+    }
+
+    static Fm27BuildCatalog Parse(string json)
+    {
+        var root = JsonNode.Parse(json)!.AsObject();
+        var abiNode = root["win64Abi"]!.AsObject();
+        var pNode = abiNode["player"]!.AsObject();
+        var cNode = abiNode["contract"]!.AsObject();
+        var tNode = abiNode["team"]!.AsObject();
+        var clNode = abiNode["club"]!.AsObject();
+        var nNode = abiNode["nation"]!.AsObject();
+        var cpNode = abiNode["competition"]!.AsObject();
+        var stNode = abiNode["stadium"]!.AsObject();
+        var sfNode = abiNode["staff"]!.AsObject();
+
+        var attrOffsets = new Dictionary<Attr, uint>();
+        foreach (var kv in pNode["attributes"]!.AsObject())
+        {
+            if (Enum.TryParse<Attr>(kv.Key, out var attr))
+                attrOffsets[attr] = Hex(kv.Value);
+        }
+
+        var posOffsets = new Dictionary<PositionSlot, uint>();
+        foreach (var kv in pNode["positions"]!.AsObject())
+        {
+            if (Enum.TryParse<PositionSlot>(kv.Key, out var pos))
+                posOffsets[pos] = Hex(kv.Value);
+        }
+
+        var persOffsets = new Dictionary<PersonalityTrait, uint>();
+        foreach (var kv in pNode["personality"]!.AsObject())
+        {
+            if (Enum.TryParse<PersonalityTrait>(kv.Key, out var trait))
+                persOffsets[trait] = Hex(kv.Value);
+        }
+
+        var abi = new Fm27Win64Abi(
+            GameDateOffset: Hex(abiNode["gameDateOffset"]),
+            PlayerAttributeScale: pNode["attributeScale"]!.GetValue<int>(),
+            PlayerId: Hex(pNode["id"]),
+            PlayerFirstName: Hex(pNode["firstName"]),
+            PlayerLastName: Hex(pNode["lastName"]),
+            PlayerCommonName: Hex(pNode["commonName"]),
+            PlayerDob: Hex(pNode["dateOfBirth"]),
+            PlayerHeight: Hex(pNode["height"]),
+            PlayerCa: Hex(pNode["ca"]),
+            PlayerPa: Hex(pNode["pa"]),
+            PlayerHomeRep: Hex(pNode["homeRep"]),
+            PlayerCurRep: Hex(pNode["curRep"]),
+            PlayerWorldRep: Hex(pNode["worldRep"]),
+            PlayerCondition: Hex(pNode["condition"]),
+            PlayerSharpness: Hex(pNode["sharpness"]),
+            PlayerJadedness: Hex(pNode["jadedness"]),
+            PlayerMorale: Hex(pNode["morale"]),
+            PlayerAskingPrice: Hex(pNode["askingPrice"]),
+            PlayerPreferredMoves: Hex(pNode["preferredMoves"]),
+            PlayerNationPtr: Hex(pNode["nationPtr"]),
+            PlayerContractPtr: Hex(pNode["contractPtr"]),
+            PlayerTeamPtr: Hex(pNode["teamPtr"]),
+            PlayerAttributeOffsets: attrOffsets,
+            PlayerPositionOffsets: posOffsets,
+            PlayerPersonalityOffsets: persOffsets,
+            ContractOwner: Hex(cNode["owner"]),
+            ContractTeam: Hex(cNode["team"]),
+            ContractTeamClub: Hex(cNode["teamClub"]),
+            ContractWage: Hex(cNode["wage"]),
+            ContractExpiryDate: Hex(cNode["expiryDate"]),
+            ContractSquadNumber: Hex(cNode["squadNumber"]),
+            TeamReputation: Hex(tNode["reputation"]),
+            ClubId: Hex(clNode["id"]),
+            ClubName: Hex(clNode["name"]),
+            ClubShortName: Hex(clNode["shortName"]),
+            ClubNationPtr: Hex(clNode["nationPtr"]),
+            ClubYearFounded: LastStep(clNode["yearFounded"]),
+            ClubTraining: LastStep(clNode["training"]),
+            ClubYouthFacilities: LastStep(clNode["youthFacilities"]),
+            ClubYouthCoaching: LastStep(clNode["youthCoaching"]),
+            ClubYouthRecruitment: LastStep(clNode["youthRecruitment"]),
+            ClubMorale: LastStep(clNode["morale"]),
+            ClubCorporateFacilities: LastStep(clNode["corporateFacilities"]),
+            ClubAverageAttendance: LastStep(clNode["averageAttendance"]),
+            ClubFinancePtr: Hex(clNode["financePtr"]),
+            ClubBalance: Hex(clNode["balance"]),
+            ClubTransferBudget: Hex(clNode["transferBudget"]),
+            ClubWageBudget: Hex(clNode["wageBudget"]),
+            ClubWageUsed: Hex(clNode["wageUsed"]),
+            NationId: Hex(nNode["id"]),
+            NationName: Hex(nNode["name"]),
+            NationShortName: Hex(nNode["shortName"]),
+            CompetitionId: Hex(cpNode["id"]),
+            CompetitionName: Hex(cpNode["name"]),
+            CompetitionShortName: Hex(cpNode["shortName"]),
+            CompetitionReputation: Hex(cpNode["reputation"]),
+            StadiumId: Hex(stNode["id"]),
+            StadiumName: Hex(stNode["name"]),
+            StadiumCapacity: Hex(stNode["capacity"]),
+            StaffId: Hex(sfNode["id"]),
+            StaffFirstName: Hex(sfNode["firstName"]),
+            StaffLastName: Hex(sfNode["lastName"]),
+            StaffCommonName: Hex(sfNode["commonName"]),
+            StaffCa: Hex(sfNode["ca"]),
+            StaffPa: Hex(sfNode["pa"]),
+            StaffDob: Hex(sfNode["dateOfBirth"]));
+
+        var builds = new List<Fm27BuildProfile>();
+        foreach (var b in root["builds"]!.AsArray().OfType<JsonObject>())
+        {
+            var vtables = (b["playerVtables"] as JsonArray ?? []).Select(Hex).ToArray();
+            builds.Add(new Fm27BuildProfile(
+                Build: b["build"]?.GetValue<string>() ?? "",
+                Store: b["store"]?.GetValue<string>() ?? "Steam",
+                ModuleName: b["moduleName"]?.GetValue<string>() ?? "game_plugin.dll",
+                PeTimestamp: Hex(b["peTimestamp"]),
+                ImageSize: Hex(b["imageSize"]),
+                GameDateRva: Hex(b["gameDateRva"]),
+                GameDateVtableRva: Hex(b["gameDateVtableRva"]),
+                PlayerListRva: Hex(b["playerListRva"]),
+                PlayerListBeginOffset: Hex(b["playerListBegin"]),
+                PlayerListEndOffset: Hex(b["playerListEnd"]),
+                PlayerVtableRvas: vtables,
+                ClubVtableRva: Hex(b["clubVtableRva"]),
+                ClubFinanceVtableRva: Hex(b["clubFinanceVtableRva"]),
+                NationListRva: Hex(b["nationListRva"]),
+                NationListOffset: Hex(b["nationListOffset"]),
+                CompetitionListRva: Hex(b["competitionListRva"]),
+                CompetitionListOffset: Hex(b["competitionListOffset"]),
+                StadiumListRva: Hex(b["stadiumListRva"]),
+                StadiumListOffset: Hex(b["stadiumListOffset"]),
+                StaffListRva: Hex(b["staffListRva"])));
+        }
+        return new Fm27BuildCatalog(abi, builds);
+    }
+}

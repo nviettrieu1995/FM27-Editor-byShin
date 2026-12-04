@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>ShinryoOrigin.Core</RootNamespace>
+    <AssemblyName>ShinryoOrigin.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\data\fm27-win64-profiles.json" LogicalName="ShinryoOrigin.Core.data.fm27-win64-profiles.json" />
+  </ItemGroup>
+
+</Project>
