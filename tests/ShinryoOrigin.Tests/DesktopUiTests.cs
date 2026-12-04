@@ -228,6 +228,12 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "08-scouting-hub.png"));
 
+            var scoutTabs = scoutingView.GetVisualDescendants().OfType<TabControl>().First();
+            scoutTabs.SelectedIndex = 2;
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "22-scouting-moneyball.png"));
+
             // Render Players Browser (section 0) with Master-Detail PlayerSpotlightCard & Clubs & World (section 1)
             shell.SelectSection(0);
             ForceLayout(shell);
@@ -254,6 +260,11 @@ public class DesktopUiTests
             Assert.NotEmpty(clubsView.GetVisualDescendants().OfType<PlayerPortraitControl>());
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "15-clubs-staff.png"));
+
+            clubTabs.SelectedIndex = 3;
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "23-world-nations.png"));
 
             shell.Close();
             HeadlessDispatcher.Pump();

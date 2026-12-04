@@ -460,7 +460,7 @@ public sealed class TacticsRatingView : UserControl
         string oppShort = oppClub?.ShortName ?? "AVG";
 
         var banner = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), ColumnSpacing = 12 };
-        banner.Children.Add(OriginTheme.Card(Loc.T("YOUR SIDE", "ĐỘI CỦA BẠN"), new StackPanel
+        banner.Children.Add(OriginTheme.HeroCard(Loc.T("YOUR SIDE", "ĐỘI CỦA BẠN"), new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 10,
@@ -472,12 +472,12 @@ public sealed class TacticsRatingView : UserControl
                     VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = myClub.Name, FontSize = 15, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
-                        OriginTheme.Pill($"{mySum.OverallScore:0.0} ({mySum.Grade})", OriginTheme.AccentCyan, 11.5),
+                        new TextBlock { Text = myClub.Name, FontSize = 15.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                        OriginTheme.Pill($"{mySum.OverallScore:0.0} ({mySum.Grade}) · {mySum.FormationName}", OriginTheme.AccentCyan, 11.5),
                     },
                 },
             },
-        }, accentBorder: OriginTheme.AccentCyan));
+        }, OriginTheme.AccentCyan));
 
         var deltaBox = new StackPanel
         {
@@ -493,7 +493,7 @@ public sealed class TacticsRatingView : UserControl
         Grid.SetColumn(deltaBox, 1);
         banner.Children.Add(deltaBox);
 
-        var oppBanner = OriginTheme.Card(Loc.T("OPPONENT", "ĐỐI THỦ"), new StackPanel
+        var oppBanner = OriginTheme.HeroCard(Loc.T("OPPONENT", "ĐỐI THỦ"), new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 10,
@@ -505,12 +505,12 @@ public sealed class TacticsRatingView : UserControl
                     VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = oppName, FontSize = 15, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
-                        OriginTheme.Pill($"{oppSum.OverallScore:0.0} ({oppSum.Grade})", OriginTheme.AccentAmber, 11.5),
+                        new TextBlock { Text = oppName, FontSize = 15.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                        OriginTheme.Pill($"{oppSum.OverallScore:0.0} ({oppSum.Grade}) · {oppSum.FormationName}", OriginTheme.AccentAmber, 11.5),
                     },
                 },
             },
-        }, accentBorder: OriginTheme.AccentAmber);
+        }, OriginTheme.AccentAmber);
         Grid.SetColumn(oppBanner, 2);
         banner.Children.Add(oppBanner);
 
@@ -555,6 +555,59 @@ public sealed class TacticsRatingView : UserControl
             edgeStack.Children.Add(new TextBlock { Text = $"{(myLead ? "✓" : "▲")} {edgeText}", FontSize = 12, Foreground = myLead ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber, TextWrapping = TextWrapping.Wrap });
         }
 
+        Control StarTile(SlotAssignment? pick, IBrush accent)
+        {
+            if (pick?.Starter is not { } st)
+                return new TextBlock { Text = "-", Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+
+            var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+            content.Children.Add(new PlayerPortraitControl(st, accent, 42, showPositionBadge: true));
+            content.Children.Add(SetCol(new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = st.DisplayName, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 5,
+                        Children =
+                        {
+                            new TextBlock { Text = pick.Role.ShortLabel, FontSize = 11, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                            OriginTheme.Pill($"{pick.StarterScore:0.0}", accent, 10),
+                        },
+                    },
+                },
+            }, 1));
+
+            var btn = new Button
+            {
+                Content = content,
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(8, 6),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            };
+            btn.Click += (_, _) => _openPlayer?.Invoke(st);
+            return btn;
+        }
+
+        var myStar = mySum.Picks.Where(x => x.Starter is not null).OrderByDescending(x => x.StarterScore).FirstOrDefault();
+        var oppStar = oppSum.Picks.Where(x => x.Starter is not null).OrderByDescending(x => x.StarterScore).FirstOrDefault();
+        var duelGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), ColumnSpacing = 8 };
+        duelGrid.Children.Add(StarTile(myStar, OriginTheme.AccentCyan));
+        var duelVs = OriginTheme.Pill("VS", OriginTheme.TextMuted, 10);
+        Grid.SetColumn(duelVs, 1);
+        duelGrid.Children.Add(duelVs);
+        var oppTile = StarTile(oppStar, OriginTheme.AccentAmber);
+        Grid.SetColumn(oppTile, 2);
+        duelGrid.Children.Add(oppTile);
+
         var split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.2*,*"), ColumnSpacing = 12 };
         split.Children.Add(OriginTheme.Card($"{myClub.Name} ({mySum.FormationName}) vs {oppName} ({oppSum.FormationName})", list));
         var rightCol = new StackPanel
@@ -564,6 +617,7 @@ public sealed class TacticsRatingView : UserControl
             {
                 OriginTheme.Card(Loc.T("5-Axis Matchup Overlay", "Biểu đồ đối chiếu 5 tuyến"), overlayRadar),
                 OriginTheme.Card(Loc.T("Matchup Edge Summary", "Tóm tắt lợi thế đối đầu"), edgeStack),
+                OriginTheme.Card(Loc.T("Key Star Duel (Best Starter vs Best Starter)", "Màn đối đầu ngôi sao chủ lực"), duelGrid),
             },
         };
         Grid.SetColumn(rightCol, 1);
@@ -760,6 +814,34 @@ public sealed class TacticsRatingView : UserControl
                 },
             };
 
+            Control backupCell;
+            if (pick.Backup is { } bk)
+            {
+                Control bkNameCtrl = _openPlayer is not null
+                    ? new Button
+                    {
+                        Content = bk.DisplayName,
+                        Classes = { "nav-btn" },
+                        Padding = new Thickness(3, 1),
+                        FontSize = 11.5,
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                    }
+                    : new TextBlock { Text = bk.DisplayName, FontSize = 11.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                if (bkNameCtrl is Button bkBtn)
+                {
+                    PlayerEntity targetBk = bk;
+                    bkBtn.Click += (_, _) => _openPlayer?.Invoke(targetBk);
+                }
+                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+                g.Children.Add(bkNameCtrl);
+                g.Children.Add(SetCol(OriginTheme.Pill($"{pick.BackupScore:0.0}", OriginTheme.ScoreBrush(pick.BackupScore), 10), 1));
+                backupCell = g;
+            }
+            else
+            {
+                backupCell = new TextBlock { Text = "-", FontSize = 11.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+            }
+
             var row = new Border
             {
                 Background = OriginTheme.SurfaceBg,
@@ -778,7 +860,7 @@ public sealed class TacticsRatingView : UserControl
                         SetCol(new TextBlock { Text = pick.Role.ShortLabel, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center }, 2),
                         SetCol(fitGauge, 3),
                         SetCol(new TextBlock { Text = traitsSummary, FontSize = 11.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, 4),
-                        SetCol(new TextBlock { Text = $"{pick.Backup?.DisplayName ?? "-"} ({pick.BackupScore:0.0})", FontSize = 11.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, 5),
+                        SetCol(backupCell, 5),
                     },
                 },
             };
@@ -930,7 +1012,7 @@ public sealed class TacticsRatingView : UserControl
 
             var rolesList = new StackPanel { Spacing = 6 };
             foreach (var rf in bestRoleFit)
-                rolesList.Children.Add(MetricBar.Row($"{rf.Role.DisplayName(vi)}", rf.Score, $"{rf.Score:0.0} ({rf.Grade})", 100, OriginTheme.ScoreBrush(rf.Score), 195));
+                rolesList.Children.Add(MetricBar.Row($"{rf.Role.DisplayName(vi)}", rf.Score, $"{rf.Score:0.0} ({rf.Grade})", 100, OriginTheme.ScoreBrush(rf.Score), 235));
 
             var traitsAudit = TraitFitEngine.EvaluateForSlot(p, primarySlot, topRole, mySum.Preset);
             var traitsList = new StackPanel { Spacing = 6 };

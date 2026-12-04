@@ -184,6 +184,9 @@ public sealed class LiveToolsView : UserControl
             },
         });
 
+        freezeCard.MinHeight = 240;
+        ledgerCard.MinHeight = 240;
+
         var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
         bottomRow.Children.Add(freezeCard);
         Grid.SetColumn(ledgerCard, 1);

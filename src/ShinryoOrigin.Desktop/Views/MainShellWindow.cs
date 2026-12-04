@@ -162,7 +162,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v2.1", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v2.2", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -671,7 +671,7 @@ public sealed class MainShellWindow : Window
             ? MediaAssetResolver.CustomDirectory!
             : (gfxCount > 0 ? Loc.T($"Auto-detected {gfxCount} FM graphics folder(s)", $"Tự nhận diện {gfxCount} thư mục ảnh FM") : Loc.T("Built-in Studio Vector Portraits & Crests", "Đang dùng chân dung & crest studio vector nội bộ"));
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v2.1", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v2.2", new StackPanel
         {
             Spacing = 6,
             Children =
