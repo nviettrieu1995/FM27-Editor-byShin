@@ -93,8 +93,15 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "01-tactics-overview.png"));
 
-            // Switch Tactics View inner TabControl to tab 4 (FM27 Deep Analysis & Data Hub), click an instruction tile & toggle Data Hub
+            // Switch Tactics View inner TabControl to tab 1 (Head to Head), verify overlay radar & save PNG
             var innerTabs = tactics.GetVisualDescendants().OfType<TabControl>().First();
+            innerTabs.SelectedIndex = 1;
+            ForceLayout(shell);
+            Assert.NotEmpty(tactics.GetVisualDescendants().OfType<HexRadarChart>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "13-tactics-head-to-head.png"));
+
+            // Switch Tactics View inner TabControl to tab 4 (FM27 Deep Analysis & Data Hub), click an instruction tile & toggle Data Hub
             innerTabs.SelectedIndex = 4;
             ForceLayout(shell);
             var instrTileBtn = tactics.GetVisualDescendants().OfType<Button>()
@@ -132,6 +139,11 @@ public class DesktopUiTests
             ForceLayout(dlg);
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(dlg, Path.Combine(previewDir, "05-candidate-review.png"));
+            var dlgTabs = dlg.GetVisualDescendants().OfType<TabControl>().First();
+            dlgTabs.SelectedIndex = 1;
+            ForceLayout(dlg);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(dlg, Path.Combine(previewDir, "14-candidate-traits.png"));
             dlg.Close();
 
             // Render Live Tools & Calibration Wizard (section 5)
@@ -141,12 +153,19 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "06-live-tools.png"));
 
-            // Render Player Profile Editor (open Pulisic)
+            // Render Player Profile Editor (open Pulisic) + Positions (14) 2D Map
             shell.OpenPlayerProfile(pulisic);
             ForceLayout(shell);
-            Assert.NotEmpty(shell.GetVisualDescendants().OfType<PlayerProfileEditorView>());
+            var ped = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().First();
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "07-player-editor.png"));
+
+            var pedTabs = ped.GetVisualDescendants().OfType<TabControl>().First();
+            pedTabs.SelectedIndex = 1;
+            ForceLayout(shell);
+            Assert.NotEmpty(ped.GetVisualDescendants().OfType<PositionMapControl>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "12-player-positions-map.png"));
 
             // Render Scouting Hub (section 4)
             shell.SelectSection(4);

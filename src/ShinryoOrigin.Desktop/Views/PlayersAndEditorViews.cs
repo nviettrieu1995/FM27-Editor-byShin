@@ -359,8 +359,30 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(pCard, 2);
         attrGrid.Children.Add(pCard);
 
-        // Traits editor
+        // Traits editor with live search + Owned-only filter
+        var traitsSearch = new TextBox { Watermark = Loc.T("Filter traits by name…", "Tìm tên tuyệt kỹ / trait…"), Width = 240, Height = 30 };
+        var ownedOnlyCheck = new CheckBox { Content = Loc.T("Owned only", "Chỉ hiện đã sở hữu"), VerticalAlignment = VerticalAlignment.Center };
+        var traitCountBadge = OriginTheme.Pill($"{EnumCatalog.AllTraits.Count(t => (_player.Traits & t) == t)} / {EnumCatalog.AllTraits.Count}", OriginTheme.AccentCyan, 11.5);
         var traitsWrap = new WrapPanel { ItemSpacing = 10, LineSpacing = 6 };
+        var traitItems = new List<(CheckBox Box, TraitFlag Flag, string En, string Vi)>();
+
+        void RefreshTraitFilter()
+        {
+            string q = traitsSearch.Text?.Trim() ?? "";
+            bool onlyOwned = ownedOnlyCheck.IsChecked == true;
+            int ownedCount = 0;
+            foreach (var (box, flag, en, vn) in traitItems)
+            {
+                bool has = (_player.Traits & flag) == flag;
+                if (has) ownedCount++;
+                bool match = (string.IsNullOrEmpty(q) || en.Contains(q, StringComparison.OrdinalIgnoreCase) || vn.Contains(q, StringComparison.OrdinalIgnoreCase))
+                             && (!onlyOwned || has);
+                box.IsVisible = match;
+            }
+            if (traitCountBadge.Child is TextBlock tb)
+                tb.Text = Loc.T($"{ownedCount} / {EnumCatalog.AllTraits.Count} active", $"{ownedCount} / {EnumCatalog.AllTraits.Count} đang sở hữu");
+        }
+
         foreach (TraitFlag tf in EnumCatalog.AllTraits)
         {
             var (en, vn) = EnumCatalog.TraitName(tf);
@@ -379,9 +401,14 @@ public sealed class PlayerProfileEditorView : UserControl
                     _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
                 else
                     _player.Traits = next;
+                RefreshTraitFilter();
             };
+            traitItems.Add((cb, captured, en, vn));
             traitsWrap.Children.Add(cb);
         }
+        traitsSearch.TextChanged += (_, _) => RefreshTraitFilter();
+        ownedOnlyCheck.IsCheckedChanged += (_, _) => RefreshTraitFilter();
+        RefreshTraitFilter();
 
         // Top 5 Roles + Notes
         var topRolesWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
@@ -415,8 +442,11 @@ public sealed class PlayerProfileEditorView : UserControl
             else _player.Pa = pa;
         };
 
-        // Positions (14) tab
-        var posWrap = new WrapPanel { ItemSpacing = 12, LineSpacing = 8 };
+        // Positions (14) tab with live 2D PositionMapControl
+        var posMap = new PositionMapControl(380);
+        posMap.SetPlayer(_player);
+        var posWrap = new WrapPanel { ItemSpacing = 10, LineSpacing = 8 };
+        var posNuds = new List<(PositionSlot Slot, NumericUpDown Nud, Border Pill)>();
         foreach (PositionSlot slot in Enum.GetValues<PositionSlot>())
         {
             int cur = _player.GetPos(slot);
@@ -426,8 +456,12 @@ public sealed class PlayerProfileEditorView : UserControl
             posNud.ValueChanged += (_, _) =>
             {
                 if (posNud.Value is decimal d)
+                {
                     _player.Positions[(int)capturedSlot] = (byte)Math.Clamp((int)d, 1, 20);
+                    posMap.SetPlayer(_player);
+                }
             };
+            posNuds.Add((capturedSlot, posNud, famPill));
             posWrap.Children.Add(new Border
             {
                 Background = OriginTheme.SurfaceBg,
@@ -438,6 +472,22 @@ public sealed class PlayerProfileEditorView : UserControl
                 Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { famPill, posNud } },
             });
         }
+        var allNaturalBtn = new Button { Content = Loc.T("All Positions Natural (20)", "Đặt tất cả 14 vị trí = 20"), Height = 28 };
+        allNaturalBtn.Click += (_, _) =>
+        {
+            foreach (var (s, nud, _) in posNuds)
+            {
+                _player.Positions[(int)s] = 20;
+                nud.Value = 20;
+            }
+            posMap.SetPlayer(_player);
+            _state.NotifyToast(Loc.T("All 14 positions set to Natural (20).", "Đã đặt cả 14 vị trí lên mức Tự nhiên (20)."));
+        };
+        var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.05*,1.15*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        posSplit.Children.Add(OriginTheme.Card(Loc.T("2D Position Familiarity Pitch", "Bản đồ 14 vị trí trên sân"), posMap));
+        var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity (1-20)", "Chỉnh độ quen 14 vị trí (1-20)"), new StackPanel { Spacing = 10, Children = { allNaturalBtn, posWrap } });
+        Grid.SetColumn(posRightCard, 1);
+        posSplit.Children.Add(posRightCard);
 
         // Bio, Contract & 8 Hidden Personality tab
         var archBadgeHost = new ContentControl();
@@ -534,11 +584,21 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(radarCard, 1);
         topOverviewSplit.Children.Add(radarCard);
 
+        var traitsTabBody = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { traitsSearch, ownedOnlyCheck, traitCountBadge } },
+                traitsWrap,
+            },
+        };
+
         var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrGrid } } });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card(Loc.T("Positional Familiarity (1-20)", "Độ quen 14 vị trí trên sân"), posWrap) } } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = posSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsWrap) } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody) } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Scouting Notes", "Ghi chú"), Content = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { OriginTheme.Card(Loc.T("Saved automatically locally", "Tự động lưu cục bộ"), notesBox) } } });
         tabs.SelectedIndex = 0;
 

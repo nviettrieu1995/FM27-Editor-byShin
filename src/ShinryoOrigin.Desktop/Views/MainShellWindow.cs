@@ -82,10 +82,40 @@ public sealed class MainShellWindow : Window
 
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.K && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            switch (e.Key)
             {
-                _ = OpenQuickJumpAsync();
-                e.Handled = true;
+                case Key.K:
+                    _ = OpenQuickJumpAsync();
+                    e.Handled = true;
+                    break;
+                case Key.Z:
+                    if (State.Ledger.CanUndo)
+                    {
+                        State.Ledger.Undo(State.LiveSession?.Memory);
+                        State.NotifyToast(Loc.T("Undid last memory patch.", "Đã hoàn tác thay đổi gần nhất."));
+                    }
+                    e.Handled = true;
+                    break;
+                case Key.Y:
+                    if (State.Ledger.CanRedo)
+                    {
+                        State.Ledger.Redo(State.LiveSession?.Memory);
+                        State.NotifyToast(Loc.T("Redid memory patch.", "Đã làm lại thay đổi."));
+                    }
+                    e.Handled = true;
+                    break;
+                case Key.S:
+                    int committed = State.Ledger.CommitAll(State.LiveSession?.Memory);
+                    State.NotifyToast(Loc.T($"Saved {committed} edit(s).", $"Đã lưu {committed} thay đổi vào game."));
+                    e.Handled = true;
+                    break;
+                case Key.D1: SelectSection(0); e.Handled = true; break;
+                case Key.D2: SelectSection(1); e.Handled = true; break;
+                case Key.D3: SelectSection(2); e.Handled = true; break;
+                case Key.D4: SelectSection(3); e.Handled = true; break;
+                case Key.D5: SelectSection(4); e.Handled = true; break;
+                case Key.D6: SelectSection(5); e.Handled = true; break;
             }
         };
     }
@@ -123,7 +153,7 @@ public sealed class MainShellWindow : Window
                         LetterSpacing = 0.6,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
-                    OriginTheme.Pill("v1.3", OriginTheme.AccentViolet, 10.5),
+                    OriginTheme.Pill("v1.4", OriginTheme.AccentViolet, 10.5),
                 },
             },
         };
@@ -275,6 +305,15 @@ public sealed class MainShellWindow : Window
         Grid.SetColumn(contentArea, 1);
         body.Children.Add(contentArea);
 
+        var shortcutHint = new TextBlock
+        {
+            Text = Loc.T("Ctrl+K: Search · Ctrl+S: Save · Ctrl+Z/Y: Undo/Redo · Ctrl+1–6: Nav", "Ctrl+K: Tìm · Ctrl+S: Lưu · Ctrl+Z/Y: Hoàn/Làm lại · Ctrl+1–6: Chuyển mục"),
+            FontSize = 11,
+            Foreground = OriginTheme.TextMuted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 14, 0),
+        };
+
         var statusBar = new Border
         {
             Background = OriginTheme.SurfaceBg,
@@ -283,8 +322,8 @@ public sealed class MainShellWindow : Window
             Padding = new Thickness(12, 5),
             Child = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                Children = { _statusText, SetCol(_dirtyBadge, 1) },
+                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+                Children = { _statusText, SetCol(shortcutHint, 1), SetCol(_dirtyBadge, 2) },
             },
         };
 
@@ -303,7 +342,7 @@ public sealed class MainShellWindow : Window
         _playersView = new PlayersBrowserView(State, OpenPlayerProfile);
         _clubsView = new ClubsAndWorldView(State);
         _squadBuilderView = new SquadBuilderView(State, OpenPlayerProfile, () => SelectSection(3));
-        _tacticsView = new TacticsRatingView(State);
+        _tacticsView = new TacticsRatingView(State, OpenPlayerProfile);
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
         _liveToolsView = new LiveToolsView(State);
 
@@ -475,28 +514,45 @@ public sealed class MainShellWindow : Window
         }
     }
 
+    sealed record QuickJumpEntry(bool IsClub, string Tag, string Name, string Detail, string Stat, PlayerEntity? Player, ClubEntity? Club);
+
     async Task OpenQuickJumpAsync()
     {
-        var input = new TextBox { Watermark = Loc.T("Type player or club name…", "Nhập tên cầu thủ hoặc CLB…"), Height = 34 };
-        var list = new ListBox { MaxHeight = 320 };
+        var input = new TextBox { Watermark = Loc.T("Search players or clubs (Enter to open, Esc to close)…", "Tìm nhanh cầu thủ hoặc CLB (Enter mở, Esc đóng)…"), Height = 34 };
+        var list = new ListBox { MaxHeight = 360 };
         void Refresh(string q)
         {
-            var matches = State.World.Players
+            var clubs = State.World.Clubs
+                .Where(c => string.IsNullOrWhiteSpace(q) || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || c.CompetitionName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(c => c.Reputation)
+                .Take(6)
+                .Select(c => new QuickJumpEntry(true, Loc.T("CLUB", "CLB"), c.Name, c.CompetitionName, $"Rep {c.Reputation}", null, c));
+
+            var players = State.World.Players
                 .Where(p => string.IsNullOrWhiteSpace(q) || p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) || p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(p => p.Ca)
-                .Take(25)
-                .ToArray();
-            list.ItemsSource = matches;
+                .Take(22)
+                .Select(p => new QuickJumpEntry(false, p.PrimaryPositionCode(), p.DisplayName, $"{p.ClubName} · {p.AgeAt(State.World.GameDate)}y", $"CA {p.Ca}/PA {p.Pa}", p, null));
+
+            list.ItemsSource = clubs.Concat(players).ToArray();
+            if (list.ItemCount > 0) list.SelectedIndex = 0;
         }
-        list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlayerEntity>((p, _) =>
-            p is null ? new TextBlock() : new TextBlock { Text = $"{p.DisplayName} · {p.PrimaryPositionCode()} · {p.ClubName} (CA {p.Ca})" });
+        list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<QuickJumpEntry>((e, _) =>
+        {
+            if (e is null) return new TextBlock();
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+            row.Children.Add(OriginTheme.Pill(e.Tag, e.IsClub ? OriginTheme.AccentAmber : OriginTheme.AccentCyan, 10.5));
+            row.Children.Add(SetCol(new TextBlock { Text = $"{e.Name} · {e.Detail}", VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis }, 1));
+            row.Children.Add(SetCol(new TextBlock { Text = e.Stat, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center }, 2));
+            return row;
+        });
         input.TextChanged += (_, _) => Refresh(input.Text ?? "");
         Refresh("");
 
         var dlg = new Window
         {
-            Title = Loc.T("Quick Jump", "Tìm nhanh"),
-            Width = 520,
+            Title = Loc.T("Quick Jump · Players & Clubs", "Tìm nhanh · Cầu thủ & CLB"),
+            Width = 580,
             SizeToContent = SizeToContent.Height,
             Background = OriginTheme.CardBg,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -507,9 +563,23 @@ public sealed class MainShellWindow : Window
                 Children = { input, list },
             },
         };
-        list.DoubleTapped += (_, _) =>
+        void ActivateEntry(QuickJumpEntry? entry)
         {
-            if (list.SelectedItem is PlayerEntity p) { OpenPlayerProfile(p); dlg.Close(); }
+            if (entry is null) return;
+            if (entry.Player is { } p) OpenPlayerProfile(p);
+            else if (entry.Club is { } c)
+            {
+                State.SelectedClubId = c.Id;
+                State.NotifyTacticsChanged();
+                SelectSection(1);
+            }
+            dlg.Close();
+        }
+        list.DoubleTapped += (_, _) => ActivateEntry(list.SelectedItem as QuickJumpEntry);
+        dlg.KeyDown += (_, ke) =>
+        {
+            if (ke.Key == Key.Escape) { dlg.Close(); ke.Handled = true; }
+            else if (ke.Key == Key.Enter) { ActivateEntry(list.SelectedItem as QuickJumpEntry ?? (list.ItemsSource as QuickJumpEntry[])?.FirstOrDefault()); ke.Handled = true; }
         };
         await dlg.ShowDialog(this);
     }
