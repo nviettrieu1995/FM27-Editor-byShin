@@ -503,6 +503,7 @@ public class DesktopUiTests
             ForceLayout(shell);
 
             Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Football Manager 27"));
+            Assert.Contains(shell.GetVisualDescendants().OfType<Button>(), b => (b.Content?.ToString() ?? "").Contains("Bắt đầu"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "26-live-waiting-state.png"));
 

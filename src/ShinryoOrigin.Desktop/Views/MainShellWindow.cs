@@ -187,7 +187,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.5.3", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.5.4", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -689,47 +689,20 @@ public sealed class MainShellWindow : Window
             },
         };
 
-        // STEP 3: Unlocked only after FM27 save is loaded -> 3 Primary Tools + quiet secondary row
-        var primaryGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 12 };
-        void AddPrimaryTask(int col, int secIdx, string titleEn, string titleVi, string descEn, string descVi, IBrush accent)
+        // STEP 3: Unlocked only after FM27 save is loaded -> single "Start / Bắt đầu" button into Players page
+        var startBtn = new Button
         {
-            var cardBtn = new Button
-            {
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(14, 12),
-                CornerRadius = new CornerRadius(10),
-                Background = OriginTheme.SurfaceBg,
-                BorderBrush = OriginTheme.BorderSubtle,
-                BorderThickness = new Thickness(1),
-                Content = new StackPanel
-                {
-                    Spacing = 5,
-                    Children =
-                    {
-                        new TextBlock { Text = Loc.T(titleEn, titleVi), FontSize = 14, FontWeight = FontWeight.Bold, Foreground = accent },
-                        new TextBlock { Text = Loc.T(descEn, descVi), FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
-                    },
-                },
-            };
-            cardBtn.Click += (_, _) => EnterSection(secIdx);
-            Grid.SetColumn(cardBtn, col);
-            primaryGrid.Children.Add(cardBtn);
-        }
-        AddPrimaryTask(0, 3, "Tactics & XI", "Đánh giá chiến thuật", "Score your XI lines & upgrade weak spots.", "Chấm điểm đội hình 11 người & điểm mạnh/yếu.", OriginTheme.AccentCyan);
-        AddPrimaryTask(1, 0, "Players & Edit", "Cầu thủ & Sửa chỉ số", "Search players, edit CA/PA & save to game.", "Tìm nhanh, sửa CA/PA, chỉ số & lưu vào game.", OriginTheme.AccentEmerald);
-        AddPrimaryTask(2, 4, "Scouting Hub", "Tuyển trạch", "Find U21 wonderkids & Moneyball value.", "Săn thần đồng U21 & mục tiêu giá hời.", OriginTheme.AccentAmber);
-
-        Button SecondaryLink(string en, string vi, int secIdx)
-        {
-            var b = new Button { Content = Loc.T(en, vi), Height = 26, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
-            b.Click += (_, _) => EnterSection(secIdx);
-            return b;
-        }
-
+            Content = Loc.T("Start →", "Bắt đầu →"),
+            Classes = { "accent" },
+            Height = 36,
+            MinWidth = 128,
+            FontWeight = FontWeight.Bold,
+            IsEnabled = step3Active,
+        };
+        startBtn.Click += (_, _) => EnterSection(0);
         var autoEnterCheck = new CheckBox
         {
-            Content = Loc.T("Enter workspace automatically after loading FM27 next time", "Lần sau tự vào thẳng bảng làm việc sau khi nạp xong FM27"),
+            Content = Loc.T("Open Players page automatically after loading FM27 next time", "Lần sau tự vào thẳng trang Cầu thủ sau khi nạp xong FM27"),
             IsChecked = State.Preferences.OnboardingCompleted,
             FontSize = 11.5,
             Foreground = OriginTheme.TextMuted,
@@ -740,6 +713,28 @@ public sealed class MainShellWindow : Window
             State.Preferences.Save();
         };
 
+        var step3Header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 12,
+            Children =
+            {
+                OriginTheme.Pill(Loc.T("Step 3", "Bước 3"), step3Active ? OriginTheme.AccentCyan : OriginTheme.TextMuted, 11),
+                SetCol(new TextBlock
+                {
+                    Text = step3Active
+                        ? Loc.T("Data ready — open the Players workspace.", "Dữ liệu đã sẵn sàng — bấm Bắt đầu để vào trang Cầu thủ.")
+                        : Loc.T("Unlocks after connecting your FM27 save.", "Tự mở khóa sau khi kết nối xong dữ liệu FM27."),
+                    FontSize = 13,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OriginTheme.TextPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                }, 1),
+                SetCol(startBtn, 2),
+            },
+        };
+
         var step3Card = new Border
         {
             Background = OriginTheme.CardBg,
@@ -747,48 +742,12 @@ public sealed class MainShellWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(18, 16),
-            Opacity = step3Active ? 1.0 : 0.30,
+            Opacity = step3Active ? 1.0 : 0.40,
             IsHitTestVisible = step3Active,
             Child = new StackPanel
             {
-                Spacing = 12,
-                Children =
-                {
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 8,
-                        Children =
-                        {
-                            OriginTheme.Pill(Loc.T("Step 3 · Start", "Bước 3 · Bắt đầu"), step3Active ? OriginTheme.AccentCyan : OriginTheme.TextMuted, 11),
-                            new TextBlock
-                            {
-                                Text = step3Active
-                                    ? Loc.T("Choose what you want to do first:", "Dữ liệu đã sẵn sàng — chọn công việc chính:")
-                                    : Loc.T("Unlocks after connecting your FM27 save.", "Tự mở khóa sau khi kết nối xong dữ liệu FM27."),
-                                FontSize = 13,
-                                FontWeight = FontWeight.SemiBold,
-                                Foreground = OriginTheme.TextPrimary,
-                                VerticalAlignment = VerticalAlignment.Center,
-                            },
-                        },
-                    },
-                    primaryGrid,
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 6,
-                        Opacity = 0.85,
-                        Children =
-                        {
-                            new TextBlock { Text = Loc.T("Other tools:", "Công cụ phụ:"), FontSize = 11.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
-                            SecondaryLink("Squad Builder", "Xếp đội hình", 2),
-                            SecondaryLink("Clubs & Finances", "CLB & Tài chính", 1),
-                            SecondaryLink("Live Freezer", "Công cụ Live", 5),
-                        },
-                    },
-                    autoEnterCheck,
-                },
+                Spacing = 10,
+                Children = { step3Header, autoEnterCheck },
             },
         };
 
@@ -839,7 +798,10 @@ public sealed class MainShellWindow : Window
 
             State.ApplyLiveWorld(session, world);
             if (State.Preferences.OnboardingCompleted)
+            {
                 _hasEnteredWorkspace = true;
+                _activeSectionIdx = 0;
+            }
             SelectSection(_activeSectionIdx);
             RefreshStatusBar();
             State.NotifyToast(Loc.T(
@@ -1079,7 +1041,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.5.3", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.5.4", new StackPanel
         {
             Spacing = 6,
             Children =
