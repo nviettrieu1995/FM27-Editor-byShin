@@ -1400,12 +1400,50 @@ public sealed class PlayerProfileEditorView : UserControl
             else _player.Pa = pa;
         };
 
-        // Positions (14) tab with live 2D PositionMapControl
+        // Positions (14) tab with live 2D PositionMapControl & 4-zone Tactical Matrix
         var posMap = new PositionMapControl(376, 458);
         posMap.SetPlayer(_player);
-        var posWrap = new WrapPanel { ItemSpacing = 10, LineSpacing = 8 };
         var naturalSummaryWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-        var posNuds = new List<(PositionSlot Slot, NumericUpDown Nud, Border Pill)>();
+        var posSyncCallbacks = new Dictionary<PositionSlot, Action<byte>>();
+
+        static (IBrush Text, IBrush Fill, IBrush Border, FontWeight Weight) PosFamStyle(int v)
+        {
+            if (v >= 18)
+            {
+                var c = OriginTheme.AccentEmerald.Color;
+                return (OriginTheme.AccentEmerald, new SolidColorBrush(c, 0.18), new SolidColorBrush(c, 0.62), FontWeight.Bold);
+            }
+            if (v >= 15)
+            {
+                var c = OriginTheme.AccentCyan.Color;
+                return (OriginTheme.AccentCyan, new SolidColorBrush(c, 0.14), new SolidColorBrush(c, 0.48), FontWeight.SemiBold);
+            }
+            if (v >= 11)
+            {
+                var c = OriginTheme.AccentAmber.Color;
+                return (OriginTheme.AccentAmber, new SolidColorBrush(c, 0.12), new SolidColorBrush(c, 0.42), FontWeight.SemiBold);
+            }
+            return (OriginTheme.TextMuted, OriginTheme.SurfaceBg, OriginTheme.BorderSubtle, FontWeight.Normal);
+        }
+
+        static string PositionShortLabel(PositionSlot slot, bool isVi) => slot switch
+        {
+            PositionSlot.Goalkeeper => isVi ? "Thủ môn" : "Goalkeeper",
+            PositionSlot.DefenderLeft => isVi ? "Hậu vệ trái" : "Left Back",
+            PositionSlot.DefenderCentral => isVi ? "Trung vệ" : "Centre Back",
+            PositionSlot.DefenderRight => isVi ? "Hậu vệ phải" : "Right Back",
+            PositionSlot.WingBackLeft => isVi ? "Chạy cánh trái (WBL)" : "Left Wing-Back",
+            PositionSlot.WingBackRight => isVi ? "Chạy cánh phải (WBR)" : "Right Wing-Back",
+            PositionSlot.DefensiveMidfielder => isVi ? "Tiền vệ trụ" : "Defensive Mid",
+            PositionSlot.MidfielderLeft => isVi ? "Tiền vệ trái" : "Left Mid",
+            PositionSlot.MidfielderCentral => isVi ? "Tiền vệ trung tâm" : "Central Mid",
+            PositionSlot.MidfielderRight => isVi ? "Tiền vệ phải" : "Right Mid",
+            PositionSlot.AttackingMidLeft => isVi ? "Tiền đạo cánh trái" : "Attacking Mid L",
+            PositionSlot.AttackingMidCentral => isVi ? "Hộ công trung lộ" : "Attacking Mid C",
+            PositionSlot.AttackingMidRight => isVi ? "Tiền đạo cánh phải" : "Attacking Mid R",
+            PositionSlot.Striker => isVi ? "Tiền đạo cắm" : "Striker",
+            _ => slot.ToString(),
+        };
 
         void RefreshNaturalSummary()
         {
@@ -1413,52 +1451,187 @@ public sealed class PlayerProfileEditorView : UserControl
             var nat = Enum.GetValues<PositionSlot>().Where(sl => _player.GetPos(sl) >= 18).ToArray();
             if (nat.Length == 0)
             {
-                naturalSummaryWrap.Children.Add(OriginTheme.Pill(Loc.T("None >= 18", "Chưa có vị trí >= 18"), OriginTheme.TextMuted, 11));
+                naturalSummaryWrap.Children.Add(OriginTheme.Pill(Loc.T("None ≥ 18", "Chưa có vị trí ≥ 18"), OriginTheme.TextMuted, 11));
                 return;
             }
             foreach (var sl in nat)
                 naturalSummaryWrap.Children.Add(OriginTheme.Pill($"{EnumCatalog.ShortPosCode(sl)} · {_player.GetPos(sl)}", OriginTheme.AccentEmerald, 11));
         }
 
-        foreach (PositionSlot slot in Enum.GetValues<PositionSlot>())
+        Control BuildPosRow(PositionSlot slot, int rowIdx)
         {
-            int cur = _player.GetPos(slot);
-            var famPill = OriginTheme.Pill(EnumCatalog.ShortPosCode(slot), OriginTheme.ScoreBrush(cur * 5.0), 11.5);
-            var posNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = cur, FormatString = "0", Width = 54, Height = 28, MinHeight = 28, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2) };
-            PositionSlot capturedSlot = slot;
-            void RefreshPosPill(byte v)
+            int cur = Math.Clamp(_player.GetPos(slot), 1, 20);
+            var st = PosFamStyle(cur);
+
+            var codeBtn = new Button
             {
-                var br = OriginTheme.ScoreBrush(v * 5.0);
-                var col = ((SolidColorBrush)br).Color;
-                famPill.Background = new SolidColorBrush(col, 0.14);
-                famPill.BorderBrush = new SolidColorBrush(col, 0.55);
-                if (famPill.Child is TextBlock tb) tb.Foreground = br;
-            }
-            posNud.ValueChanged += (_, _) =>
-            {
-                if (posNud.Value is decimal d)
-                {
-                    byte v = (byte)Math.Clamp((int)d, 1, 20);
-                    if (_state.LiveSession is not null)
-                        _state.LiveSession.WritePlayerPosition(_player, _state.Ledger, capturedSlot, v);
-                    else
-                        _player.Positions[(int)capturedSlot] = v;
-                    RefreshPosPill(v);
-                    posMap.SetPlayer(_player);
-                    RefreshNaturalSummary();
-                }
+                Content = EnumCatalog.ShortPosCode(slot),
+                Height = 23,
+                MinHeight = 23,
+                Width = 48,
+                Padding = new Thickness(4, 1),
+                CornerRadius = new CornerRadius(5),
+                FontSize = 11,
+                FontWeight = FontWeight.Bold,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Foreground = st.Text,
+                Background = st.Fill,
+                BorderBrush = st.Border,
+                BorderThickness = new Thickness(1),
             };
-            posNuds.Add((capturedSlot, posNud, famPill));
-            posWrap.Children.Add(new Border
+            ToolTip.SetTip(codeBtn, Loc.T("Click to toggle 20 ↔ 1", "Bấm để bật/tắt nhanh 20 ↔ 1"));
+
+            var labelBlock = new TextBlock
+            {
+                Text = PositionShortLabel(slot, vi),
+                FontSize = OriginTheme.TypeSm,
+                Foreground = cur >= 15 ? OriginTheme.TextPrimary : OriginTheme.TextSecondary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+
+            var barHost = new ContentControl
+            {
+                Width = 42,
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = new MetricBar(cur, 20, st.Text) { Width = 42, Height = 4 },
+            };
+
+            var numBox = new TextBox
+            {
+                Text = cur.ToString(),
+                Classes = { "attr-num" },
+                FontSize = OriginTheme.TypeBody,
+                FontWeight = st.Weight,
+                Foreground = st.Text,
+                TextAlignment = TextAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                MaxLength = 2,
+                Width = 42,
+                Height = 22,
+                MinHeight = 22,
+            };
+            var numBadge = new Border
+            {
+                Width = 46,
+                Height = 24,
+                CornerRadius = new CornerRadius(5),
+                Background = st.Fill,
+                BorderBrush = st.Border,
+                BorderThickness = new Thickness(1),
+                Child = numBox,
+            };
+
+            void ApplyVisual(byte v)
+            {
+                int val = Math.Clamp((int)v, 1, 20);
+                var nst = PosFamStyle(val);
+                codeBtn.Foreground = nst.Text;
+                codeBtn.Background = nst.Fill;
+                codeBtn.BorderBrush = nst.Border;
+                labelBlock.Foreground = val >= 15 ? OriginTheme.TextPrimary : OriginTheme.TextSecondary;
+                barHost.Content = new MetricBar(val, 20, nst.Text) { Width = 42, Height = 4 };
+                numBox.Text = val.ToString();
+                numBox.Foreground = nst.Text;
+                numBox.FontWeight = nst.Weight;
+                numBadge.Background = nst.Fill;
+                numBadge.BorderBrush = nst.Border;
+            }
+            posSyncCallbacks[slot] = ApplyVisual;
+
+            void CommitValue(byte v)
+            {
+                byte clamped = Math.Clamp(v, (byte)1, (byte)20);
+                if (_state.LiveSession is not null)
+                    _state.LiveSession.WritePlayerPosition(_player, _state.Ledger, slot, clamped);
+                else
+                    _player.Positions[(int)slot] = clamped;
+                ApplyVisual(clamped);
+                posMap.SetPlayer(_player);
+                RefreshNaturalSummary();
+            }
+
+            codeBtn.Click += (_, _) =>
+            {
+                byte next = _player.GetPos(slot) >= 18 ? (byte)1 : (byte)20;
+                CommitValue(next);
+            };
+
+            void ParseAndCommit()
+            {
+                if (int.TryParse(numBox.Text?.Trim(), out int parsed))
+                    CommitValue((byte)Math.Clamp(parsed, 1, 20));
+                else
+                    numBox.Text = Math.Clamp(_player.GetPos(slot), 1, 20).ToString();
+            }
+
+            numBox.LostFocus += (_, _) => ParseAndCommit();
+            numBox.KeyDown += (_, e) =>
+            {
+                int curVal = Math.Clamp(_player.GetPos(slot), 1, 20);
+                if (e.Key == Key.Enter) { ParseAndCommit(); e.Handled = true; }
+                else if (e.Key == Key.Up) { CommitValue((byte)Math.Min(20, curVal + 1)); e.Handled = true; }
+                else if (e.Key == Key.Down) { CommitValue((byte)Math.Max(1, curVal - 1)); e.Handled = true; }
+            };
+
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("50,*,42,46"),
+                ColumnSpacing = 8,
+                Children = { codeBtn },
+            };
+            Grid.SetColumn(labelBlock, 1); row.Children.Add(labelBlock);
+            Grid.SetColumn(barHost, 2); row.Children.Add(barHost);
+            Grid.SetColumn(numBadge, 3); row.Children.Add(numBadge);
+
+            return new Border
+            {
+                Height = 32,
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 2),
+                Background = rowIdx % 2 == 1
+                    ? new SolidColorBrush(OriginTheme.IsDark ? Colors.White : Color.Parse("#0F172A"), OriginTheme.IsDark ? 0.025 : 0.03)
+                    : Brushes.Transparent,
+                Child = row,
+            };
+        }
+
+        Border BuildZoneCard(string titleEn, string titleVi, IBrush accent, PositionSlot[] zoneSlots, Control? extraFooter = null)
+        {
+            var sp = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = $"{Loc.T(titleEn, titleVi)} ({zoneSlots.Length})".ToUpperInvariant(),
+                        FontSize = 10.5,
+                        FontWeight = FontWeight.Bold,
+                        LetterSpacing = 0.6,
+                        Foreground = accent,
+                        Margin = new Thickness(4, 0, 0, 2),
+                    },
+                },
+            };
+            for (int i = 0; i < zoneSlots.Length; i++)
+                sp.Children.Add(BuildPosRow(zoneSlots[i], i));
+            if (extraFooter is not null)
+                sp.Children.Add(extraFooter);
+
+            return new Border
             {
                 Background = OriginTheme.SurfaceBg,
                 BorderBrush = OriginTheme.BorderSubtle,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(8, 6),
-                Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { famPill, posNud } },
-            });
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 10),
+                Child = sp,
+            };
         }
+
         RefreshNaturalSummary();
 
         void ApplyPosPreset(IEnumerable<PositionSlot> slots, string toastEn, string toastVi)
@@ -1469,15 +1642,15 @@ public sealed class PlayerProfileEditorView : UserControl
                     _state.LiveSession.WritePlayerPosition(_player, _state.Ledger, sl, 20);
                 else
                     _player.Positions[(int)sl] = 20;
-                var match = posNuds.FirstOrDefault(x => x.Slot == sl);
-                if (match.Nud is not null) match.Nud.Value = 20;
+                if (posSyncCallbacks.TryGetValue(sl, out var sync))
+                    sync(20);
             }
             posMap.SetPlayer(_player);
             RefreshNaturalSummary();
             _state.NotifyToast(Loc.T(toastEn, toastVi));
         }
 
-        var allNaturalBtn = new Button { Content = Loc.T("All Positions Natural (20)", "Đặt tất cả 14 vị trí = 20"), Height = 28, Classes = { "accent" } };
+        var allNaturalBtn = new Button { Content = Loc.T("All 14 = 20", "Đặt tất cả = 20"), Height = 28, Classes = { "accent" } };
         allNaturalBtn.Click += (_, _) => ApplyPosPreset(Enum.GetValues<PositionSlot>(), "All 14 positions set to Natural (20).", "Đã đặt cả 14 vị trí lên mức Tự nhiên (20).");
 
         var presetFront3Btn = new Button { Content = Loc.T("Front 3 (AML/ST/AMR)", "Bộ ba công (AML/ST/AMR)"), Classes = { "chip" }, Height = 26 };
@@ -1486,29 +1659,73 @@ public sealed class PlayerProfileEditorView : UserControl
         var presetMidBtn = new Button { Content = Loc.T("Midfield Trio (DM/MC/AMC)", "Tuyến giữa (DM/MC/AMC)"), Classes = { "chip" }, Height = 26 };
         presetMidBtn.Click += (_, _) => ApplyPosPreset([PositionSlot.DefensiveMidfielder, PositionSlot.MidfielderCentral, PositionSlot.AttackingMidCentral], "Midfield trio set to 20.", "Đã đặt DM/MC/AMC = 20.");
 
-        var presetBackBtn = new Button { Content = Loc.T("Back 4 (DL/DC/DR)", "Hàng thủ (DL/DC/DR)"), Classes = { "chip" }, Height = 26 };
+        var presetBackBtn = new Button { Content = Loc.T("Back Line (DL/DC/DR)", "Hàng thủ (DL/DC/DR)"), Classes = { "chip" }, Height = 26 };
         presetBackBtn.Click += (_, _) => ApplyPosPreset([PositionSlot.DefenderLeft, PositionSlot.DefenderCentral, PositionSlot.DefenderRight], "Back line set to 20.", "Đã đặt DL/DC/DR = 20.");
 
         var presetWbBtn = new Button { Content = Loc.T("Wingbacks (WBL/WBR)", "Hậu vệ biên (WBL/WBR)"), Classes = { "chip" }, Height = 26 };
         presetWbBtn.Click += (_, _) => ApplyPosPreset([PositionSlot.WingBackLeft, PositionSlot.WingBackRight], "Wingbacks set to 20.", "Đã đặt WBL/WBR = 20.");
 
-        var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
-        posSplit.Children.Add(OriginTheme.Card(Loc.T("2D Position Familiarity Pitch", "Bản đồ 14 vị trí trên sân"), posMap));
-        var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity (1-20)", "Chỉnh độ quen 14 vị trí (1-20)"), new StackPanel
+        var zoneGrid = new Grid
         {
-            Spacing = 10,
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            ColumnSpacing = 12,
+            RowSpacing = 12,
+        };
+        var attackCard = BuildZoneCard("Attacking Line", "Hàng công", OriginTheme.AccentEmerald,
+            [PositionSlot.Striker, PositionSlot.AttackingMidLeft, PositionSlot.AttackingMidCentral, PositionSlot.AttackingMidRight]);
+        var midCard = BuildZoneCard("Midfield", "Tuyến giữa", OriginTheme.AccentCyan,
+            [PositionSlot.MidfielderCentral, PositionSlot.DefensiveMidfielder, PositionSlot.MidfielderLeft, PositionSlot.MidfielderRight]);
+        var defCard = BuildZoneCard("Defence", "Hàng thủ", OriginTheme.AccentAmber,
+            [PositionSlot.DefenderCentral, PositionSlot.DefenderLeft, PositionSlot.DefenderRight, PositionSlot.WingBackLeft, PositionSlot.WingBackRight]);
+        var gkSummaryFooter = new StackPanel
+        {
+            Spacing = 8,
+            Margin = new Thickness(2, 8, 2, 0),
             Children =
             {
-                allNaturalBtn,
-                posWrap,
                 OriginTheme.SectionDivider(),
-                new TextBlock { Text = Loc.T("QUICK POSITIONAL PRESETS", "MẪU VỊ TRÍ NHANH"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentCyan },
-                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { presetFront3Btn, presetMidBtn, presetBackBtn, presetWbBtn } },
-                OriginTheme.SectionDivider(),
-                new TextBlock { Text = Loc.T("NATURAL POSITIONS (18–20)", "VỊ TRÍ SỞ TRƯỜNG (18–20)"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentEmerald },
+                new TextBlock { Text = Loc.T("NATURAL POSITIONS (18–20)", "VỊ TRÍ SỞ TRƯỜNG (18–20)"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.6, Foreground = OriginTheme.AccentEmerald },
                 naturalSummaryWrap,
+                new TextBlock
+                {
+                    Text = Loc.T("Tip: Click any position badge (ST, MC…) to toggle 20 ↔ 1, or type 1–20 directly.", "Mẹo: Bấm thẳng mã vị trí (ST, MC…) để bật/tắt 20, hoặc gõ số 1–20 trực tiếp."),
+                    FontSize = OriginTheme.TypeXs,
+                    Foreground = OriginTheme.TextMuted,
+                    TextWrapping = TextWrapping.Wrap,
+                },
             },
-        });
+        };
+        var gkCard = BuildZoneCard("Goalkeeper", "Thủ môn", OriginTheme.AccentViolet, [PositionSlot.Goalkeeper], gkSummaryFooter);
+
+        zoneGrid.Children.Add(attackCard);
+        Grid.SetColumn(midCard, 1); zoneGrid.Children.Add(midCard);
+        Grid.SetRow(defCard, 1); zoneGrid.Children.Add(defCard);
+        Grid.SetRow(gkCard, 1); Grid.SetColumn(gkCard, 1); zoneGrid.Children.Add(gkCard);
+
+        var posPresetBar = new WrapPanel
+        {
+            ItemSpacing = 6,
+            LineSpacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Quick Presets:", "Mẫu nhanh:"), FontSize = OriginTheme.TypeSm, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) },
+                presetFront3Btn, presetMidBtn, presetBackBtn, presetWbBtn,
+            },
+        };
+
+        var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
+        posSplit.Children.Add(OriginTheme.Card(Loc.T("2D Position Familiarity Pitch", "Bản đồ 14 vị trí trên sân"), posMap));
+        var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity (1–20)", "Chỉnh độ quen 14 vị trí (1–20)"), new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                posPresetBar,
+                zoneGrid,
+            },
+        }, allNaturalBtn);
         Grid.SetColumn(posRightCard, 1);
         posSplit.Children.Add(posRightCard);
 

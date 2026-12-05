@@ -187,7 +187,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.4.2", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.4.3", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -1079,7 +1079,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.4.2", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.4.3", new StackPanel
         {
             Spacing = 6,
             Children =
