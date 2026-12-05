@@ -326,6 +326,14 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "26-regen-golden-gen.png"));
 
+            regenView.SelectTab(1);
+            ForceLayout(shell);
+            var wkCombo = regenView.GetVisualDescendants().OfType<ComboBox>().First(c => c.SelectedItem is PlayerEntity);
+            Assert.IsType<PlayerEntity>(wkCombo.SelectedItem);
+            Assert.False(string.IsNullOrWhiteSpace(((PlayerEntity)wkCombo.SelectedItem!).DisplayName));
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "26b-regen-make-wonderkid.png"));
+
             regenView.SelectTab(2);
             ForceLayout(shell);
             var genNgBtn = regenView.GetVisualDescendants().OfType<Button>().First(b => (b.Content?.ToString() ?? "").Contains("Tạo Database Newgen") || (b.Content?.ToString() ?? "").Contains("Generate Newgen"));

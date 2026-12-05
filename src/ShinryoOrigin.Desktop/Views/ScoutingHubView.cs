@@ -294,13 +294,13 @@ public sealed class ScoutingHubView : UserControl
             IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true,
             RowHeight = 36, MinHeight = 290, BorderThickness = new Thickness(0),
         };
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), Width = new DataGridLength(60) });
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(ScoutRowVm.PlayerText)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 128 });
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(ScoutRowVm.Age), 58));
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), Width = new DataGridLength(64) });
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(ScoutRowVm.PlayerText)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 122 });
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(ScoutRowVm.Age), 62));
         scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(ScoutRowVm.Club)), Width = new DataGridLength(78) });
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(148) });
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 78));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 112));
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(144) });
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 76));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 108));
         scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Con/Big/Inj", "ỔĐ/TL/CT"), nameof(ScoutRowVm.HiddenText), 78));
 
         var scatterChart = new PlayerScoutScatterChart();

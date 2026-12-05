@@ -31,9 +31,9 @@ public sealed class MakeWonderkidDialog : Window
 
         Title = Loc.T($"Make Wonderkid — {player.DisplayName}", $"Biến thành Wonderkid — {player.DisplayName}");
         Width = 840;
-        Height = 710;
+        Height = 760;
         MinWidth = 760;
-        MinHeight = 640;
+        MinHeight = 680;
         Background = OriginTheme.CanvasBg;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
@@ -52,7 +52,7 @@ public sealed class MakeWonderkidDialog : Window
             Watermark = Loc.T($"Filter {LegendCatalog.All.Count} legends by name, role, club or nation…", $"Tìm {LegendCatalog.All.Count} huyền thoại theo tên, vai trò, CLB hoặc quốc gia…"),
             Height = 32,
         };
-        var legendList = new ListBox { Height = 162 };
+        var legendList = new ListBox { Height = 136 };
         var legendSection = new StackPanel { Spacing = 8 };
         var previewCard = new Border
         {
@@ -63,11 +63,11 @@ public sealed class MakeWonderkidDialog : Window
             Padding = new Thickness(14, 12),
         };
 
-        var keepPosCheck = new CheckBox { Content = Loc.T("Keep player's current positions", "Giữ vị trí thi đấu gốc của cầu thủ"), IsChecked = false };
-        var applyTraitsCheck = new CheckBox { Content = Loc.T("Apply signature FM27 Traits", "Gán bộ Tuyệt kỹ (Traits) chuẩn huyền thoại"), IsChecked = true };
-        var optPersCheck = new CheckBox { Content = Loc.T("Optimize Professionalism & Hidden stats", "Tối ưu Tính cách & chỉ số ẩn (Chuyên nghiệp/Ổn định)"), IsChecked = true };
-        var twoFootedCheck = new CheckBox { Content = Loc.T("Both Feet 20/20", "Thuận cả hai chân (20/20)"), IsChecked = false };
-        var starterCaCheck = new CheckBox { Content = Loc.T("Boost CA for immediate 1st-team starter", "Đẩy CA lên mức đá chính ngay lập tức"), IsChecked = false };
+        var keepPosCheck = new CheckBox { Content = Loc.T("Keep original positions", "Giữ vị trí thi đấu gốc"), IsChecked = false };
+        var applyTraitsCheck = new CheckBox { Content = Loc.T("Apply signature FM27 Traits", "Gán bộ Traits chuẩn huyền thoại"), IsChecked = true };
+        var optPersCheck = new CheckBox { Content = Loc.T("Optimize Hidden Personality", "Tối ưu Tính cách & chỉ số ẩn"), IsChecked = true };
+        var twoFootedCheck = new CheckBox { Content = Loc.T("Both Feet 20/20", "Thuận 2 chân (20/20)"), IsChecked = false };
+        var starterCaCheck = new CheckBox { Content = Loc.T("Immediate 1st-Team CA", "Đá chính ngay (tăng CA)"), IsChecked = false };
 
         void RefreshTierUi()
         {
@@ -369,11 +369,20 @@ public sealed class MakeWonderkidDialog : Window
                             new StackPanel { Spacing = 6, Children = { tierChipsWrap, tierDescText } },
                             legendSection,
                             previewCard,
-                            new WrapPanel
+                            new Grid
                             {
-                                ItemSpacing = 14,
-                                LineSpacing = 6,
-                                Children = { keepPosCheck, applyTraitsCheck, optPersCheck, twoFootedCheck, starterCaCheck },
+                                ColumnDefinitions = new ColumnDefinitions("*,*"),
+                                RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+                                ColumnSpacing = 12,
+                                RowSpacing = 6,
+                                Children =
+                                {
+                                    applyTraitsCheck,
+                                    SetCol(twoFootedCheck, 1),
+                                    SetRow(optPersCheck, 1),
+                                    SetRow(SetCol(starterCaCheck, 1), 1),
+                                    SetRow(keepPosCheck, 2),
+                                },
                             },
                         },
                     },

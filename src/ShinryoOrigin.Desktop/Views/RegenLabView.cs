@@ -13,13 +13,18 @@ namespace ShinryoOrigin.Desktop.Views;
 
 /// <summary>
 /// Section 6: Regen Lab &amp; Academy Studio — Random Golden Generation (Club / Domestic),
-/// Wonderkid Forge (Tier C-SS &amp; 64 Legends + exact Traits), and Newgen Database (~30% Legend Descendants).
+/// Make Wonderkid Studio (Tier C-SS &amp; 64 Legends + exact Traits), and Newgen Database (~30% Legend Descendants).
 /// </summary>
 public sealed class RegenLabView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity> _openPlayer;
-    readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = OriginTheme.GridGutter };
+    readonly StackPanel _headerPills = new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 8,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
 
     TabControl _tabs = new();
     int _savedTabIndex;
@@ -64,12 +69,8 @@ public sealed class RegenLabView : UserControl
         if (_tabChangedHandler is not null)
             _tabs.SelectionChanged -= _tabChangedHandler;
 
-        RefreshKpis();
+        RefreshHeaderPills();
 
-        // ============================================================
-        // TAB 0: GOLDEN GENERATION (CLUB OR DOMESTIC NATION)
-        // ============================================================
-        GoldenGenScope ggScope = GoldenGenScope.Club;
         var clubs = _state.TopClubsForPicker(250);
         var nations = _state.World.Players
             .Select(p => p.NationalityName)
@@ -80,12 +81,57 @@ public sealed class RegenLabView : UserControl
         if (nations.Length == 0)
             nations = ["Italy", "England", "Spain", "France", "Germany", "Brazil", "Argentina", "Holland", "Portugal"];
 
+        Control goldenGenBody = BuildGoldenGenTab(clubs, nations, vi);
+        Control makeWonderkidBody = BuildMakeWonderkidTab(vi);
+        Control newgenBody = BuildNewgenTab(nations, vi);
+
+        _tabs = new TabControl
+        {
+            Items =
+            {
+                new TabItem { Header = Loc.T("Golden Generation (Club / Nation)", "Thế hệ Vàng (CLB / Quốc gia)"), Content = goldenGenBody },
+                new TabItem { Header = Loc.T("Make Wonderkid (C–SS)", "Make Wonderkid (C–SS)"), Content = makeWonderkidBody },
+                new TabItem { Header = Loc.T("Newgen DB & Descendants (30%)", "Database Newgen & Hậu duệ (30%)"), Content = newgenBody },
+            },
+        };
+        if (_savedTabIndex >= 0 && _savedTabIndex < 3)
+            _tabs.SelectedIndex = _savedTabIndex;
+        _tabChangedHandler = (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, _tabs) && _tabs.SelectedIndex >= 0)
+                _savedTabIndex = _tabs.SelectedIndex;
+        };
+        _tabs.SelectionChanged += _tabChangedHandler;
+
+        Content = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = OriginTheme.PageMargin,
+                Spacing = 12,
+                Children =
+                {
+                    OriginTheme.PageHeader(
+                        Loc.T("Regen Lab, Make Wonderkid & Legend Legacy", "Lò Đào tạo, Make Wonderkid & Di sản Huyền thoại"),
+                        Loc.T(
+                            $"Forge Golden Generations, upgrade players via {LegendCatalog.All.Count} Football Legends & 63 Traits, and manage custom Newgens.",
+                            $"Tạo Thế hệ Vàng, nâng cấp cầu thủ chuẩn {LegendCatalog.All.Count} Huyền thoại (đủ Traits) & quản lý Database Newgen."),
+                        _headerPills),
+                    _tabs,
+                },
+            },
+        };
+    }
+
+    Control BuildGoldenGenTab(IReadOnlyList<ClubEntity> clubs, string[] nations, bool vi)
+    {
+        GoldenGenScope ggScope = GoldenGenScope.Club;
         var ggScopeWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
         var ggClubCombo = new ComboBox
         {
             ItemsSource = clubs,
             SelectedItem = _state.TargetClub ?? clubs.FirstOrDefault(),
-            MinWidth = 210,
+            MinWidth = 220,
             Height = 32,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
                 new TextBlock { Text = c is null ? "" : $"{c.Name} ({c.NationName})" }),
@@ -94,13 +140,14 @@ public sealed class RegenLabView : UserControl
         {
             ItemsSource = nations,
             SelectedItem = _state.TargetClub is { NationName.Length: > 0 } tc && nations.Contains(tc.NationName) ? tc.NationName : nations.FirstOrDefault(),
-            MinWidth = 175,
+            MinWidth = 180,
             Height = 32,
             IsVisible = false,
         };
-        var ggCountBox = new NumericUpDown { Minimum = 2, Maximum = 15, Value = 5, FormatString = "0", Width = 66, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        var ggAgeBox = new NumericUpDown { Minimum = 17, Maximum = 23, Value = 21, FormatString = "0", Width = 66, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        var ggLegendPctBox = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 10, Value = 60, FormatString = "0", Width = 68, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+
+        var ggCountBox = new NumericUpDown { Minimum = 2, Maximum = 15, Value = 5, FormatString = "0", Width = 62, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ggAgeBox = new NumericUpDown { Minimum = 17, Maximum = 23, Value = 21, FormatString = "0", Width = 62, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ggLegendPctBox = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 10, Value = 60, FormatString = "0", Width = 64, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
 
         var tierChoices = new object[]
         {
@@ -115,19 +162,20 @@ public sealed class RegenLabView : UserControl
         {
             ItemsSource = tierChoices,
             SelectedIndex = 0,
-            MinWidth = 160,
+            MinWidth = 170,
             Height = 32,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
                 new TextBlock { Text = v is WonderkidTier wt ? WonderkidTierCatalog.Get(wt).LabelVi : v?.ToString() ?? "" }),
         };
+
         var ggOptPers = new CheckBox { Content = Loc.T("Pro Personality & Hidden", "Tối ưu Tính cách ẩn"), IsChecked = true };
         var ggOptTraits = new CheckBox { Content = Loc.T("Apply Legend Traits", "Gán Traits chuẩn"), IsChecked = true };
         var ggStarterCa = new CheckBox { Content = Loc.T("Instant 1st-Team CA", "Đá chính được ngay"), IsChecked = false };
         var ggBannerText = new TextBlock
         {
             Text = Loc.T(
-                "Pick Club or Domestic Nation, choose how many youth prospects to bless with Golden Generation potential, and forge them in 1 click.",
-                "Chọn CLB hoặc Quốc gia nội địa để biến lứa cầu thủ trẻ hiện có thành Thế hệ Vàng mới (hạng C–SS & DNA Huyền thoại)."),
+                "Pick Club or Domestic Nation, tune cohort thresholds, and forge a new Golden Generation in 1 click.",
+                "Chọn CLB hoặc Quốc gia nội địa, chỉnh thông số bên dưới rồi bấm 'Tạo Thế hệ Vàng ngay'."),
             FontSize = OriginTheme.TypeSm,
             Foreground = OriginTheme.TextSecondary,
             TextWrapping = TextWrapping.Wrap,
@@ -215,163 +263,373 @@ public sealed class RegenLabView : UserControl
                 _state.LiveSession,
                 _state.Ledger);
             BindGoldenGenRows();
-            RefreshKpis();
+            RefreshHeaderPills();
             _state.NotifyToast(vi ? _lastGoldenGen.ScopeSummaryVi : _lastGoldenGen.ScopeSummaryEn);
         };
         ggGrid.DoubleTapped += (_, _) => { if (ggGrid.SelectedItem is GoldenRowVm row) _openPlayer(row.Player); };
         BindGoldenGenRows();
 
-        var goldenGenBody = new StackPanel
+        var topScopeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+        topScopeRow.Children.Add(ggScopeWrap);
+        var targetPicker = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { ggClubCombo, ggNationCombo } };
+        Grid.SetColumn(targetPicker, 1);
+        topScopeRow.Children.Add(targetPicker);
+        Grid.SetColumn(runGgBtn, 2);
+        topScopeRow.Children.Add(runGgBtn);
+
+        var settingsBar = new Border
         {
-            Spacing = 10,
-            Children =
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8),
+            Child = new StackPanel
             {
-                new WrapPanel
+                Spacing = 8,
+                Children =
                 {
-                    ItemSpacing = 10, LineSpacing = 8,
-                    Children =
+                    new WrapPanel
                     {
-                        ggScopeWrap,
-                        ggClubCombo,
-                        ggNationCombo,
-                        InlineLabeledBox(Loc.T("Count:", "Số lượng:"), ggCountBox),
-                        InlineLabeledBox(Loc.T("Age ≤:", "Tuổi ≤:"), ggAgeBox),
-                        ggTierCombo,
-                        InlineLabeledBox(Loc.T("Legend DNA %:", "% DNA Huyền thoại:"), ggLegendPctBox),
-                        runGgBtn,
+                        ItemSpacing = 12,
+                        LineSpacing = 8,
+                        Children =
+                        {
+                            InlineLabeledBox(Loc.T("Count:", "Số lượng:"), ggCountBox),
+                            InlineLabeledBox(Loc.T("Age ≤:", "Tuổi ≤:"), ggAgeBox),
+                            ggTierCombo,
+                            InlineLabeledBox(Loc.T("Legend DNA %:", "% DNA Huyền thoại:"), ggLegendPctBox),
+                        },
                     },
+                    new WrapPanel { ItemSpacing = 16, LineSpacing = 6, Children = { ggOptPers, ggOptTraits, ggStarterCa } },
                 },
-                new WrapPanel { ItemSpacing = 14, LineSpacing = 6, Children = { ggOptPers, ggOptTraits, ggStarterCa } },
-                new Border
-                {
-                    Background = OriginTheme.SurfaceBg,
-                    BorderBrush = OriginTheme.BorderSubtle,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(12, 8),
-                    Child = ggBannerText,
-                },
-                ggGrid,
             },
         };
 
-        // ============================================================
-        // TAB 1: MAKE WONDERKID (TIERS C-SS OR 64 LEGENDS)
-        // ============================================================
-        var wkSearchBox = new TextBox { Watermark = Loc.T("Find player in save…", "Tìm cầu thủ trong save…"), MinWidth = 220, Height = 32 };
+        return OriginTheme.Card(
+            Loc.T("Golden Generation Cohort", "Tạo lứa Thế hệ Vàng (CLB / Quốc gia)"),
+            new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    topScopeRow,
+                    settingsBar,
+                    ggBannerText,
+                    ggGrid,
+                },
+            });
+    }
+
+    Control BuildMakeWonderkidTab(bool vi)
+    {
+        var refDate = _state.World.GameDate;
+        WonderkidTier wkTier = WonderkidTier.S;
+        bool wkUseLegend = true;
+        string wkPosFilter = "ALL";
+        LegendTemplate wkLegend = LegendCatalog.All.FirstOrDefault(l => l.Key == "pirlo") ?? LegendCatalog.All[0];
+
+        var wkSearchBox = new TextBox
+        {
+            Watermark = Loc.T("Search name or club…", "Tìm tên hoặc CLB…"),
+            Height = 32,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        string FormatPlayerShort(PlayerEntity? p) =>
+            p is null ? "" : $"{p.DisplayName} · {p.PrimaryPositionCode()} · {p.AgeAt(refDate)}t · CA {p.Ca}/{p.Pa}";
+
         var wkPlayerCombo = new ComboBox
         {
-            MinWidth = 280,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
             Height = 32,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlayerEntity>((p, _) =>
-                new TextBlock { Text = p is null ? "" : $"{p.DisplayName} ({p.ClubName} · {p.PrimaryPositionCode()} · CA {p.Ca}/PA {p.Pa})" }),
+                new TextBlock { Text = FormatPlayerShort(p), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }),
+            SelectionBoxItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlayerEntity>((p, _) =>
+                new TextBlock { Text = FormatPlayerShort(p), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }),
         };
+
+        var playerInfoCard = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 8),
+        };
+
+        var wkModeWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+        var wkTierWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        var wkTierHintText = new TextBlock { FontSize = OriginTheme.TypeXs, Foreground = OriginTheme.TextMuted };
+        var wkPosFilterWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        var wkLegendFilterBox = new TextBox
+        {
+            Watermark = Loc.T($"Filter {LegendCatalog.All.Count} legends…", $"Lọc {LegendCatalog.All.Count} huyền thoại…"),
+            Height = 32,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        string FormatLegendItem(LegendTemplate? l) =>
+            l is null ? "" : $"{EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.Name} · {l.RoleCode} ({l.FavouredClub})";
+
+        var wkLegendCombo = new ComboBox
+        {
+            ItemsSource = LegendCatalog.All,
+            SelectedItem = wkLegend,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LegendTemplate>((l, _) =>
+                new TextBlock { Text = FormatLegendItem(l), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }),
+            SelectionBoxItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LegendTemplate>((l, _) =>
+                new TextBlock { Text = FormatLegendItem(l), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }),
+        };
+
+        var wkLegendSection = new StackPanel { Spacing = 8 };
+        var wkKeepPos = new CheckBox { Content = Loc.T("Keep original positions", "Giữ vị trí thi đấu gốc"), IsChecked = false };
+        var wkTraits = new CheckBox { Content = Loc.T("Apply exact Legend Traits", "Gán bộ Traits chuẩn"), IsChecked = true };
+        var wkPers = new CheckBox { Content = Loc.T("Optimize Hidden Personality", "Tối ưu Tính cách ẩn"), IsChecked = true };
+        var wkTwoFoot = new CheckBox { Content = Loc.T("Both Feet 20/20", "Thuận 2 chân (20/20)"), IsChecked = false };
+        var wkStarter = new CheckBox { Content = Loc.T("Immediate 1st-Team CA", "Đá chính ngay (tăng CA)"), IsChecked = false };
+
+        var previewContentHost = new StackPanel { Spacing = 12 };
+        var wkResultBanner = new TextBlock { FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.AccentEmerald, TextWrapping = TextWrapping.Wrap };
+
+        void RefreshPlayerChip()
+        {
+            var sel = wkPlayerCombo.SelectedItem as PlayerEntity;
+            if (sel is null)
+            {
+                playerInfoCard.Child = new TextBlock
+                {
+                    Text = Loc.T("No matching player found.", "Chưa tìm thấy cầu thủ phù hợp."),
+                    FontSize = OriginTheme.TypeSm,
+                    Foreground = OriginTheme.TextMuted,
+                };
+                return;
+            }
+
+            var openBtn = new Button { Content = Loc.T("Profile →", "Hồ sơ →"), Classes = { "ghost" }, Height = 28, Padding = new Thickness(8, 2), FontSize = 11.5 };
+            openBtn.Click += (_, _) => _openPlayer(sel);
+
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+            g.Children.Add(new PlayerPortraitControl(sel, OriginTheme.ScoreBrush(sel.Ca / 2.0), 34, showPositionBadge: false));
+            var info = new StackPanel
+            {
+                Spacing = 1,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = sel.DisplayName, FontSize = OriginTheme.TypeBody, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
+                    new TextBlock { Text = $"{sel.ClubName} · {sel.PrimaryPositionCode()} · {sel.AgeAt(refDate)}t · CA {sel.Ca} / PA {sel.Pa}", FontSize = OriginTheme.TypeXs, Foreground = OriginTheme.TextSecondary },
+                },
+            };
+            Grid.SetColumn(info, 1);
+            g.Children.Add(info);
+            Grid.SetColumn(openBtn, 2);
+            openBtn.VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(openBtn);
+            playerInfoCard.Child = g;
+        }
+
+        void RefreshWkPreview()
+        {
+            previewContentHost.Children.Clear();
+            var spec = WonderkidTierCatalog.Get(wkTier);
+            var target = wkPlayerCombo.SelectedItem as PlayerEntity;
+            var tierBrush = new SolidColorBrush(Color.Parse(spec.AccentHex));
+
+            string curCaText = target is not null ? target.Ca.ToString() : "—";
+            string curPaText = target is not null ? target.Pa.ToString() : "—";
+            string targetRole = wkUseLegend
+                ? (wkKeepPos.IsChecked == true && target is not null ? $"{target.PrimaryPositionCode()} ({wkLegend.RoleCode})" : wkLegend.RoleCode)
+                : (target is not null ? target.PrimaryPositionCode() : "Best Role");
+            string caRange = wkStarter.IsChecked == true
+                ? $"{spec.StarterCaMin}–{spec.StarterCaMax}"
+                : $"{spec.YouthCaMin}–{spec.YouthCaMax}";
+
+            if (!wkUseLegend)
+            {
+                var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+                head.Children.Add(new TextBlock { Text = vi ? spec.LabelVi : spec.LabelEn, FontSize = OriginTheme.TypeSubhead, FontWeight = FontWeight.Bold, Foreground = tierBrush, VerticalAlignment = VerticalAlignment.Center });
+                var badge = OriginTheme.Pill($"PA {spec.PaMin}–{spec.PaMax}", tierBrush, 11);
+                Grid.SetColumn(badge, 1);
+                head.Children.Add(badge);
+                previewContentHost.Children.Add(head);
+                previewContentHost.Children.Add(new TextBlock { Text = spec.SubtitleVi, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap });
+            }
+            else
+            {
+                var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+                head.Children.Add(new TextBlock { Text = $"{wkLegend.Name} ({wkLegend.Era.Split('·')[0].Trim()})", FontSize = OriginTheme.TypeSubhead, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                var badge = OriginTheme.Pill($"{wkLegend.RoleCode} · Tier {spec.Code}", tierBrush, 11);
+                Grid.SetColumn(badge, 1);
+                head.Children.Add(badge);
+                previewContentHost.Children.Add(head);
+                previewContentHost.Children.Add(new TextBlock { Text = vi ? wkLegend.BackstoryVi : wkLegend.BackstoryEn, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap });
+            }
+
+            // Before -> After 3-tile strip
+            var projGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 8 };
+            projGrid.Children.Add(ProjectionTile(Loc.T("Projected CA", "CA dự kiến"), $"{curCaText} → {caRange}", OriginTheme.AccentCyan));
+            var t2 = ProjectionTile(Loc.T("Target PA", "PA mục tiêu"), $"{curPaText} → {spec.PaMin}–{spec.PaMax}", tierBrush);
+            Grid.SetColumn(t2, 1);
+            projGrid.Children.Add(t2);
+            var t3 = ProjectionTile(Loc.T("Role / Foot", "Vai trò / Chân"), wkTwoFoot.IsChecked == true ? $"{targetRole} · 20/20" : targetRole, OriginTheme.AccentEmerald);
+            Grid.SetColumn(t3, 2);
+            projGrid.Children.Add(t3);
+            previewContentHost.Children.Add(projGrid);
+
+            if (wkUseLegend)
+            {
+                var statsWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+                foreach (var kv in wkLegend.PrimeAttributes
+                    .Where(kv => kv.Key != Attr.InjuryProneness && kv.Key != Attr.Dirtiness)
+                    .OrderByDescending(kv => kv.Value)
+                    .Take(7))
+                {
+                    statsWrap.Children.Add(OriginTheme.Pill($"{EnumCatalog.AttrName(kv.Key).Vi} {kv.Value}", OriginTheme.AccentEmerald, 10.5));
+                }
+
+                previewContentHost.Children.Add(new StackPanel
+                {
+                    Spacing = 5,
+                    Children =
+                    {
+                        new TextBlock { Text = Loc.T("KEY LEGEND ATTRIBUTES", "CHỈ SỐ DNA NỔI BẬT"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.6, Foreground = OriginTheme.TextMuted },
+                        statsWrap,
+                    },
+                });
+
+                var traitsWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+                int traitCount = 0;
+                foreach (TraitFlag tf in EnumCatalog.AllTraits)
+                {
+                    if ((wkLegend.SignatureTraits & tf) == tf)
+                    {
+                        traitCount++;
+                        traitsWrap.Children.Add(OriginTheme.Pill(EnumCatalog.TraitName(tf).Vi, OriginTheme.AccentViolet, 10.5));
+                    }
+                }
+                string traitHeader = wkTraits.IsChecked == true
+                    ? Loc.T($"SIGNATURE TRAITS TO APPLY ({traitCount})", $"TUYỆT KỸ CHUẨN SẼ GÁN ({traitCount})")
+                    : Loc.T($"SIGNATURE TRAITS ({traitCount} · skipped)", $"TUYỆT KỸ CHUẨN ({traitCount} · đang tắt)");
+
+                previewContentHost.Children.Add(new StackPanel
+                {
+                    Spacing = 5,
+                    Opacity = wkTraits.IsChecked == true ? 1.0 : 0.45,
+                    Children =
+                    {
+                        new TextBlock { Text = traitHeader, FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.6, Foreground = OriginTheme.TextMuted },
+                        traitsWrap,
+                    },
+                });
+            }
+            else
+            {
+                previewContentHost.Children.Add(new TextBlock
+                {
+                    Text = Loc.T(
+                        $"Boosts core role attributes ({spec.KeyAttrMin}–{spec.KeyAttrMax}), Professionalism/Determination ({spec.ProDetMin}–{spec.ProDetMax}), Consistency ≥ {spec.ConsImpMin}, Injury ≤ {spec.InjMax}.",
+                        $"Nâng nhóm chỉ số sở trường ({spec.KeyAttrMin}–{spec.KeyAttrMax}), Chuyên nghiệp/Quyết tâm ({spec.ProDetMin}–{spec.ProDetMax}), Ổn định ≥ {spec.ConsImpMin}, Chấn thương ≤ {spec.InjMax}."),
+                    FontSize = OriginTheme.TypeSm,
+                    Foreground = OriginTheme.TextSecondary,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+        }
+
         void RefreshWkPlayerCombo()
         {
             string q = wkSearchBox.Text?.Trim() ?? "";
             var clubId = _state.TargetClub?.Id ?? 0;
             var matches = _state.World.Players
-                .Where(p => string.IsNullOrWhiteSpace(q) || p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) || p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .Where(p => !string.IsNullOrWhiteSpace(p.DisplayName)
+                            && (string.IsNullOrWhiteSpace(q)
+                                || p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                                || p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(p => p.ClubId == clubId ? 0 : 1)
-                .ThenBy(p => p.AgeAt(_state.World.GameDate))
-                .Take(60)
+                .ThenBy(p => { int age = p.AgeAt(refDate); return age is >= 15 and <= 23 ? 0 : 1; })
+                .ThenByDescending(p => p.Pa)
+                .Take(80)
                 .ToArray();
             wkPlayerCombo.ItemsSource = matches;
-            if (matches.Length > 0) wkPlayerCombo.SelectedIndex = 0;
+            if (matches.Length > 0)
+            {
+                wkPlayerCombo.SelectedItem = matches[0];
+                wkPlayerCombo.SelectedIndex = 0;
+            }
+            else
+            {
+                wkPlayerCombo.SelectedItem = null;
+            }
+            RefreshPlayerChip();
+            RefreshWkPreview();
         }
         wkSearchBox.TextChanged += (_, _) => RefreshWkPlayerCombo();
-        RefreshWkPlayerCombo();
+        wkPlayerCombo.SelectionChanged += (_, _) => { RefreshPlayerChip(); RefreshWkPreview(); };
 
-        WonderkidTier wkTier = WonderkidTier.S;
-        bool wkUseLegend = true;
-        LegendTemplate wkLegend = LegendCatalog.All.FirstOrDefault(l => l.Key == "pirlo") ?? LegendCatalog.All[0];
-
-        var wkTierWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
-        var wkModeWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
-        var wkLegendFilterBox = new TextBox
-        {
-            Watermark = Loc.T($"Filter {LegendCatalog.All.Count} legends…", $"Lọc {LegendCatalog.All.Count} huyền thoại…"),
-            Width = 175,
-            Height = 32,
-        };
-        var wkLegendCombo = new ComboBox
-        {
-            ItemsSource = LegendCatalog.All,
-            SelectedItem = wkLegend,
-            MinWidth = 310,
-            Height = 32,
-            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LegendTemplate>((l, _) =>
-                new TextBlock { Text = l is null ? "" : $"{EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.Name} · {l.RoleCode} ({l.FavouredClub} · {l.Era.Split('·')[0].Trim()})" }),
-        };
         void RefreshWkLegendList()
         {
             string lq = wkLegendFilterBox.Text?.Trim() ?? "";
-            var filtered = string.IsNullOrWhiteSpace(lq)
-                ? LegendCatalog.All
-                : LegendCatalog.All.Where(l =>
-                    l.Name.Contains(lq, StringComparison.OrdinalIgnoreCase)
+            bool MatchesLine(LegendTemplate l) => wkPosFilter switch
+            {
+                "GK" => l.PrimaryPosition == PositionSlot.Goalkeeper,
+                "DEF" => l.PrimaryPosition is PositionSlot.DefenderLeft or PositionSlot.DefenderCentral or PositionSlot.DefenderRight or PositionSlot.WingBackLeft or PositionSlot.WingBackRight,
+                "MID" => l.PrimaryPosition is PositionSlot.DefensiveMidfielder or PositionSlot.MidfielderLeft or PositionSlot.MidfielderCentral or PositionSlot.MidfielderRight,
+                "AM" => l.PrimaryPosition is PositionSlot.AttackingMidLeft or PositionSlot.AttackingMidCentral or PositionSlot.AttackingMidRight,
+                "ST" => l.PrimaryPosition == PositionSlot.Striker,
+                _ => true,
+            };
+
+            var filtered = LegendCatalog.All
+                .Where(l => MatchesLine(l) && (string.IsNullOrWhiteSpace(lq)
+                    || l.Name.Contains(lq, StringComparison.OrdinalIgnoreCase)
                     || l.FavouredClub.Contains(lq, StringComparison.OrdinalIgnoreCase)
                     || l.NationalityName.Contains(lq, StringComparison.OrdinalIgnoreCase)
                     || EnumCatalog.ShortPosCode(l.PrimaryPosition).Contains(lq, StringComparison.OrdinalIgnoreCase)
-                    || l.RoleCode.Contains(lq, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (filtered.Count == 0) filtered = LegendCatalog.All;
+                    || l.RoleCode.Contains(lq, StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
+            if (filtered.Length == 0)
+                filtered = [.. LegendCatalog.All];
+
             wkLegendCombo.ItemsSource = filtered;
-            wkLegendCombo.SelectedItem = filtered.FirstOrDefault(l => l.Key == wkLegend.Key) ?? filtered[0];
+            var picked = filtered.FirstOrDefault(l => l.Key == wkLegend.Key) ?? filtered[0];
+            wkLegend = picked;
+            wkLegendCombo.SelectedItem = picked;
         }
-        wkLegendFilterBox.TextChanged += (_, _) => RefreshWkLegendList();
-        var wkPreviewBox = new Border
-        {
-            Background = OriginTheme.CardElevatedBg,
-            BorderBrush = OriginTheme.BorderSubtle,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 12),
-        };
-        var wkKeepPos = new CheckBox { Content = Loc.T("Keep original positions", "Giữ vị trí gốc"), IsChecked = false };
-        var wkTraits = new CheckBox { Content = Loc.T("Apply exact Legend Traits", "Gán bộ Traits chuẩn"), IsChecked = true };
-        var wkPers = new CheckBox { Content = Loc.T("Optimize Hidden Personality", "Tối ưu Tính cách ẩn"), IsChecked = true };
-        var wkTwoFoot = new CheckBox { Content = Loc.T("Two-Footed 20/20", "Thuận 2 chân 20/20"), IsChecked = false };
-        var wkStarter = new CheckBox { Content = Loc.T("Instant 1st-Team CA", "Đá chính được ngay"), IsChecked = false };
-        var wkResultBanner = new TextBlock { FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.AccentEmerald, TextWrapping = TextWrapping.Wrap };
 
-        void RefreshWkPreview()
+        void RefreshPosFilterChips()
         {
-            var spec = WonderkidTierCatalog.Get(wkTier);
-            if (!wkUseLegend)
+            wkPosFilterWrap.Children.Clear();
+            foreach (var (code, label) in new[]
             {
-                wkPreviewBox.Child = new StackPanel
+                ("ALL", Loc.T("All 64", $"Tất cả ({LegendCatalog.All.Count})")),
+                ("GK", Loc.T("GK", "Thủ môn")),
+                ("DEF", Loc.T("DEF", "Hậu vệ")),
+                ("MID", Loc.T("MID", "Tiền vệ")),
+                ("AM", Loc.T("AM/W", "TVC / Cánh")),
+                ("ST", Loc.T("ST", "Tiền đạo")),
+            })
+            {
+                bool active = wkPosFilter == code;
+                var b = new Button
                 {
-                    Spacing = 6,
-                    Children =
-                    {
-                        new TextBlock { Text = $"{spec.LabelVi} · PA {spec.PaMin}–{spec.PaMax}", FontSize = OriginTheme.TypeSubhead, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse(spec.AccentHex)) },
-                        new TextBlock { Text = spec.SubtitleVi, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary },
-                    },
+                    Content = label,
+                    Classes = { "chip" },
+                    Height = 26,
+                    Padding = new Thickness(9, 2),
+                    FontSize = 11.5,
+                    FontWeight = active ? FontWeight.Bold : FontWeight.Medium,
+                    BorderBrush = active ? OriginTheme.AccentViolet : OriginTheme.BorderSubtle,
+                    Foreground = active ? OriginTheme.AccentViolet : OriginTheme.TextSecondary,
                 };
-                return;
+                string cap = code;
+                b.Click += (_, _) => { wkPosFilter = cap; RefreshPosFilterChips(); RefreshWkLegendList(); RefreshWkPreview(); };
+                wkPosFilterWrap.Children.Add(b);
             }
-            var traits = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-            foreach (TraitFlag tf in EnumCatalog.AllTraits)
-            {
-                if ((wkLegend.SignatureTraits & tf) == tf)
-                    traits.Children.Add(OriginTheme.Pill(EnumCatalog.TraitName(tf).Vi, OriginTheme.AccentViolet, 10.5));
-            }
-            var topAttrs = wkLegend.PrimeAttributes
-                .Where(kv => kv.Key != Attr.InjuryProneness && kv.Key != Attr.Dirtiness)
-                .OrderByDescending(kv => kv.Value).Take(7)
-                .Select(kv => $"{EnumCatalog.AttrName(kv.Key).Vi} {kv.Value}");
-
-            wkPreviewBox.Child = new StackPanel
-            {
-                Spacing = 8,
-                Children =
-                {
-                    new TextBlock { Text = $"{wkLegend.Name} ({wkLegend.RoleCode} · Tier {spec.Code} · PA {spec.PaMin}–{spec.PaMax})", FontSize = OriginTheme.TypeSubhead, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan },
-                    new TextBlock { Text = vi ? wkLegend.BackstoryVi : wkLegend.BackstoryEn, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = $"{Loc.T("Key Attributes:", "Chỉ số DNA chính:")} {string.Join(" · ", topAttrs)}", FontSize = OriginTheme.TypeSm, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald, TextWrapping = TextWrapping.Wrap },
-                    traits,
-                },
-            };
         }
 
         void RefreshWkControls()
@@ -383,19 +641,28 @@ public sealed class RegenLabView : UserControl
                 var col = Color.Parse(sp.AccentHex);
                 var b = new Button
                 {
-                    Content = $"{sp.Code} (PA {sp.PaMin}+)",
-                    Classes = { "chip" },
+                    Content = sp.Code,
+                    MinWidth = 50,
                     Height = 30,
-                    FontWeight = active ? FontWeight.Bold : FontWeight.Medium,
+                    Classes = { "chip" },
+                    FontWeight = active ? FontWeight.Bold : FontWeight.SemiBold,
                     Foreground = active ? new SolidColorBrush(col) : OriginTheme.TextSecondary,
                     BorderBrush = active ? new SolidColorBrush(col) : OriginTheme.BorderSubtle,
+                    Background = active ? new SolidColorBrush(col, 0.14) : OriginTheme.SurfaceBg,
                 };
                 var cap = sp.Tier;
                 b.Click += (_, _) => { wkTier = cap; RefreshWkControls(); RefreshWkPreview(); };
                 wkTierWrap.Children.Add(b);
             }
+            var curSpec = WonderkidTierCatalog.Get(wkTier);
+            wkTierHintText.Text = $"{(vi ? curSpec.LabelVi : curSpec.LabelEn)} · {curSpec.SubtitleVi}";
+
             wkModeWrap.Children.Clear();
-            foreach (var (isLeg, lbl) in new[] { (false, Loc.T("By Tier C–SS", "Theo cấp C–SS")), (true, Loc.T($"Clone Legend DNA & Traits ({LegendCatalog.All.Count})", $"Theo Huyền thoại + Traits chuẩn ({LegendCatalog.All.Count})")) })
+            foreach (var (isLeg, lbl) in new[]
+            {
+                (false, Loc.T("By Tier C–SS", "Theo Cấp độ C–SS")),
+                (true, Loc.T($"Football Legend ({LegendCatalog.All.Count})", $"Bản sao Huyền thoại ({LegendCatalog.All.Count})")),
+            })
             {
                 bool active = wkUseLegend == isLeg;
                 var b = new Button
@@ -411,19 +678,86 @@ public sealed class RegenLabView : UserControl
                 b.Click += (_, _) =>
                 {
                     wkUseLegend = cap;
-                    wkLegendFilterBox.IsVisible = wkUseLegend;
-                    wkLegendCombo.IsVisible = wkUseLegend;
+                    wkLegendSection.IsVisible = wkUseLegend;
                     RefreshWkControls();
                     RefreshWkPreview();
                 };
                 wkModeWrap.Children.Add(b);
             }
+            wkLegendSection.IsVisible = wkUseLegend;
         }
-        wkLegendCombo.SelectionChanged += (_, _) => { if (wkLegendCombo.SelectedItem is LegendTemplate lt) { wkLegend = lt; RefreshWkPreview(); } };
-        RefreshWkControls();
-        RefreshWkPreview();
 
-        var applyWkBtn = new Button { Content = Loc.T("Apply Make Wonderkid", "Áp dụng Make Wonderkid"), Classes = { "accent" }, Height = 34 };
+        wkLegendFilterBox.TextChanged += (_, _) => { RefreshWkLegendList(); RefreshWkPreview(); };
+        wkLegendCombo.SelectionChanged += (_, _) => { if (wkLegendCombo.SelectedItem is LegendTemplate lt) { wkLegend = lt; RefreshWkPreview(); } };
+        wkKeepPos.IsCheckedChanged += (_, _) => RefreshWkPreview();
+        wkTraits.IsCheckedChanged += (_, _) => RefreshWkPreview();
+        wkTwoFoot.IsCheckedChanged += (_, _) => RefreshWkPreview();
+        wkStarter.IsCheckedChanged += (_, _) => RefreshWkPreview();
+
+        wkLegendSection.Children.Add(wkPosFilterWrap);
+        var legendSearchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("0.40*,0.60*"), ColumnSpacing = 8 };
+        legendSearchRow.Children.Add(wkLegendFilterBox);
+        Grid.SetColumn(wkLegendCombo, 1);
+        legendSearchRow.Children.Add(wkLegendCombo);
+        wkLegendSection.Children.Add(legendSearchRow);
+
+        RefreshPosFilterChips();
+        RefreshWkLegendList();
+        RefreshWkPlayerCombo();
+        RefreshWkControls();
+
+        // Step 1 Card: Target Player
+        var playerSearchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("0.42*,0.58*"), ColumnSpacing = 8 };
+        playerSearchRow.Children.Add(wkSearchBox);
+        Grid.SetColumn(wkPlayerCombo, 1);
+        playerSearchRow.Children.Add(wkPlayerCombo);
+
+        var step1Card = OriginTheme.Card(
+            Loc.T("1. Select Target Player", "1. Chọn cầu thủ mục tiêu"),
+            new StackPanel { Spacing = 8, Children = { playerSearchRow, playerInfoCard } });
+
+        // Step 2 Card: Tier & Legend Blueprint
+        var step2Card = OriginTheme.Card(
+            Loc.T("2. Tier & Legend Blueprint", "2. Cấp độ & Khuôn mẫu Huyền thoại"),
+            new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    wkModeWrap,
+                    new StackPanel { Spacing = 4, Children = { wkTierWrap, wkTierHintText } },
+                    wkLegendSection,
+                },
+            });
+
+        // Step 3 Card: 2-col clean checkbox grid
+        var optGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+            ColumnSpacing = 12,
+            RowSpacing = 6,
+        };
+        optGrid.Children.Add(wkTraits);
+        Grid.SetColumn(wkTwoFoot, 1); optGrid.Children.Add(wkTwoFoot);
+        Grid.SetRow(wkPers, 1); optGrid.Children.Add(wkPers);
+        Grid.SetRow(wkStarter, 1); Grid.SetColumn(wkStarter, 1); optGrid.Children.Add(wkStarter);
+        Grid.SetRow(wkKeepPos, 2); optGrid.Children.Add(wkKeepPos);
+
+        var step3Card = OriginTheme.Card(
+            Loc.T("3. Upgrade Options", "3. Tùy chọn nâng cấp"),
+            optGrid);
+
+        // Right Column: Live Preview & Apply CTA Footer
+        var applyWkBtn = new Button
+        {
+            Content = Loc.T("Apply Make Wonderkid", "Áp dụng Make Wonderkid"),
+            Classes = { "accent" },
+            Height = 38,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            FontWeight = FontWeight.Bold,
+        };
         applyWkBtn.Click += (_, _) =>
         {
             if (wkPlayerCombo.SelectedItem is not PlayerEntity target) return;
@@ -440,32 +774,49 @@ public sealed class RegenLabView : UserControl
                 _state.LiveSession,
                 _state.Ledger);
             wkResultBanner.Text = Loc.T(
-                $"Forged {target.DisplayName}: CA {res.CaBefore} -> {res.CaAfter}, PA {res.PaBefore} -> {res.PaAfter}, Role {res.TopRoleLabel} ({res.TopRoleScore:0.0}), {res.AppliedTraitCount} Traits.",
+                $"Forged {target.DisplayName}: CA {res.CaBefore} → {res.CaAfter}, PA {res.PaBefore} → {res.PaAfter}, Role {res.TopRoleLabel} ({res.TopRoleScore:0.0}), {res.AppliedTraitCount} Traits.",
                 $"Đã nâng cấp {target.DisplayName}: CA {res.CaBefore} → {res.CaAfter}, PA {res.PaBefore} → {res.PaAfter}, Vai trò {res.TopRoleLabel} ({res.TopRoleScore:0.0}đ), {res.AppliedTraitCount} Traits.");
+            RefreshPlayerChip();
+            RefreshWkPreview();
             _state.NotifyToast(wkResultBanner.Text);
         };
-        var openWkPlayerBtn = new Button { Content = Loc.T("Open Profile", "Mở hồ sơ cầu thủ"), Height = 34 };
-        openWkPlayerBtn.Click += (_, _) => { if (wkPlayerCombo.SelectedItem is PlayerEntity target) _openPlayer(target); };
 
-        var makeWonderkidBody = new StackPanel
+        var rightLayout = new Grid
         {
-            Spacing = 10,
-            Children =
-            {
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { wkSearchBox, wkPlayerCombo, applyWkBtn, openWkPlayerBtn } },
-                wkModeWrap,
-                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { wkTierWrap, wkLegendFilterBox, wkLegendCombo } },
-                new WrapPanel { ItemSpacing = 14, LineSpacing = 6, Children = { wkKeepPos, wkTraits, wkPers, wkTwoFoot, wkStarter } },
-                wkPreviewBox,
-                wkResultBanner,
-            },
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            RowSpacing = 14,
+        };
+        rightLayout.Children.Add(previewContentHost);
+        var footerPanel = new StackPanel { Spacing = 8, Children = { applyWkBtn, wkResultBanner } };
+        Grid.SetRow(footerPanel, 1);
+        rightLayout.Children.Add(footerPanel);
+
+        var rightPreviewCard = new Border
+        {
+            Background = OriginTheme.CardElevatedBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(18, 16),
+            BoxShadow = OriginTheme.CardShadow(),
+            Child = rightLayout,
         };
 
-        // ============================================================
-        // TAB 2: NEWGEN DATABASE & ~30% LEGEND DESCENDANTS
-        // ============================================================
-        var ngCountBox = new NumericUpDown { Minimum = 10, Maximum = 200, Increment = 10, Value = 50, FormatString = "0", Width = 70, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        var ngPctBox = new NumericUpDown { Minimum = 0, Maximum = 60, Increment = 5, Value = 30, FormatString = "0", Width = 68, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var studioGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("1.12*,0.88*"),
+            ColumnSpacing = 14,
+        };
+        studioGrid.Children.Add(new StackPanel { Spacing = 10, Children = { step1Card, step2Card, step3Card } });
+        Grid.SetColumn(rightPreviewCard, 1);
+        studioGrid.Children.Add(rightPreviewCard);
+        return studioGrid;
+    }
+
+    Control BuildNewgenTab(string[] nations, bool vi)
+    {
+        var ngCountBox = new NumericUpDown { Minimum = 10, Maximum = 200, Increment = 10, Value = 50, FormatString = "0", Width = 66, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ngPctBox = new NumericUpDown { Minimum = 0, Maximum = 60, Increment = 5, Value = 30, FormatString = "0", Width = 64, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
         var ngNationCombo = new ComboBox
         {
             ItemsSource = new object[] { Loc.T("All Nations", "Tất cả Quốc gia") }.Concat(nations.Cast<object>()).ToArray(),
@@ -481,14 +832,14 @@ public sealed class RegenLabView : UserControl
         ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Newgen", "Cầu thủ Newgen"), Binding = new Binding(nameof(NewgenRowVm.Name)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 136 });
         ngGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(NewgenRowVm.Age), 64));
         ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation / Club", "Quốc gia · CLB"), Binding = new Binding(nameof(NewgenRowVm.Origin)), Width = new DataGridLength(148) });
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(NewgenRowVm.Pos)), Width = new DataGridLength(64) });
-        ngGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(NewgenRowVm.CaPa), 82));
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Tier", "Hạng"), Binding = new Binding(nameof(NewgenRowVm.TierText)), Width = new DataGridLength(72) });
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Lineage", "Dòng dõi / Lịch sử"), Binding = new Binding(nameof(NewgenRowVm.Lineage)), Width = new DataGridLength(1.1, DataGridLengthUnitType.Star), MinWidth = 145 });
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(NewgenRowVm.Pos)), Width = new DataGridLength(62) });
+        ngGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(NewgenRowVm.CaPa), 80));
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Tier", "Hạng"), Binding = new Binding(nameof(NewgenRowVm.TierText)), Width = new DataGridLength(68) });
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Lineage", "Dòng dõi / Lịch sử"), Binding = new Binding(nameof(NewgenRowVm.Lineage)), Width = new DataGridLength(1.1, DataGridLengthUnitType.Star), MinWidth = 140 });
 
         var ngDetailCard = new Border
         {
-            Width = 340,
+            Width = 330,
             Background = OriginTheme.CardElevatedBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(1),
@@ -512,19 +863,22 @@ public sealed class RegenLabView : UserControl
             if (traitsWrap.Children.Count == 0)
                 traitsWrap.Children.Add(new TextBlock { Text = Loc.T("Organic base traits", "Tự phát triển trong game"), FontSize = OriginTheme.TypeXs, Foreground = OriginTheme.TextMuted });
 
-            var topAttrs = EnumCatalog.StandardPlayerAttrs
+            var statsWrap = new WrapPanel { ItemSpacing = 5, LineSpacing = 5 };
+            foreach (Attr a in EnumCatalog.StandardPlayerAttrs
                 .Concat(e.PrimaryPosition == PositionSlot.Goalkeeper ? EnumCatalog.GoalkeeperAttrs : [])
                 .Distinct()
                 .OrderByDescending(a => e.Attributes[(int)a])
-                .Take(6)
-                .Select(a => $"{EnumCatalog.AttrName(a).Vi} {e.Attributes[(int)a]}");
+                .Take(6))
+            {
+                statsWrap.Children.Add(OriginTheme.Pill($"{EnumCatalog.AttrName(a).Vi} {e.Attributes[(int)a]}", OriginTheme.AccentEmerald, 10));
+            }
 
             ngDetailCard.Child = new ScrollViewer
             {
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 Content = new StackPanel
                 {
-                    Spacing = 8,
+                    Spacing = 10,
                     Children =
                     {
                         new TextBlock { Text = e.IsLegendDescendant ? Loc.T("LEGEND DESCENDANT DOSSIER", "HỒ SƠ HẬU DUỆ HUYỀN THOẠI") : Loc.T("ACADEMY NEWGEN PROFILE", "HỒ SƠ TÀI NĂNG TRẺ NEWGEN"), FontSize = 10.5, FontWeight = FontWeight.Bold, LetterSpacing = 0.6, Foreground = e.IsLegendDescendant ? OriginTheme.AccentAmber : OriginTheme.AccentCyan },
@@ -534,13 +888,21 @@ public sealed class RegenLabView : UserControl
                             ? OriginTheme.Pill(vi ? e.RelationshipLabelVi ?? "" : e.RelationshipLabelEn ?? "", OriginTheme.AccentAmber, 11)
                             : OriginTheme.Pill($"Tier {e.Tier}", OriginTheme.AccentCyan, 11),
                         new TextBlock { Text = vi ? e.BackstoryVi : e.BackstoryEn, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
-                        new TextBlock { Text = $"{Loc.T("Top Stats:", "Chỉ số nổi bật:")} {string.Join(" · ", topAttrs)}", FontSize = OriginTheme.TypeSm, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald, TextWrapping = TextWrapping.Wrap },
                         new StackPanel
                         {
                             Spacing = 4,
                             Children =
                             {
-                                new TextBlock { Text = Loc.T("INHERITED TRAITS:", "TUYỆT KỸ KẾ THỪA:"), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted },
+                                new TextBlock { Text = Loc.T("TOP ATTRIBUTES", "CHỈ SỐ NỔI BẬT"), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted },
+                                statsWrap,
+                            },
+                        },
+                        new StackPanel
+                        {
+                            Spacing = 4,
+                            Children =
+                            {
+                                new TextBlock { Text = Loc.T("INHERITED TRAITS", "TUYỆT KỸ KẾ THỪA"), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted },
                                 traitsWrap,
                             },
                         },
@@ -594,14 +956,14 @@ public sealed class RegenLabView : UserControl
                 _state.World.GameDate).ToList();
             _state.NewgenVault.ReplaceAll(_newgenEntries);
             RefreshNewgenGrid();
-            RefreshKpis();
+            RefreshHeaderPills();
             int descCount = _newgenEntries.Count(x => x.IsLegendDescendant);
             _state.NotifyToast(Loc.T(
                 $"Generated {_newgenEntries.Count} Newgens ({descCount} Legend Descendants).",
                 $"Đã tạo {_newgenEntries.Count} cầu thủ Newgen ({descCount} hậu duệ Huyền thoại)."));
         };
 
-        var injectNgBtn = new Button { Content = Loc.T("Inject into Save Youth", "Cấy vào cầu thủ trẻ trong save"), Height = 32 };
+        var injectNgBtn = new Button { Content = Loc.T("Inject into Youth", "Cấy vào cầu thủ trẻ"), Height = 30, FontSize = 11.5 };
         injectNgBtn.Click += (_, _) =>
         {
             var src = ngOnlyDescendants.IsChecked == true ? _newgenEntries.Where(x => x.IsLegendDescendant).ToArray() : _newgenEntries.ToArray();
@@ -617,13 +979,13 @@ public sealed class RegenLabView : UserControl
                 $"Đã cấy bộ chỉ số & Traits của {res.InjectedCount} Newgen vào lứa trẻ trong save."));
         };
 
-        var exportXmlBtn = new Button { Content = Loc.T("Export FM Editor (.xml)", "Xuất FM Editor (.xml)"), Height = 32 };
+        var exportXmlBtn = new Button { Content = Loc.T("FM Editor (.xml)", "Xuất .xml"), Height = 30, FontSize = 11.5 };
         exportXmlBtn.Click += async (_, _) => await ExportFileAsync(
             "fm27-newgen-legends.xml",
             "xml",
             () => NewgenDatabaseGenerator.ExportFmEditorXml(_newgenEntries, _state.World.GameDate));
 
-        var exportJsonBtn = new Button { Content = Loc.T("Export JSON", "Xuất JSON"), Height = 32 };
+        var exportJsonBtn = new Button { Content = Loc.T("Export JSON", "Xuất JSON"), Height = 30, FontSize = 11.5 };
         exportJsonBtn.Click += async (_, _) => await ExportFileAsync(
             "fm27-newgen-legends.json",
             "json",
@@ -631,104 +993,42 @@ public sealed class RegenLabView : UserControl
 
         RefreshNewgenGrid();
 
-        var newgenSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,340"), ColumnSpacing = OriginTheme.GridGutter };
+        var genTopRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        genTopRow.Children.Add(new WrapPanel
+        {
+            ItemSpacing = 10, LineSpacing = 8, VerticalAlignment = VerticalAlignment.Center,
+            Children = { InlineLabeledBox(Loc.T("Players:", "Số lượng:"), ngCountBox), ngNationCombo, InlineLabeledBox(Loc.T("Descendants %:", "% Hậu duệ:"), ngPctBox), ngGoldenEraCheck },
+        });
+        Grid.SetColumn(genNgBtn, 1);
+        genTopRow.Children.Add(genNgBtn);
+
+        var secondaryBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        secondaryBar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { ngOnlyDescendants, ngSummaryPill } });
+        var exportActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { injectNgBtn, exportXmlBtn, exportJsonBtn } };
+        Grid.SetColumn(exportActions, 1);
+        secondaryBar.Children.Add(exportActions);
+
+        var newgenSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,330"), ColumnSpacing = OriginTheme.GridGutter };
         newgenSplit.Children.Add(ngGrid);
         Grid.SetColumn(ngDetailCard, 1);
         newgenSplit.Children.Add(ngDetailCard);
 
-        var newgenBody = new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                new WrapPanel
-                {
-                    ItemSpacing = 10, LineSpacing = 8,
-                    Children =
-                    {
-                        InlineLabeledBox(Loc.T("Players:", "Số lượng:"), ngCountBox),
-                        ngNationCombo,
-                        InlineLabeledBox(Loc.T("Legend Descendants %:", "% Hậu duệ:"), ngPctBox),
-                        ngGoldenEraCheck,
-                        ngOnlyDescendants,
-                        ngSummaryPill,
-                    },
-                },
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { genNgBtn, injectNgBtn, exportXmlBtn, exportJsonBtn } },
-                newgenSplit,
-            },
-        };
-
-        _tabs = new TabControl
-        {
-            Items =
-            {
-                new TabItem { Header = Loc.T("Golden Generation (Club / Nation)", "Thế hệ Vàng (CLB / Quốc gia)"), Content = OriginTheme.Card(Loc.T("Forge a Golden Generation", "Tạo lứa Thế hệ Vàng cho CLB hoặc Quốc gia"), goldenGenBody) },
-                new TabItem { Header = Loc.T("Make Wonderkid (C–SS)", "Make Wonderkid (C–SS)"), Content = OriginTheme.Card(Loc.T("Transform Player into Tier C–SS or Football Legend", "Biến cầu thủ thành Wonderkid C–SS hoặc Bản sao Huyền thoại"), makeWonderkidBody) },
-                new TabItem { Header = Loc.T("Newgen DB & Descendants (30%)", "Database Newgen & Hậu duệ (30%)"), Content = OriginTheme.Card(Loc.T("Custom Newgen Database with Legend Lineage", "Tạo Database Newgen mới có dòng dõi Huyền thoại"), newgenBody) },
-            },
-        };
-        if (_savedTabIndex >= 0 && _savedTabIndex < 3)
-            _tabs.SelectedIndex = _savedTabIndex;
-        _tabChangedHandler = (_, e) =>
-        {
-            if (ReferenceEquals(e.Source, _tabs) && _tabs.SelectedIndex >= 0)
-                _savedTabIndex = _tabs.SelectedIndex;
-        };
-        _tabs.SelectionChanged += _tabChangedHandler;
-
-        Content = new ScrollViewer
-        {
-            Content = new StackPanel
-            {
-                Margin = OriginTheme.PageMargin,
-                Spacing = OriginTheme.SectionSpacing,
-                Children =
-                {
-                    OriginTheme.PageHeader(
-                        Loc.T("Regen Lab, Make Wonderkid & Legend Legacy", "Lò Đào tạo, Make Wonderkid & Di sản Huyền thoại"),
-                        Loc.T($"Randomize Golden Generations, transform players via Tiers C–SS or {LegendCatalog.All.Count} Football Legends, and build Newgen databases with 30% Legend descendants.", $"Tạo Thế hệ Vàng CLB/Quốc gia, Make Wonderkid hạng C–SS chuẩn {LegendCatalog.All.Count} Huyền thoại (đủ Traits) & sinh Database Newgen có ~30% hậu duệ danh thủ.")),
-                    _kpiStrip,
-                    _tabs,
-                },
-            },
-        };
+        return OriginTheme.Card(
+            Loc.T("Custom Newgen Database & Legend Lineage", "Database Newgen & Dòng dõi Huyền thoại"),
+            new StackPanel { Spacing = 10, Children = { genTopRow, secondaryBar, newgenSplit } });
     }
 
-    void RefreshKpis()
+    void RefreshHeaderPills()
     {
         int descCount = _newgenEntries.Count(x => x.IsLegendDescendant);
         int descPct = _newgenEntries.Count > 0 ? (int)Math.Round(100.0 * descCount / _newgenEntries.Count) : 30;
-        _kpiStrip.Children.Clear();
-        _kpiStrip.Children.Add(OriginTheme.KpiTile(
-            Loc.T("LEGEND BLUEPRINTS", "HUYỀN THOẠI MẪU"),
-            $"{LegendCatalog.All.Count} {Loc.T("legends", "danh thủ")}",
-            OriginTheme.AccentCyan,
-            Loc.T("Retro & Modern + exact Traits", "Cổ điển & Hiện đại + đúng Traits")));
-
-        var k2 = OriginTheme.KpiTile(
-            Loc.T("GOLDEN GENERATION", "THẾ HỆ VÀNG"),
-            _lastGoldenGen is not null ? $"{_lastGoldenGen.ModifiedCount} {Loc.T("forged", "cầu thủ")}" : Loc.T("Ready", "Sẵn sàng"),
+        _headerPills.Children.Clear();
+        _headerPills.Children.Add(OriginTheme.Pill($"{LegendCatalog.All.Count} {Loc.T("Legends", "Huyền thoại")}", OriginTheme.AccentCyan, 11));
+        _headerPills.Children.Add(OriginTheme.Pill($"{_newgenEntries.Count} Newgen · {descCount} ({descPct}%)", OriginTheme.AccentAmber, 11));
+        _headerPills.Children.Add(OriginTheme.Pill(
+            _lastGoldenGen is not null ? $"{_lastGoldenGen.ModifiedCount} {Loc.T("Golden", "Thế hệ Vàng")}" : Loc.T("Golden Gen Ready", "Thế hệ Vàng: Sẵn sàng"),
             OriginTheme.AccentEmerald,
-            Loc.T("Club or Domestic · C–SS", "CLB hoặc Trong nước · C–SS"));
-        Grid.SetColumn(k2, 1);
-        _kpiStrip.Children.Add(k2);
-
-        var k3 = OriginTheme.KpiTile(
-            Loc.T("NEWGEN DATABASE", "DATABASE NEWGEN"),
-            $"{_newgenEntries.Count} {Loc.T("players", "cầu thủ")}",
-            OriginTheme.AccentViolet,
-            Loc.T("Inject Youth or Export XML", "Cấy vào save / Xuất FM XML"));
-        Grid.SetColumn(k3, 2);
-        _kpiStrip.Children.Add(k3);
-
-        var k4 = OriginTheme.KpiTile(
-            Loc.T("LEGEND DESCENDANTS", "HẬU DUỆ HUYỀN THOẠI"),
-            $"{descCount} ({descPct}%)",
-            OriginTheme.AccentAmber,
-            Loc.T("Surname, Club & Trait DNA", "Trùng họ, CLB gốc & Traits"));
-        Grid.SetColumn(k4, 3);
-        _kpiStrip.Children.Add(k4);
+            11));
     }
 
     async Task ExportFileAsync(string defaultFileName, string extension, Func<string> buildContent)
@@ -745,6 +1045,24 @@ public sealed class RegenLabView : UserControl
         await writer.WriteAsync(buildContent());
         _state.NotifyToast(Loc.T($"Exported {file.Name}.", $"Đã xuất file {file.Name}."));
     }
+
+    static Border ProjectionTile(string label, string value, IBrush accent) => new()
+    {
+        Background = OriginTheme.SurfaceBg,
+        BorderBrush = OriginTheme.BorderSubtle,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(8),
+        Padding = new Thickness(10, 7),
+        Child = new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = label, FontSize = 10, Foreground = OriginTheme.TextMuted },
+                new TextBlock { Text = value, FontSize = OriginTheme.TypeBody, FontWeight = FontWeight.Bold, Foreground = accent, TextTrimming = TextTrimming.CharacterEllipsis },
+            },
+        },
+    };
 
     static StackPanel InlineLabeledBox(string label, Control box) => new()
     {
@@ -764,8 +1082,8 @@ public sealed class RegenLabView : UserControl
         AutoGenerateColumns = false,
         CanUserSortColumns = true,
         RowHeight = 36,
-        MinHeight = 320,
-        MaxHeight = 400,
+        MinHeight = 340,
+        MaxHeight = 450,
         BorderThickness = new Thickness(0),
     };
 
