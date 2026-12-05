@@ -850,7 +850,7 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             ItemsSource = categoryOptions,
             SelectedItem = categoryOptions[Math.Clamp(_traitCategoryIndex, 0, categoryOptions.Length - 1)],
-            Width = 178,
+            Width = 158,
             Height = 30,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<(int Idx, TraitCategory? Cat, string En, string Vi)>((c, _) =>
                 new TextBlock { Text = vi ? c.Vi : c.En, FontSize = 12 }),
@@ -859,28 +859,26 @@ public sealed class PlayerProfileEditorView : UserControl
         var traitsSearch = new TextBox
         {
             Text = _traitSearchText,
-            Watermark = Loc.T("Search trait name or reason…", "Tìm tên tuyệt kỹ / lý do…"),
-            Width = 220,
+            Watermark = Loc.T("Search traits…", "Tìm tuyệt kỹ…"),
+            Width = 195,
             Height = 30,
         };
 
         var filterChipsWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        var traitsAuditBanner = new Border
+        var ownedStripHost = new Border
         {
             Background = OriginTheme.SurfaceBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(10, 7),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8),
         };
-        var traitsAuditText = new TextBlock { FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap };
-        traitsAuditBanner.Child = traitsAuditText;
 
-        var suggestTopBtn = new Button { Content = Loc.T("Add Top 4 Fitting", "+ Gợi ý Top 4 hợp"), Classes = { "chip" }, Height = 28 };
-        var removeConflictsBtn = new Button { Content = Loc.T("Remove Conflicts", "Gỡ xung đột"), Classes = { "chip" }, Height = 28 };
-        var clearTraitsBtn = new Button { Content = Loc.T("Clear All", "Bỏ chọn hết"), Classes = { "chip" }, Height = 28 };
+        var suggestTopBtn = new Button { Content = Loc.T("+ Add Top 4 Fitting", "+ Gợi ý Top 4 hợp"), Classes = { "accent" }, Height = 30 };
+        var removeConflictsBtn = new Button { Content = Loc.T("Remove Conflicts", "Gỡ xung đột"), Classes = { "chip" }, Height = 30 };
+        var clearTraitsBtn = new Button { Content = Loc.T("Clear All", "Bỏ chọn hết"), Classes = { "ghost" }, Height = 30 };
         var traitCountBadge = OriginTheme.Pill($"{EnumCatalog.AllTraits.Count(t => (_player.Traits & t) == t)} / {EnumCatalog.AllTraits.Count}", OriginTheme.AccentCyan, 11.5);
-        var traitsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        var traitsClustersHost = new StackPanel { Spacing = 12 };
 
         bool updatingTraitSelectors = false;
         IReadOnlyList<TraitRecommendation> currentRecs = [];
@@ -904,6 +902,122 @@ public sealed class PlayerProfileEditorView : UserControl
             }
         }
 
+        Border BuildTraitCard(TraitRecommendation rec, bool showFitBadge)
+        {
+            Color emColor = OriginTheme.AccentEmerald.Color;
+            Color redColor = OriginTheme.AccentRed.Color;
+            Color cyanColor = OriginTheme.AccentCyan.Color;
+
+            var cb = new CheckBox
+            {
+                Content = vi ? rec.NameVi : rec.NameEn,
+                IsChecked = rec.IsOwned,
+                FontSize = 12.5,
+                FontWeight = rec.IsOwned ? FontWeight.SemiBold : FontWeight.Normal,
+                Foreground = rec.IsOwned ? OriginTheme.TextPrimary : OriginTheme.TextSecondary,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            TraitFlag capturedTrait = rec.Trait;
+            cb.IsCheckedChanged += (_, _) =>
+            {
+                TraitFlag next = cb.IsChecked == true ? (_player.Traits | capturedTrait) : (_player.Traits & ~capturedTrait);
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
+                else _player.Traits = next;
+                RenderTraitWorkbench();
+            };
+
+            var topRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { cb } };
+            if (showFitBadge)
+            {
+                IBrush fitBrush = rec.Fit switch
+                {
+                    TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
+                    TraitFitLevel.Conflict => OriginTheme.AccentRed,
+                    _ => OriginTheme.TextMuted,
+                };
+                string fitText = rec.Fit switch
+                {
+                    TraitFitLevel.Synergistic => Loc.T("Fits", "Hợp"),
+                    TraitFitLevel.Conflict => Loc.T("Conflict", "Không hợp"),
+                    _ => Loc.T("Neutral", "Trung tính"),
+                };
+                var fitPill = OriginTheme.Pill(fitText, fitBrush, 10.5);
+                Grid.SetColumn(fitPill, 1);
+                topRow.Children.Add(fitPill);
+            }
+
+            string detailTxt = vi ? rec.ReasonVi : rec.ReasonEn;
+            string? attrHint = vi ? rec.AttrNoteVi : rec.AttrNoteEn;
+            if (!string.IsNullOrEmpty(attrHint))
+                detailTxt += $" · {attrHint}";
+
+            var cardStack = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    topRow,
+                    new TextBlock
+                    {
+                        Text = detailTxt,
+                        FontSize = 11,
+                        Foreground = OriginTheme.TextMuted,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                },
+            };
+
+            if (rec.ClashesWithOwned is TraitFlag partner)
+            {
+                var (pEn, pVi) = EnumCatalog.TraitName(partner);
+                cardStack.Children.Add(new TextBlock
+                {
+                    Text = Loc.T($"⚠ Conflicts with owned: {pEn}", $"⚠ Ngược với trait đang có: {pVi}"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OriginTheme.AccentAmber,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            IBrush cardBg = rec.IsOwned
+                ? rec.Fit switch
+                {
+                    TraitFitLevel.Synergistic => new SolidColorBrush(emColor, 0.14),
+                    TraitFitLevel.Conflict => new SolidColorBrush(redColor, 0.14),
+                    _ => new SolidColorBrush(cyanColor, 0.10),
+                }
+                : OriginTheme.SurfaceBg;
+
+            IBrush cardBorder = rec.IsOwned
+                ? rec.Fit switch
+                {
+                    TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
+                    TraitFitLevel.Conflict => OriginTheme.AccentRed,
+                    _ => OriginTheme.AccentCyan,
+                }
+                : OriginTheme.BorderSubtle;
+
+            return new Border
+            {
+                Width = 318,
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 8),
+                Background = cardBg,
+                BorderBrush = cardBorder,
+                Opacity = !rec.IsOwned && rec.Fit == TraitFitLevel.Conflict ? 0.85 : 1.0,
+                Child = cardStack,
+            };
+        }
+
+        static WrapPanel BuildCardGrid(IEnumerable<TraitRecommendation> items, Func<TraitRecommendation, Border> builder)
+        {
+            var wp = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+            foreach (var item in items) wp.Children.Add(builder(item));
+            return wp;
+        }
+
         void RenderTraitWorkbench()
         {
             PositionSlot curSlot = _traitTargetSlot ?? defaultTraitSlot;
@@ -914,36 +1028,84 @@ public sealed class PlayerProfileEditorView : UserControl
             currentRecs = TraitFitEngine.EvaluateAllTraits(_player, curSlot, curRole, curPreset);
             int totalFit = currentRecs.Count(r => r.Fit == TraitFitLevel.Synergistic);
             int totalCon = currentRecs.Count(r => r.Fit == TraitFitLevel.Conflict);
-            int totalNeu = currentRecs.Count(r => r.Fit == TraitFitLevel.Neutral);
             int totalOwned = currentRecs.Count(r => r.IsOwned);
-            int ownedFit = currentRecs.Count(r => r.IsOwned && r.Fit == TraitFitLevel.Synergistic);
-            int ownedNeu = currentRecs.Count(r => r.IsOwned && r.Fit == TraitFitLevel.Neutral);
             int ownedCon = currentRecs.Count(r => r.IsOwned && r.Fit == TraitFitLevel.Conflict);
 
             if (traitCountBadge.Child is TextBlock tb)
                 tb.Text = Loc.T($"{totalOwned} / {EnumCatalog.AllTraits.Count} active", $"{totalOwned} / {EnumCatalog.AllTraits.Count} đang sở hữu");
 
-            removeConflictsBtn.IsEnabled = ownedCon > 0;
-            removeConflictsBtn.Content = ownedCon > 0
-                ? Loc.T($"Remove {ownedCon} Conflict(s)", $"Gỡ {ownedCon} xung đột")
-                : Loc.T("No Conflicts", "Không có xung đột");
+            removeConflictsBtn.IsVisible = ownedCon > 0;
+            removeConflictsBtn.Content = Loc.T($"Remove {ownedCon} Conflict(s)", $"Gỡ {ownedCon} xung đột");
+            clearTraitsBtn.IsVisible = totalOwned > 0;
 
-            string presetLabel = vi
-                ? (presetItems.FirstOrDefault(p => p.Kind == curPreset).Vi ?? curPreset.ToString())
-                : (presetItems.FirstOrDefault(p => p.Kind == curPreset).En ?? curPreset.ToString());
-            traitsAuditText.Text = Loc.T(
-                $"Target: {EnumCatalog.ShortPosCode(curSlot)} · {curRole.DisplayName(false)} ({presetLabel}) — Owned: {totalOwned}/48 ({ownedFit} fitting · {ownedNeu} neutral · {ownedCon} conflicting)",
-                $"Đang đánh giá cho {EnumCatalog.ShortPosCode(curSlot)} · {curRole.DisplayName(true)} ({presetLabel}) — Đang sở hữu: {totalOwned}/48 ({ownedFit} hợp vai trò · {ownedNeu} trung tính · {ownedCon} không hợp)");
+            // Active Owned Chip Strip
+            var ownedList = currentRecs.Where(r => r.IsOwned).ToArray();
+            if (ownedList.Length == 0)
+            {
+                ownedStripHost.Child = new TextBlock
+                {
+                    Text = Loc.T(
+                        "No traits active yet — click '+ Add Top 4 Fitting' or check any recommended trait below.",
+                        "Chưa có tuyệt kỹ nào — bấm '+ Gợi ý Top 4 hợp' hoặc chọn ở cụm 'Nên dùng cho vai trò này' bên dưới."),
+                    FontSize = OriginTheme.TypeSm,
+                    Foreground = OriginTheme.TextMuted,
+                    TextWrapping = TextWrapping.Wrap,
+                };
+            }
+            else
+            {
+                var ownedWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
+                ownedWrap.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("OWNED:", "ĐANG CÓ:"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = OriginTheme.TextMuted,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 4, 0),
+                });
+                foreach (var ow in ownedList)
+                {
+                    IBrush chipAcc = ow.Fit switch
+                    {
+                        TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
+                        TraitFitLevel.Conflict => OriginTheme.AccentRed,
+                        _ => OriginTheme.AccentCyan,
+                    };
+                    var chCol = ((SolidColorBrush)chipAcc).Color;
+                    var chBtn = new Button
+                    {
+                        Content = $"✓ {(vi ? ow.NameVi : ow.NameEn)} ×",
+                        Height = 26,
+                        Padding = new Thickness(9, 2),
+                        CornerRadius = new CornerRadius(13),
+                        FontSize = 11.5,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = chipAcc,
+                        Background = new SolidColorBrush(chCol, 0.14),
+                        BorderBrush = new SolidColorBrush(chCol, 0.48),
+                    };
+                    TraitFlag capTf = ow.Trait;
+                    chBtn.Click += (_, _) =>
+                    {
+                        TraitFlag next = _player.Traits & ~capTf;
+                        if (_state.LiveSession is not null) _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
+                        else _player.Traits = next;
+                        RenderTraitWorkbench();
+                    };
+                    ownedWrap.Children.Add(chBtn);
+                }
+                ownedStripHost.Child = ownedWrap;
+            }
 
-            // Filter Chips
+            // 4 Clean Segmented Filter Pills
             filterChipsWrap.Children.Clear();
             var chipDefs = new (string Key, string Label, IBrush Accent)[]
             {
                 ("all", Loc.T($"All ({currentRecs.Count})", $"Tất cả ({currentRecs.Count})"), OriginTheme.AccentCyan),
                 ("fit", Loc.T($"Fitting ({totalFit})", $"✓ Hợp vai trò ({totalFit})"), OriginTheme.AccentEmerald),
-                ("conflict", Loc.T($"Not Fitting ({totalCon})", $"✕ Không hợp ({totalCon})"), OriginTheme.AccentRed),
-                ("neutral", Loc.T($"Neutral ({totalNeu})", $"• Trung tính ({totalNeu})"), OriginTheme.TextSecondary),
                 ("owned", Loc.T($"Owned ({totalOwned})", $"★ Đang sở hữu ({totalOwned})"), OriginTheme.AccentAmber),
+                ("conflict", Loc.T($"Not Fitting ({totalCon})", $"✕ Không hợp ({totalCon})"), OriginTheme.AccentRed),
             };
             foreach (var (key, lbl, acc) in chipDefs)
             {
@@ -974,152 +1136,110 @@ public sealed class PlayerProfileEditorView : UserControl
             string q = (_traitSearchText ?? "").Trim();
             TraitCategory? selectedCat = categoryOptions[Math.Clamp(_traitCategoryIndex, 0, categoryOptions.Length - 1)].Cat;
 
-            traitsWrap.Children.Clear();
-            Color emColor = OriginTheme.AccentEmerald.Color;
-            Color redColor = OriginTheme.AccentRed.Color;
-            Color cyanColor = OriginTheme.AccentCyan.Color;
+            traitsClustersHost.Children.Clear();
+            bool isClusterDefaultView = _traitFitFilter == "all" && !selectedCat.HasValue && string.IsNullOrEmpty(q);
 
-            foreach (var rec in currentRecs)
+            if (isClusterDefaultView)
             {
-                bool matchesFit = _traitFitFilter switch
-                {
-                    "fit" => rec.Fit == TraitFitLevel.Synergistic,
-                    "conflict" => rec.Fit == TraitFitLevel.Conflict,
-                    "neutral" => rec.Fit == TraitFitLevel.Neutral,
-                    "owned" => rec.IsOwned,
-                    _ => true,
-                };
-                if (!matchesFit) continue;
-                if (selectedCat.HasValue && rec.Category != selectedCat.Value) continue;
-                if (!string.IsNullOrEmpty(q))
-                {
-                    bool hit = rec.NameEn.Contains(q, StringComparison.OrdinalIgnoreCase)
-                               || rec.NameVi.Contains(q, StringComparison.OrdinalIgnoreCase)
-                               || rec.ReasonEn.Contains(q, StringComparison.OrdinalIgnoreCase)
-                               || rec.ReasonVi.Contains(q, StringComparison.OrdinalIgnoreCase);
-                    if (!hit) continue;
-                }
+                var fitList = currentRecs.Where(r => r.Fit == TraitFitLevel.Synergistic).ToArray();
+                var neuList = currentRecs.Where(r => r.Fit == TraitFitLevel.Neutral).ToArray();
+                var conList = currentRecs.Where(r => r.Fit == TraitFitLevel.Conflict).ToArray();
 
-                IBrush fitBrush = rec.Fit switch
+                traitsClustersHost.Children.Add(new TextBlock
                 {
-                    TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
-                    TraitFitLevel.Conflict => OriginTheme.AccentRed,
-                    _ => OriginTheme.TextMuted,
-                };
-                string fitText = rec.Fit switch
-                {
-                    TraitFitLevel.Synergistic => Loc.T("Fits", "Hợp"),
-                    TraitFitLevel.Conflict => Loc.T("Conflict", "Không hợp"),
-                    _ => Loc.T("Neutral", "Trung tính"),
-                };
-                var fitPill = OriginTheme.Pill(fitText, fitBrush, 10.5);
+                    Text = Loc.T($"✓ RECOMMENDED FOR THIS ROLE ({fitList.Length})", $"✓ NÊN DÙNG CHO VAI TRÒ NÀY ({fitList.Length})"),
+                    FontSize = 11,
+                    FontWeight = FontWeight.Bold,
+                    LetterSpacing = 0.6,
+                    Foreground = OriginTheme.AccentEmerald,
+                });
 
-                var cb = new CheckBox
-                {
-                    Content = vi ? rec.NameVi : rec.NameEn,
-                    IsChecked = rec.IsOwned,
-                    FontSize = 12,
-                    FontWeight = rec.IsOwned ? FontWeight.SemiBold : FontWeight.Normal,
-                    Foreground = rec.IsOwned ? OriginTheme.TextPrimary : OriginTheme.TextSecondary,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                };
-                TraitFlag capturedTrait = rec.Trait;
-                cb.IsCheckedChanged += (_, _) =>
-                {
-                    TraitFlag next = cb.IsChecked == true ? (_player.Traits | capturedTrait) : (_player.Traits & ~capturedTrait);
-                    if (_state.LiveSession is not null) _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
-                    else _player.Traits = next;
-                    RenderTraitWorkbench();
-                };
+                if (fitList.Length > 0)
+                    traitsClustersHost.Children.Add(BuildCardGrid(fitList, r => BuildTraitCard(r, showFitBadge: false)));
+                else
+                    traitsClustersHost.Children.Add(new TextBlock { Text = Loc.T("No strong synergistic traits for this specific role — expand Neutral options below.", "Vai trò này ít trait bắt buộc — mở rộng nhóm Trung tính bên dưới nếu cần."), FontSize = 12, Foreground = OriginTheme.TextMuted });
 
-                var topRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { cb } };
-                Grid.SetColumn(fitPill, 1);
-                topRow.Children.Add(fitPill);
-
-                string detailTxt = vi ? rec.ReasonVi : rec.ReasonEn;
-                string? attrHint = vi ? rec.AttrNoteVi : rec.AttrNoteEn;
-                if (!string.IsNullOrEmpty(attrHint))
-                    detailTxt += $" · {attrHint}";
-
-                var cardStack = new StackPanel
+                if (neuList.Length > 0)
                 {
-                    Spacing = 4,
-                    Children =
+                    traitsClustersHost.Children.Add(new Expander
                     {
-                        topRow,
-                        new TextBlock
+                        IsExpanded = false,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        Header = new TextBlock
                         {
-                            Text = detailTxt,
-                            FontSize = 11,
-                            Foreground = OriginTheme.TextMuted,
-                            TextWrapping = TextWrapping.Wrap,
+                            Text = Loc.T($"• Neutral / Style-Dependent ({neuList.Length})", $"• Trung tính / Tùy phong cách ({neuList.Length})"),
+                            FontSize = 12,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = OriginTheme.TextSecondary,
                         },
-                    },
-                };
-
-                if (rec.ClashesWithOwned is TraitFlag partner)
-                {
-                    var (pEn, pVi) = EnumCatalog.TraitName(partner);
-                    cardStack.Children.Add(new TextBlock
-                    {
-                        Text = Loc.T($"⚠ Conflicts with owned: {pEn}", $"⚠ Ngược với trait đang có: {pVi}"),
-                        FontSize = 10.5,
-                        FontWeight = FontWeight.SemiBold,
-                        Foreground = OriginTheme.AccentAmber,
-                        TextWrapping = TextWrapping.Wrap,
+                        Content = new Border
+                        {
+                            Padding = new Thickness(0, 8, 0, 0),
+                            Child = BuildCardGrid(neuList, r => BuildTraitCard(r, showFitBadge: false)),
+                        },
                     });
                 }
 
-                IBrush cardBg = rec.IsOwned
-                    ? rec.Fit switch
-                    {
-                        TraitFitLevel.Synergistic => new SolidColorBrush(emColor, 0.16),
-                        TraitFitLevel.Conflict => new SolidColorBrush(redColor, 0.16),
-                        _ => new SolidColorBrush(cyanColor, 0.12),
-                    }
-                    : rec.Fit switch
-                    {
-                        TraitFitLevel.Synergistic => new SolidColorBrush(emColor, 0.045),
-                        TraitFitLevel.Conflict => new SolidColorBrush(redColor, 0.03),
-                        _ => OriginTheme.SurfaceBg,
-                    };
-
-                IBrush cardBorder = rec.IsOwned
-                    ? rec.Fit switch
-                    {
-                        TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
-                        TraitFitLevel.Conflict => OriginTheme.AccentRed,
-                        _ => OriginTheme.AccentCyan,
-                    }
-                    : rec.Fit switch
-                    {
-                        TraitFitLevel.Synergistic => new SolidColorBrush(emColor, 0.42),
-                        TraitFitLevel.Conflict => new SolidColorBrush(redColor, 0.25),
-                        _ => OriginTheme.BorderSubtle,
-                    };
-
-                traitsWrap.Children.Add(new Border
+                if (conList.Length > 0)
                 {
-                    Width = 318,
-                    CornerRadius = new CornerRadius(8),
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(10, 8),
-                    Background = cardBg,
-                    BorderBrush = cardBorder,
-                    Opacity = !rec.IsOwned && rec.Fit == TraitFitLevel.Conflict ? 0.82 : 1.0,
-                    Child = cardStack,
-                });
+                    traitsClustersHost.Children.Add(new Expander
+                    {
+                        IsExpanded = false,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        Header = new TextBlock
+                        {
+                            Text = Loc.T($"✕ Not Recommended / Conflicting ({conList.Length})", $"✕ Không hợp vai trò này ({conList.Length})"),
+                            FontSize = 12,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = OriginTheme.AccentRed,
+                        },
+                        Content = new Border
+                        {
+                            Padding = new Thickness(0, 8, 0, 0),
+                            Child = BuildCardGrid(conList, r => BuildTraitCard(r, showFitBadge: false)),
+                        },
+                    });
+                }
             }
-
-            if (traitsWrap.Children.Count == 0)
+            else
             {
-                traitsWrap.Children.Add(new TextBlock
+                var filtered = currentRecs.Where(rec =>
                 {
-                    Text = Loc.T("No traits match the current filters.", "Không có tuyệt kỹ nào khớp bộ lọc hiện tại."),
-                    FontSize = 12.5,
-                    Foreground = OriginTheme.TextMuted,
-                    Margin = new Thickness(4, 12),
-                });
+                    bool matchesFit = _traitFitFilter switch
+                    {
+                        "fit" => rec.Fit == TraitFitLevel.Synergistic,
+                        "conflict" => rec.Fit == TraitFitLevel.Conflict,
+                        "neutral" => rec.Fit == TraitFitLevel.Neutral,
+                        "owned" => rec.IsOwned,
+                        _ => true,
+                    };
+                    if (!matchesFit) return false;
+                    if (selectedCat.HasValue && rec.Category != selectedCat.Value) return false;
+                    if (!string.IsNullOrEmpty(q))
+                    {
+                        return rec.NameEn.Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || rec.NameVi.Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || rec.ReasonEn.Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || rec.ReasonVi.Contains(q, StringComparison.OrdinalIgnoreCase);
+                    }
+                    return true;
+                }).ToArray();
+
+                if (filtered.Length == 0)
+                {
+                    traitsClustersHost.Children.Add(new TextBlock
+                    {
+                        Text = Loc.T("No traits match the current filters.", "Không có tuyệt kỹ nào khớp bộ lọc hiện tại."),
+                        FontSize = 12.5,
+                        Foreground = OriginTheme.TextMuted,
+                        Margin = new Thickness(4, 12),
+                    });
+                }
+                else
+                {
+                    bool mixed = _traitFitFilter is "all" or "owned" || !string.IsNullOrEmpty(q) || selectedCat.HasValue;
+                    traitsClustersHost.Children.Add(BuildCardGrid(filtered, r => BuildTraitCard(r, showFitBadge: mixed)));
+                }
             }
         }
 
@@ -2209,16 +2329,39 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(radarCard, 1);
         topOverviewSplit.Children.Add(radarCard);
 
+        var traitActionRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Children = { suggestTopBtn, removeConflictsBtn, clearTraitsBtn },
+        };
+        var traitTopRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        traitTopRow.Children.Add(traitContextRow);
+        Grid.SetColumn(traitActionRow, 1);
+        traitTopRow.Children.Add(traitActionRow);
+
+        var traitSearchRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { traitCatCombo, traitsSearch },
+        };
+        var traitFilterRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        traitFilterRow.Children.Add(filterChipsWrap);
+        Grid.SetColumn(traitSearchRow, 1);
+        traitFilterRow.Children.Add(traitSearchRow);
+
         var traitsTabBody = new StackPanel
         {
-            Spacing = 10,
+            Spacing = 12,
             Children =
             {
-                traitContextRow,
-                filterChipsWrap,
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { traitCatCombo, traitsSearch, traitCountBadge, suggestTopBtn, removeConflictsBtn, clearTraitsBtn } },
-                traitsAuditBanner,
-                traitsWrap,
+                traitTopRow,
+                traitFilterRow,
+                ownedStripHost,
+                traitsClustersHost,
             },
         };
 
@@ -2277,7 +2420,7 @@ public sealed class PlayerProfileEditorView : UserControl
         tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrToolbar, attrGrid } } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = posSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody) } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody, traitCountBadge) } });
         tabs.Items.Add(new TabItem
         {
             Header = Loc.T("Scouting Notes", "Ghi chú"),
