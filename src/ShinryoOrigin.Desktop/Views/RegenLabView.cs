@@ -815,36 +815,44 @@ public sealed class RegenLabView : UserControl
 
     Control BuildNewgenTab(string[] nations, bool vi)
     {
-        var ngCountBox = new NumericUpDown { Minimum = 10, Maximum = 200, Increment = 10, Value = 50, FormatString = "0", Width = 66, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        var ngPctBox = new NumericUpDown { Minimum = 0, Maximum = 60, Increment = 5, Value = 30, FormatString = "0", Width = 64, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ngCountBox = new NumericUpDown { Minimum = 10, Maximum = 200, Increment = 10, Value = 50, FormatString = "0", Width = 64, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ngPctBox = new NumericUpDown { Minimum = 0, Maximum = 60, Increment = 5, Value = 30, FormatString = "0", Width = 62, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
         var ngNationCombo = new ComboBox
         {
             ItemsSource = new object[] { Loc.T("All Nations", "Tất cả Quốc gia") }.Concat(nations.Cast<object>()).ToArray(),
             SelectedIndex = 0,
-            MinWidth = 155,
+            MinWidth = 150,
             Height = 32,
         };
         var ngGoldenEraCheck = new CheckBox { Content = Loc.T("Golden Era (Higher PA)", "Kỷ nguyên Vàng (PA cao)"), IsChecked = false };
-        var ngOnlyDescendants = new CheckBox { Content = Loc.T("Legend Descendants Only", "Chỉ hiện Hậu duệ Huyền thoại"), IsChecked = false };
-        var ngSummaryPill = OriginTheme.Pill("0", OriginTheme.AccentViolet, 11);
+
+        bool ngOnlyDescendants = false;
+        var ngFilterSegWrap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var ngSearchBox = new TextBox
+        {
+            Watermark = Loc.T("Search name, club or legend…", "Tìm tên, CLB hoặc huyền thoại…"),
+            MinWidth = 170,
+            MaxWidth = 260,
+            Height = 30,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
 
         var ngGrid = MakeGrid();
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Newgen", "Cầu thủ Newgen"), Binding = new Binding(nameof(NewgenRowVm.Name)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 136 });
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Newgen", "Cầu thủ Newgen"), Binding = new Binding(nameof(NewgenRowVm.Name)), Width = new DataGridLength(1.05, DataGridLengthUnitType.Star), MinWidth = 140 });
         ngGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(NewgenRowVm.Age), 64));
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation / Club", "Quốc gia · CLB"), Binding = new Binding(nameof(NewgenRowVm.Origin)), Width = new DataGridLength(148) });
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(NewgenRowVm.Pos)), Width = new DataGridLength(62) });
-        ngGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(NewgenRowVm.CaPa), 80));
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Tier", "Hạng"), Binding = new Binding(nameof(NewgenRowVm.TierText)), Width = new DataGridLength(68) });
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Lineage", "Dòng dõi / Lịch sử"), Binding = new Binding(nameof(NewgenRowVm.Lineage)), Width = new DataGridLength(1.1, DataGridLengthUnitType.Star), MinWidth = 140 });
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(NewgenRowVm.Pos)), Width = new DataGridLength(72) });
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(NewgenRowVm.Club)), Width = new DataGridLength(116) });
+        ngGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(NewgenRowVm.CaPa), 86));
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Lineage", "Dòng dõi"), Binding = new Binding(nameof(NewgenRowVm.Lineage)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 140 });
 
         var ngDetailCard = new Border
         {
-            Width = 330,
+            Width = 340,
             Background = OriginTheme.CardElevatedBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 12),
+            Padding = new Thickness(16, 14),
         };
 
         void UpdateNewgenDetail(NewgenEntry? e)
@@ -854,6 +862,32 @@ public sealed class RegenLabView : UserControl
                 ngDetailCard.Child = new TextBlock { Text = Loc.T("Select a Newgen to inspect lineage & attributes.", "Chọn một Newgen để xem dòng dõi & bộ chỉ số."), Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
                 return;
             }
+            var tierSpec = WonderkidTierCatalog.Get(e.Tier);
+            var tierBrush = new SolidColorBrush(Color.Parse(tierSpec.AccentHex));
+
+            var headerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+            headerRow.Children.Add(new TextBlock
+            {
+                Text = $"{e.FullName} · {e.AgeAt(_state.World.GameDate)}t",
+                FontSize = OriginTheme.TypeSubhead,
+                FontWeight = FontWeight.Bold,
+                Foreground = OriginTheme.TextPrimary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            var tierPill = OriginTheme.Pill(Loc.T($"Tier {e.Tier}", $"Hạng {e.Tier}"), tierBrush, 11);
+            Grid.SetColumn(tierPill, 1);
+            headerRow.Children.Add(tierPill);
+
+            var metricsStrip = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 6 };
+            metricsStrip.Children.Add(ProjectionTile(Loc.T("Pos / Height", "Vị trí / Cao"), $"{e.PosCode} · {e.HeightCm}cm", OriginTheme.AccentCyan));
+            var t2 = ProjectionTile("CA / PA", $"{e.Ca} / {e.Pa}", tierBrush);
+            Grid.SetColumn(t2, 1);
+            metricsStrip.Children.Add(t2);
+            var t3 = ProjectionTile(Loc.T("Nation", "Quốc gia"), e.NationalityName, OriginTheme.AccentEmerald);
+            Grid.SetColumn(t3, 2);
+            metricsStrip.Children.Add(t3);
+
             var traitsWrap = new WrapPanel { ItemSpacing = 5, LineSpacing = 5 };
             foreach (TraitFlag tf in EnumCatalog.AllTraits)
             {
@@ -873,27 +907,34 @@ public sealed class RegenLabView : UserControl
                 statsWrap.Children.Add(OriginTheme.Pill($"{EnumCatalog.AttrName(a).Vi} {e.Attributes[(int)a]}", OriginTheme.AccentEmerald, 10));
             }
 
+            Control originBadge = e.IsLegendDescendant
+                ? OriginTheme.Pill(vi ? e.RelationshipLabelVi ?? "" : e.RelationshipLabelEn ?? "", OriginTheme.AccentAmber, 11)
+                : new TextBlock
+                {
+                    Text = Loc.T($"Academy prospect · {e.SuggestedClubName}", $"Lò đào tạo {e.SuggestedClubName} · {e.NationalityName}"),
+                    FontSize = OriginTheme.TypeXs,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OriginTheme.AccentCyan,
+                };
+
             ngDetailCard.Child = new ScrollViewer
             {
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 Content = new StackPanel
                 {
-                    Spacing = 10,
+                    Spacing = 12,
                     Children =
                     {
-                        new TextBlock { Text = e.IsLegendDescendant ? Loc.T("LEGEND DESCENDANT DOSSIER", "HỒ SƠ HẬU DUỆ HUYỀN THOẠI") : Loc.T("ACADEMY NEWGEN PROFILE", "HỒ SƠ TÀI NĂNG TRẺ NEWGEN"), FontSize = 10.5, FontWeight = FontWeight.Bold, LetterSpacing = 0.6, Foreground = e.IsLegendDescendant ? OriginTheme.AccentAmber : OriginTheme.AccentCyan },
-                        new TextBlock { Text = $"{e.FullName} ({e.AgeAt(_state.World.GameDate)}t)", FontSize = OriginTheme.TypeSubhead, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
-                        new TextBlock { Text = $"{e.NationalityName} · {e.SuggestedClubName} · {e.PosCode} · {e.HeightCm}cm · CA {e.Ca}/PA {e.Pa}", FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
-                        e.IsLegendDescendant
-                            ? OriginTheme.Pill(vi ? e.RelationshipLabelVi ?? "" : e.RelationshipLabelEn ?? "", OriginTheme.AccentAmber, 11)
-                            : OriginTheme.Pill($"Tier {e.Tier}", OriginTheme.AccentCyan, 11),
+                        headerRow,
+                        metricsStrip,
+                        originBadge,
                         new TextBlock { Text = vi ? e.BackstoryVi : e.BackstoryEn, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
                         new StackPanel
                         {
                             Spacing = 4,
                             Children =
                             {
-                                new TextBlock { Text = Loc.T("TOP ATTRIBUTES", "CHỈ SỐ NỔI BẬT"), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted },
+                                new TextBlock { Text = Loc.T("TOP ATTRIBUTES", "CHỈ SỐ NỔI BẬT"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.6, Foreground = OriginTheme.TextMuted },
                                 statsWrap,
                             },
                         },
@@ -902,7 +943,7 @@ public sealed class RegenLabView : UserControl
                             Spacing = 4,
                             Children =
                             {
-                                new TextBlock { Text = Loc.T("INHERITED TRAITS", "TUYỆT KỸ KẾ THỪA"), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted },
+                                new TextBlock { Text = Loc.T("INHERITED TRAITS", "TUYỆT KỸ KẾ THỪA"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.6, Foreground = OriginTheme.TextMuted },
                                 traitsWrap,
                             },
                         },
@@ -911,25 +952,64 @@ public sealed class RegenLabView : UserControl
             };
         }
 
+        void RefreshNgFilterChips()
+        {
+            ngFilterSegWrap.Children.Clear();
+            int total = _newgenEntries.Count;
+            int descTotal = _newgenEntries.Count(x => x.IsLegendDescendant);
+            int pct = total > 0 ? (int)Math.Round(100.0 * descTotal / total) : 0;
+
+            foreach (var (onlyDesc, lbl, accent) in new[]
+            {
+                (false, Loc.T($"All ({total})", $"Tất cả ({total})"), OriginTheme.AccentCyan),
+                (true, Loc.T($"Descendants ({descTotal} · {pct}%)", $"Hậu duệ ({descTotal} · {pct}%)"), OriginTheme.AccentAmber),
+            })
+            {
+                bool active = ngOnlyDescendants == onlyDesc;
+                var b = new Button
+                {
+                    Content = lbl,
+                    Classes = { "chip" },
+                    Height = 30,
+                    FontSize = 11.5,
+                    FontWeight = active ? FontWeight.Bold : FontWeight.Medium,
+                    BorderBrush = active ? accent : OriginTheme.BorderSubtle,
+                    Foreground = active ? accent : OriginTheme.TextSecondary,
+                };
+                bool cap = onlyDesc;
+                b.Click += (_, _) =>
+                {
+                    ngOnlyDescendants = cap;
+                    RefreshNgFilterChips();
+                    RefreshNewgenGrid();
+                };
+                ngFilterSegWrap.Children.Add(b);
+            }
+        }
+
         void RefreshNewgenGrid()
         {
-            var src = ngOnlyDescendants.IsChecked == true
-                ? _newgenEntries.Where(x => x.IsLegendDescendant).ToList()
-                : _newgenEntries;
+            string q = ngSearchBox.Text?.Trim() ?? "";
+            var src = _newgenEntries.Where(x =>
+                (!ngOnlyDescendants || x.IsLegendDescendant)
+                && (string.IsNullOrWhiteSpace(q)
+                    || x.FullName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || x.SuggestedClubName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || x.NationalityName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || (x.ParentLegendName?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)))
+                .ToList();
+
             var rows = src.Select(e => new NewgenRowVm(
                 e,
                 e.FullName,
                 e.AgeAt(_state.World.GameDate),
-                $"{e.NationalityName} · {e.SuggestedClubName}",
                 e.PosCode,
+                e.SuggestedClubName,
                 $"{e.Ca}/{e.Pa}",
-                e.Tier.ToString(),
-                e.IsLegendDescendant ? (vi ? e.RelationshipLabelVi ?? "" : e.RelationshipLabelEn ?? "") : Loc.T("Homegrown Newgen", "Tài năng trẻ CLB"))).ToArray();
+                e.IsLegendDescendant ? $"★ {e.ParentLegendName}" : Loc.T("Academy", "Học viện"))).ToArray();
             ngGrid.ItemsSource = rows;
-            int descTotal = _newgenEntries.Count(x => x.IsLegendDescendant);
-            int pct = _newgenEntries.Count > 0 ? (int)Math.Round(100.0 * descTotal / _newgenEntries.Count) : 0;
-            if (ngSummaryPill.Child is TextBlock pt)
-                pt.Text = $"{_newgenEntries.Count} Newgen · {descTotal} hậu duệ ({pct}%)";
+            RefreshNgFilterChips();
+
             if (rows.Length > 0)
             {
                 ngGrid.SelectedIndex = 0;
@@ -941,7 +1021,7 @@ public sealed class RegenLabView : UserControl
             }
         }
         ngGrid.SelectionChanged += (_, _) => { if (ngGrid.SelectedItem is NewgenRowVm r) UpdateNewgenDetail(r.Entry); };
-        ngOnlyDescendants.IsCheckedChanged += (_, _) => RefreshNewgenGrid();
+        ngSearchBox.TextChanged += (_, _) => RefreshNewgenGrid();
 
         var genNgBtn = new Button { Content = Loc.T("Generate Newgen DB", "Tạo Database Newgen"), Classes = { "accent" }, Height = 32 };
         genNgBtn.Click += (_, _) =>
@@ -963,10 +1043,10 @@ public sealed class RegenLabView : UserControl
                 $"Đã tạo {_newgenEntries.Count} cầu thủ Newgen ({descCount} hậu duệ Huyền thoại)."));
         };
 
-        var injectNgBtn = new Button { Content = Loc.T("Inject into Youth", "Cấy vào cầu thủ trẻ"), Height = 30, FontSize = 11.5 };
+        var injectNgBtn = new Button { Content = Loc.T("Inject into Youth", "Cấy vào save"), Height = 30, FontSize = 11.5 };
         injectNgBtn.Click += (_, _) =>
         {
-            var src = ngOnlyDescendants.IsChecked == true ? _newgenEntries.Where(x => x.IsLegendDescendant).ToArray() : _newgenEntries.ToArray();
+            var src = ngOnlyDescendants ? _newgenEntries.Where(x => x.IsLegendDescendant).ToArray() : _newgenEntries.ToArray();
             var res = NewgenDatabaseGenerator.InjectIntoLiveYouth(
                 src,
                 _state.World,
@@ -993,29 +1073,51 @@ public sealed class RegenLabView : UserControl
 
         RefreshNewgenGrid();
 
-        var genTopRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        genTopRow.Children.Add(new WrapPanel
+        var genStrip = new Border
         {
-            ItemSpacing = 10, LineSpacing = 8, VerticalAlignment = VerticalAlignment.Center,
-            Children = { InlineLabeledBox(Loc.T("Players:", "Số lượng:"), ngCountBox), ngNationCombo, InlineLabeledBox(Loc.T("Descendants %:", "% Hậu duệ:"), ngPctBox), ngGoldenEraCheck },
-        });
-        Grid.SetColumn(genNgBtn, 1);
-        genTopRow.Children.Add(genNgBtn);
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 12,
+                Children =
+                {
+                    new WrapPanel
+                    {
+                        ItemSpacing = 10, LineSpacing = 8, VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            InlineLabeledBox(Loc.T("Players:", "Số lượng:"), ngCountBox),
+                            ngNationCombo,
+                            InlineLabeledBox(Loc.T("Descendants %:", "% Hậu duệ:"), ngPctBox),
+                            ngGoldenEraCheck,
+                        },
+                    },
+                    SetGridCol(genNgBtn, 1),
+                },
+            },
+        };
 
-        var secondaryBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        secondaryBar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { ngOnlyDescendants, ngSummaryPill } });
+        var utilityRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+        utilityRow.Children.Add(ngFilterSegWrap);
+        Grid.SetColumn(ngSearchBox, 1);
+        utilityRow.Children.Add(ngSearchBox);
         var exportActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { injectNgBtn, exportXmlBtn, exportJsonBtn } };
-        Grid.SetColumn(exportActions, 1);
-        secondaryBar.Children.Add(exportActions);
+        Grid.SetColumn(exportActions, 2);
+        utilityRow.Children.Add(exportActions);
 
-        var newgenSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,330"), ColumnSpacing = OriginTheme.GridGutter };
+        var newgenSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,340"), ColumnSpacing = OriginTheme.GridGutter };
         newgenSplit.Children.Add(ngGrid);
         Grid.SetColumn(ngDetailCard, 1);
         newgenSplit.Children.Add(ngDetailCard);
 
         return OriginTheme.Card(
             Loc.T("Custom Newgen Database & Legend Lineage", "Database Newgen & Dòng dõi Huyền thoại"),
-            new StackPanel { Spacing = 10, Children = { genTopRow, secondaryBar, newgenSplit } });
+            new StackPanel { Spacing = 10, Children = { genStrip, utilityRow, newgenSplit } });
     }
 
     void RefreshHeaderPills()
@@ -1087,6 +1189,8 @@ public sealed class RegenLabView : UserControl
         BorderThickness = new Thickness(0),
     };
 
+    static Control SetGridCol(Control c, int col) { Grid.SetColumn(c, col); return c; }
+
     sealed record GoldenRowVm(PlayerEntity Player, string Name, int Age, string Club, string CaDiff, string PaDiff, string Dna, string RoleTraits);
-    sealed record NewgenRowVm(NewgenEntry Entry, string Name, int Age, string Origin, string Pos, string CaPa, string TierText, string Lineage);
+    sealed record NewgenRowVm(NewgenEntry Entry, string Name, int Age, string Pos, string Club, string CaPa, string Lineage);
 }

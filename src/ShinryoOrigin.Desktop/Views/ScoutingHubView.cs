@@ -301,7 +301,7 @@ public sealed class ScoutingHubView : UserControl
         scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(144) });
         scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 76));
         scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 108));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Con/Big/Inj", "ỔĐ/TL/CT"), nameof(ScoutRowVm.HiddenText), 78));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Hidden (3)", "Ẩn (3)"), nameof(ScoutRowVm.HiddenText), 78));
 
         var scatterChart = new PlayerScoutScatterChart();
         Action? refreshScatterView = null;
