@@ -183,8 +183,8 @@ public static class ScoutingAnalytics
 
     public static long EstimateIndicativePriceEur(PlayerEntity p, DateOnly refDate)
     {
-        if (p.AskingPriceEur > 0) return p.AskingPriceEur;
         if (p.ClubId == 0) return 0;
+        if (p.AskingPriceEur > 0) return p.AskingPriceEur;
 
         int age = p.AgeAt(refDate);
         double effAbility = p.Ca * 0.78 + p.Pa * 0.22;

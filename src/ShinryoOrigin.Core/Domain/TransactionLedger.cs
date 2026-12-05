@@ -18,6 +18,7 @@ public sealed record FreezeEntry(int PlayerId, string PlayerName, ulong Address,
 public sealed class TransactionLedger
 {
     readonly List<MemoryPatch> _pending = [];
+    readonly HashSet<MemoryPatch> _committedPatches = [];
     readonly Stack<MemoryPatch> _undoStack = [];
     readonly Stack<MemoryPatch> _redoStack = [];
     readonly object _gate = new();
@@ -118,7 +119,10 @@ public sealed class TransactionLedger
             foreach (var p in snapshot)
             {
                 if (p.Address >= 0x10000 && liveChannel.TryWriteBytes(p.Address, p.After))
+                {
                     applied++;
+                    lock (_gate) _committedPatches.Add(p);
+                }
             }
         }
         else
@@ -150,15 +154,17 @@ public sealed class TransactionLedger
     public MemoryPatch? Redo(IMemoryChannel? liveChannel)
     {
         MemoryPatch patch;
+        bool wasCommitted;
         lock (_gate)
         {
             if (_redoStack.Count == 0) return null;
             patch = _redoStack.Pop();
             _undoStack.Push(patch);
-            if (liveChannel is null)
+            wasCommitted = _committedPatches.Contains(patch);
+            if (!wasCommitted)
                 _pending.Add(patch);
         }
-        if (liveChannel is not null && patch.Address >= 0x10000)
+        if (wasCommitted && liveChannel is not null && patch.Address >= 0x10000)
             liveChannel.TryWriteBytes(patch.Address, patch.After);
         patch.OnRedo?.Invoke();
         NotifyChanged();
@@ -170,6 +176,7 @@ public sealed class TransactionLedger
         lock (_gate)
         {
             _pending.Clear();
+            _committedPatches.Clear();
             _undoStack.Clear();
             _redoStack.Clear();
         }
@@ -339,70 +346,159 @@ public static class MassEditEngine
                 switch (action)
                 {
                 case MassEditActionKind.HealAndPeakCondition:
+                {
+                    string? oldInjury = p.InjuryName;
+                    int oldInjDays = p.InjuryDays;
+                    bool oldBanned = p.IsBanned;
+                    short oldCond = p.Condition;
+                    short oldSharp = p.MatchSharpness;
+                    short oldJade = p.Jadedness;
+
                     p.InjuryName = null;
                     p.InjuryDays = 0;
                     p.IsBanned = false;
-                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
-                    {
-                        ledger.Record(p.Address + abi.PlayerCondition, TransactionLedger.Int16Bytes(p.Condition), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Condition=100%");
-                        ledger.Record(p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(p.MatchSharpness), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Sharpness=100%");
-                        ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(p.Jadedness), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Jadedness=0");
-                    }
                     p.Condition = 10000;
                     p.MatchSharpness = 10000;
                     p.Jadedness = 0;
+
+                    void UndoHeal()
+                    {
+                        p.InjuryName = oldInjury;
+                        p.InjuryDays = oldInjDays;
+                        p.IsBanned = oldBanned;
+                        p.Condition = oldCond;
+                        p.MatchSharpness = oldSharp;
+                        p.Jadedness = oldJade;
+                    }
+                    void RedoHeal()
+                    {
+                        p.InjuryName = null;
+                        p.InjuryDays = 0;
+                        p.IsBanned = false;
+                        p.Condition = 10000;
+                        p.MatchSharpness = 10000;
+                        p.Jadedness = 0;
+                    }
+
+                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                    {
+                        ledger.Record(p.Address + abi.PlayerCondition, TransactionLedger.Int16Bytes(oldCond), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Condition=100%",
+                            onUndo: () => { p.InjuryName = oldInjury; p.InjuryDays = oldInjDays; p.IsBanned = oldBanned; p.Condition = oldCond; },
+                            onRedo: () => { p.InjuryName = null; p.InjuryDays = 0; p.IsBanned = false; p.Condition = 10000; });
+                        ledger.Record(p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(oldSharp), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Sharpness=100%",
+                            onUndo: () => p.MatchSharpness = oldSharp, onRedo: () => p.MatchSharpness = 10000);
+                        ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(oldJade), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Jadedness=0",
+                            onUndo: () => p.Jadedness = oldJade, onRedo: () => p.Jadedness = 0);
+                    }
+                    else
+                    {
+                        ledger?.Record((ulong)Math.Max(1, p.Id), [0], [1], $"{p.DisplayName}: Heal & 100% Fit", onUndo: UndoHeal, onRedo: RedoHeal);
+                    }
                     modified++;
                     break;
+                }
 
                 case MassEditActionKind.MaxMoraleAndFreshness:
-                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
-                    {
-                        ledger.Record(p.Address + abi.PlayerMorale, [p.Morale], [20], $"{p.DisplayName}: Morale=20");
-                        ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(p.Jadedness), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Fresh");
-                    }
+                {
+                    byte oldMorale = p.Morale;
+                    short oldJade = p.Jadedness;
                     p.Morale = 20;
                     p.Jadedness = 0;
+                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                    {
+                        ledger.Record(p.Address + abi.PlayerMorale, [oldMorale], [20], $"{p.DisplayName}: Morale=20",
+                            onUndo: () => p.Morale = oldMorale, onRedo: () => p.Morale = 20);
+                        ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(oldJade), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Fresh",
+                            onUndo: () => p.Jadedness = oldJade, onRedo: () => p.Jadedness = 0);
+                    }
+                    else
+                    {
+                        ledger?.Record((ulong)Math.Max(1, p.Id), [0], [1], $"{p.DisplayName}: Max Morale & Fresh",
+                            onUndo: () => { p.Morale = oldMorale; p.Jadedness = oldJade; },
+                            onRedo: () => { p.Morale = 20; p.Jadedness = 0; });
+                    }
                     modified++;
                     break;
+                }
 
                 case MassEditActionKind.MatchCaToPa:
+                {
+                    short oldCa = p.Ca;
                     short targetCa = Math.Max(p.Ca, p.Pa);
-                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
-                        ledger.Record(p.Address + abi.PlayerCa, TransactionLedger.Int16Bytes(p.Ca), TransactionLedger.Int16Bytes(targetCa), $"{p.DisplayName}: CA={targetCa}");
-                    p.Ca = targetCa;
+                    if (targetCa != oldCa)
+                    {
+                        p.Ca = targetCa;
+                        if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                            ledger.Record(p.Address + abi.PlayerCa, TransactionLedger.Int16Bytes(oldCa), TransactionLedger.Int16Bytes(targetCa), $"{p.DisplayName}: CA={targetCa}",
+                                onUndo: () => p.Ca = oldCa, onRedo: () => p.Ca = targetCa);
+                        else
+                            ledger?.Record((ulong)Math.Max(1, p.Id), [0], [1], $"{p.DisplayName}: CA={targetCa}",
+                                onUndo: () => p.Ca = oldCa, onRedo: () => p.Ca = targetCa);
+                    }
                     modified++;
                     break;
+                }
 
                 case MassEditActionKind.SetPotentialAbility:
+                {
+                    short oldPa = p.Pa;
                     short newPa = (short)Math.Clamp(parameter, 1, 200);
-                    if (abi is not null && ledger is not null && p.Address >= 0x10000)
-                        ledger.Record(p.Address + abi.PlayerPa, TransactionLedger.Int16Bytes(p.Pa), TransactionLedger.Int16Bytes(newPa), $"{p.DisplayName}: PA={newPa}");
-                    p.Pa = newPa;
+                    if (newPa != oldPa)
+                    {
+                        p.Pa = newPa;
+                        if (abi is not null && ledger is not null && p.Address >= 0x10000)
+                            ledger.Record(p.Address + abi.PlayerPa, TransactionLedger.Int16Bytes(oldPa), TransactionLedger.Int16Bytes(newPa), $"{p.DisplayName}: PA={newPa}",
+                                onUndo: () => p.Pa = oldPa, onRedo: () => p.Pa = newPa);
+                        else
+                            ledger?.Record((ulong)Math.Max(1, p.Id), [0], [1], $"{p.DisplayName}: PA={newPa}",
+                                onUndo: () => p.Pa = oldPa, onRedo: () => p.Pa = newPa);
+                    }
                     modified++;
                     break;
+                }
 
                 case MassEditActionKind.BoostAllAttributes:
+                {
                     int delta = Math.Clamp(parameter, -19, 19);
+                    byte[] attrSnap = (byte[])p.Attributes.Clone();
+                    bool anyChanged = false;
                     foreach (Attr a in EnumCatalog.StandardPlayerAttrs)
                     {
+                        Attr capturedA = a;
                         byte before = (byte)p.GetAttr(a);
                         byte after = (byte)Math.Clamp(before + delta, 1, 20);
                         if (after != before)
                         {
+                            anyChanged = true;
                             p.SetAttr(a, after);
                             if (abi is not null && ledger is not null && p.Address >= 0x10000 && abi.PlayerAttributeOffsets.TryGetValue(a, out uint off))
                             {
                                 byte scale = (byte)Math.Max(1, abi.PlayerAttributeScale);
-                                ledger.Record(p.Address + off, [(byte)(before * scale)], [(byte)(after * scale)], $"{p.DisplayName}: {a}={after}");
+                                ledger.Record(p.Address + off,
+                                    [(byte)Math.Clamp(before * scale, 1, 100)],
+                                    [(byte)Math.Clamp(after * scale, 1, 100)],
+                                    $"{p.DisplayName}: {a}={after}",
+                                    onUndo: () => p.SetAttr(capturedA, before),
+                                    onRedo: () => p.SetAttr(capturedA, after));
                             }
                         }
                     }
+                    if (anyChanged && (abi is null || p.Address < 0x10000) && ledger is not null)
+                    {
+                        byte[] afterSnap = (byte[])p.Attributes.Clone();
+                        ledger.Record((ulong)Math.Max(1, p.Id), [0], [1], $"{p.DisplayName}: Attributes {delta:+#;-#;0}",
+                            onUndo: () => Array.Copy(attrSnap, p.Attributes, p.Attributes.Length),
+                            onRedo: () => Array.Copy(afterSnap, p.Attributes, p.Attributes.Length));
+                    }
                     modified++;
                     break;
+                }
 
                 case MassEditActionKind.ExtendContractsTwoYears:
+                {
                     DateOnly oldExp = p.ContractExpiry;
                     DateOnly nextExp = oldExp.AddYears(2);
+                    p.ContractExpiry = nextExp;
                     if (abi is not null && ledger is not null && p.ContractAddress >= 0x10000 && abi.ContractExpiryDate > 0)
                     {
                         ledger.Record(
@@ -413,9 +509,15 @@ public static class MassEditEngine
                             onUndo: () => p.ContractExpiry = oldExp,
                             onRedo: () => p.ContractExpiry = nextExp);
                     }
-                    p.ContractExpiry = nextExp;
+                    else
+                    {
+                        ledger?.Record((ulong)Math.Max(1, p.Id), [0], [1], $"{p.DisplayName}: Contract -> {nextExp:dd/MM/yyyy}",
+                            onUndo: () => p.ContractExpiry = oldExp,
+                            onRedo: () => p.ContractExpiry = nextExp);
+                    }
                     modified++;
                     break;
+                }
             }
         }
         }

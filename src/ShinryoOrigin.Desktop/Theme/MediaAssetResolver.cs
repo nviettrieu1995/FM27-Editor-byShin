@@ -235,11 +235,19 @@ public static class MediaAssetResolver
             {
                 Interlocked.Exchange(ref _indexingFlag, 0);
             }
-            ClearCache();
             if (Dispatcher.UIThread.CheckAccess())
+            {
+                ClearCache();
                 AssetsIndexed?.Invoke();
+            }
             else
-                Dispatcher.UIThread.Post(() => AssetsIndexed?.Invoke());
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    ClearCache();
+                    AssetsIndexed?.Invoke();
+                });
+            }
         });
     }
 

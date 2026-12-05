@@ -17,7 +17,8 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
     static readonly nint InvalidHandle = new(-1);
 
     readonly nint _processHandle;
-    bool _disposed;
+    readonly object _handleGate = new();
+    volatile bool _disposed;
 
     public int ProcessId { get; }
     public string ProcessName { get; }
@@ -136,76 +137,90 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
 
     public bool TryReadBytes(ulong address, Span<byte> buffer)
     {
-        if (_disposed || address < 0x10000 || buffer.IsEmpty) return false;
-        unsafe
+        if (address < 0x10000 || buffer.IsEmpty) return false;
+        lock (_handleGate)
         {
-            fixed (byte* ptr = buffer)
+            if (_disposed) return false;
+            unsafe
             {
-                return ReadProcessMemory(_processHandle, (nint)address, ptr, buffer.Length, out nint read)
-                    && read == buffer.Length;
+                fixed (byte* ptr = buffer)
+                {
+                    return ReadProcessMemory(_processHandle, (nint)address, ptr, buffer.Length, out nint read)
+                        && read == buffer.Length;
+                }
             }
         }
     }
 
     public bool TryWriteBytes(ulong address, ReadOnlySpan<byte> data)
     {
-        if (_disposed || address < 0x10000 || data.IsEmpty) return false;
-        unsafe
+        if (address < 0x10000 || data.IsEmpty) return false;
+        lock (_handleGate)
         {
-            fixed (byte* ptr = data)
+            if (_disposed) return false;
+            unsafe
             {
-                return WriteProcessMemory(_processHandle, (nint)address, ptr, data.Length, out nint written)
-                    && written == data.Length;
+                fixed (byte* ptr = data)
+                {
+                    return WriteProcessMemory(_processHandle, (nint)address, ptr, data.Length, out nint written)
+                        && written == data.Length;
+                }
             }
         }
     }
 
     public IReadOnlyList<MemoryRegionInfo> EnumerateReadableRegions()
     {
-        if (_disposed) return [];
-        const uint MemCommit = 0x1000;
-        const uint PageNoAccess = 0x01;
-        const uint PageGuard = 0x100;
-        const uint PageReadWrite = 0x04;
-        const uint PageWriteCopy = 0x08;
-        const uint PageExecuteReadWrite = 0x40;
-        const uint PageExecuteWriteCopy = 0x80;
-
-        var list = new List<MemoryRegionInfo>();
-        ulong cursor = 0x10000;
-        const ulong MaxUserAddr = 0x7FFF_FFFF_0000UL;
-        nuint structSize = (nuint)Marshal.SizeOf<MemoryBasicInformation64>();
-
-        while (cursor < MaxUserAddr)
+        lock (_handleGate)
         {
-            if (VirtualQueryEx(_processHandle, (nint)cursor, out var mbi, structSize) == 0)
-                break;
+            if (_disposed) return [];
+            const uint MemCommit = 0x1000;
+            const uint PageNoAccess = 0x01;
+            const uint PageGuard = 0x100;
+            const uint PageReadWrite = 0x04;
+            const uint PageWriteCopy = 0x08;
+            const uint PageExecuteReadWrite = 0x40;
+            const uint PageExecuteWriteCopy = 0x80;
 
-            ulong regionSize = mbi.RegionSize;
-            if (regionSize == 0) break;
+            var list = new List<MemoryRegionInfo>();
+            ulong cursor = 0x10000;
+            const ulong MaxUserAddr = 0x7FFF_FFFF_0000UL;
+            nuint structSize = (nuint)Marshal.SizeOf<MemoryBasicInformation64>();
 
-            bool readable = mbi.State == MemCommit
-                && (mbi.Protect & PageNoAccess) == 0
-                && (mbi.Protect & PageGuard) == 0;
-            if (readable)
+            while (cursor < MaxUserAddr)
             {
-                bool writable = (mbi.Protect & (PageReadWrite | PageWriteCopy | PageExecuteReadWrite | PageExecuteWriteCopy)) != 0;
-                list.Add(new MemoryRegionInfo(mbi.BaseAddress, regionSize, writable));
-            }
+                if (VirtualQueryEx(_processHandle, (nint)cursor, out var mbi, structSize) == 0)
+                    break;
 
-            ulong next = mbi.BaseAddress + regionSize;
-            if (next <= cursor) break;
-            cursor = next;
+                ulong regionSize = mbi.RegionSize;
+                if (regionSize == 0) break;
+
+                bool readable = mbi.State == MemCommit
+                    && (mbi.Protect & PageNoAccess) == 0
+                    && (mbi.Protect & PageGuard) == 0;
+                if (readable)
+                {
+                    bool writable = (mbi.Protect & (PageReadWrite | PageWriteCopy | PageExecuteReadWrite | PageExecuteWriteCopy)) != 0;
+                    list.Add(new MemoryRegionInfo(mbi.BaseAddress, regionSize, writable));
+                }
+
+                ulong next = mbi.BaseAddress + regionSize;
+                if (next <= cursor) break;
+                cursor = next;
+            }
+            return list;
         }
-        return list;
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        if (_processHandle != 0 && _processHandle != InvalidHandle)
-            CloseHandle(_processHandle);
+        lock (_handleGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_processHandle != 0 && _processHandle != InvalidHandle)
+                CloseHandle(_processHandle);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

@@ -14,6 +14,7 @@ namespace ShinryoOrigin.Desktop.Views;
 public sealed class LiveToolsView : UserControl
 {
     readonly WorkspaceState _state;
+    readonly Action? _onLedgerMutated;
     readonly DispatcherTimer _freezeTimer;
     readonly Action _assetsIndexedHandler;
     IDisposable? _locSub;
@@ -31,9 +32,10 @@ public sealed class LiveToolsView : UserControl
 
     CalibrationReport? _lastReport;
 
-    public LiveToolsView(WorkspaceState state)
+    public LiveToolsView(WorkspaceState state, Action? onLedgerMutated = null)
     {
         _state = state;
+        _onLedgerMutated = onLedgerMutated;
         _freezeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _freezeTimer.Tick += (_, _) => EnforceFreezes(showToast: false);
 
@@ -252,20 +254,34 @@ public sealed class LiveToolsView : UserControl
             p is null ? new TextBlock() : new TextBlock { Text = $"[{p.Timestamp.LocalDateTime:HH:mm:ss}] {p.Summary}", Foreground = OriginTheme.TextSecondary });
 
         var undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
-        undoBtn.Click += (_, _) => _state.Ledger.Undo(_state.LiveSession?.Memory);
+        undoBtn.Click += (_, _) =>
+        {
+            _state.Ledger.Undo(_state.LiveSession?.Memory);
+            _onLedgerMutated?.Invoke();
+        };
 
         var redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
-        redoBtn.Click += (_, _) => _state.Ledger.Redo(_state.LiveSession?.Memory);
+        redoBtn.Click += (_, _) =>
+        {
+            _state.Ledger.Redo(_state.LiveSession?.Memory);
+            _onLedgerMutated?.Invoke();
+        };
 
         var commitBtn = new Button { Content = Loc.T("Save All to FM27", "Lưu tất cả vào FM27"), Height = 30, Classes = { "accent" } };
         commitBtn.Click += (_, _) =>
         {
             _state.SaveAllEdits();
+            _onLedgerMutated?.Invoke();
             _state.NotifyToast(Loc.T("Saved all changes to FM27.", "Đã lưu toàn bộ thay đổi vào FM27."));
         };
 
-        var clearBtn = new Button { Content = Loc.T("Clear List", "Xóa danh sách"), Height = 30 };
-        clearBtn.Click += (_, _) => _state.Ledger.Clear();
+        var clearBtn = new Button { Content = Loc.T("Discard Pending", "Hủy thay đổi chờ"), Height = 30 };
+        clearBtn.Click += (_, _) =>
+        {
+            int dropped = _state.Ledger.DiscardAllPending();
+            _onLedgerMutated?.Invoke();
+            _state.NotifyToast(Loc.T($"Discarded {dropped} pending edit(s).", $"Đã hủy {dropped} thay đổi đang chờ."));
+        };
 
         var ledgerCard = OriginTheme.Card(Loc.T("Edit History & Save to Game", "Lịch sử chỉnh sửa & Lưu vào game"), new StackPanel
         {

@@ -279,7 +279,7 @@ public static class Fm27AutoCalibrator
 
         var dateCandidates = DiscoverDateCandidates(mem, sections, anchors?.KnownGameDate);
 
-        string profileJson = BuildCompleteProfileJson(mem, sections, vtables, staticVectors, dateCandidates);
+        string profileJson = BuildCompleteProfileJson(mem, sections, vtables, staticVectors, dateCandidates, anchors?.KnownGameDate);
         return new CalibrationReport(
             mem.ModuleName, mem.PeTimestamp, mem.ModuleSize,
             sections, descriptors, vtables, staticVectors, dateCandidates, profileJson);
@@ -301,10 +301,66 @@ public static class Fm27AutoCalibrator
         if (hasCompleteLiveAbi || profile.PlayerListRva != 0)
         {
             string target = savePath ?? Fm27RuntimeScanner.UserProfilePath;
-            OriginPaths.WriteTextAtomic(target, report.GeneratedProfileJson, Encoding.UTF8);
+            string mergedJson = MergeProfileJsonIfPresent(target, report.GeneratedProfileJson, mem.PeTimestamp);
+            OriginPaths.WriteTextAtomic(target, mergedJson, Encoding.UTF8);
+            catalog = Fm27BuildCatalog.Parse(mergedJson);
+            profile = catalog.Match(mem.PeTimestamp, mem.ModuleSize) ?? profile;
         }
 
         return (catalog, profile, report);
+    }
+
+    static string MergeProfileJsonIfPresent(string targetPath, string generatedJson, uint currentPe)
+    {
+        try
+        {
+            if (!File.Exists(targetPath)) return generatedJson;
+            var existingRoot = JsonNode.Parse(File.ReadAllText(targetPath, Encoding.UTF8))?.AsObject();
+            var genRoot = JsonNode.Parse(generatedJson)?.AsObject();
+            if (existingRoot is null || genRoot is null) return generatedJson;
+
+            // Preserve any custom/manual win64Abi overrides (e.g. non-zero custom offsets like nation.youthRating)
+            if (existingRoot["win64Abi"] is JsonObject exAbi && genRoot["win64Abi"] is JsonObject genAbi)
+                MergeCustomNonZeroAbi(exAbi, genAbi);
+
+            // Preserve other builds while upserting the current PE build
+            if (existingRoot["builds"] is JsonArray exBuilds && genRoot["builds"] is JsonArray genBuilds && genBuilds.Count > 0)
+            {
+                var mergedBuilds = new JsonArray();
+                foreach (var b in exBuilds.OfType<JsonObject>())
+                {
+                    string peStr = b["peTimestamp"]?.GetValue<string>() ?? "";
+                    if (!Fm27BuildCatalog.TryParseHex(peStr, out uint pe) || pe != currentPe)
+                        mergedBuilds.Add((JsonNode)b.DeepClone());
+                }
+                foreach (var gb in genBuilds.OfType<JsonObject>())
+                    mergedBuilds.Add((JsonNode)gb.DeepClone());
+                genRoot["builds"] = mergedBuilds;
+            }
+            return genRoot.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return generatedJson;
+        }
+    }
+
+    static void MergeCustomNonZeroAbi(JsonObject existing, JsonObject generated)
+    {
+        foreach (var kv in existing)
+        {
+            if (kv.Value is JsonObject exSub && generated[kv.Key] is JsonObject genSub)
+            {
+                MergeCustomNonZeroAbi(exSub, genSub);
+            }
+            else if (kv.Value is JsonValue val && generated[kv.Key] is JsonValue gVal)
+            {
+                string s = val.ToString();
+                string gs = gVal.ToString();
+                if ((gs is "0x0" or "0" or "") && s is not ("0x0" or "0" or ""))
+                    generated[kv.Key] = kv.Value.DeepClone();
+            }
+        }
     }
 
     static List<uint> DiscoverDateCandidates(IMemoryChannel mem, IReadOnlyList<PeSectionInfo> sections, DateOnly? knownDate)
@@ -312,6 +368,8 @@ public static class Fm27AutoCalibrator
         var dateCandidates = new List<uint>();
         if (knownDate is not { } d) return dateCandidates;
 
+        var directHits = new List<uint>();
+        var pointerHits = new List<uint>();
         uint encoded = SiBinaryCodec.EncodePackedDate(d);
         byte[] fullProbe = new byte[0x900];
         byte[] smallProbe = new byte[0x100];
@@ -321,8 +379,9 @@ public static class Fm27AutoCalibrator
             for (int off = 0; off + 4 <= buf.Length; off += 4)
             {
                 if (BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(off, 4)) == encoded)
-                    dateCandidates.Add(sec.VirtualAddress + (uint)off);
+                    directHits.Add(sec.VirtualAddress + (uint)off);
             }
+
             for (int off = 0; off + 8 <= buf.Length; off += 8)
             {
                 ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(off, 8));
@@ -335,12 +394,15 @@ public static class Fm27AutoCalibrator
                 {
                     if (BinaryPrimitives.ReadUInt32LittleEndian(activeProbe.Slice(pOff, 4)) == encoded)
                     {
-                        dateCandidates.Add(sec.VirtualAddress + (uint)off);
+                        pointerHits.Add(sec.VirtualAddress + (uint)off);
                         break;
                     }
                 }
             }
         }
+        dateCandidates.AddRange(directHits);
+        foreach (uint rva in pointerHits)
+            if (!dateCandidates.Contains(rva)) dateCandidates.Add(rva);
         return dateCandidates;
     }
 
@@ -349,7 +411,8 @@ public static class Fm27AutoCalibrator
         IReadOnlyList<PeSectionInfo> sections,
         IReadOnlyList<VtableResolutionMatch> vtables,
         IReadOnlyList<StaticVectorRootMatch> staticVectors,
-        IReadOnlyList<uint> dateCandidates)
+        IReadOnlyList<uint> dateCandidates,
+        DateOnly? knownGameDate = null)
     {
         string asmJson;
         var asm = Assembly.GetExecutingAssembly();
@@ -425,13 +488,21 @@ public static class Fm27AutoCalibrator
                 {
                     directDateRva = ProbeAndPopulateWin64Abi(
                         mem, sections, win64, discoveredTables, tblVecOff,
-                        actualPlayerVt, actualNonPlayerVt, clubVt, teamVt, nationVt, compVt, stadiumVt, contractVt, financeVt, financeBaseVt);
+                        actualPlayerVt, actualNonPlayerVt, clubVt, teamVt, nationVt, compVt, stadiumVt, contractVt, financeVt, financeBaseVt, knownGameDate);
                 }
             }
         }
 
-        if (directDateRva == 0 && dateCandidates.Count > 0)
-            directDateRva = dateCandidates[0];
+        if (directDateRva == 0 && dateCandidates.Count > 0 && knownGameDate is { } kDate)
+        {
+            Span<byte> dBuf = stackalloc byte[4];
+            if (mem.TryReadBytes(mem.ModuleBase + dateCandidates[0], dBuf)
+                && SiBinaryCodec.TryDecodePackedDate(BinaryPrimitives.ReadUInt32LittleEndian(dBuf), out var decoded)
+                && decoded == kDate)
+            {
+                directDateRva = dateCandidates[0];
+            }
+        }
 
         var vtableArr = new JsonArray();
         var subOffObj = new JsonObject();
@@ -598,7 +669,8 @@ public static class Fm27AutoCalibrator
         VtableResolutionMatch? stadiumVt,
         VtableResolutionMatch? contractVt,
         VtableResolutionMatch? financeVt,
-        VtableResolutionMatch? financeBaseVt)
+        VtableResolutionMatch? financeBaseVt,
+        DateOnly? knownGameDate = null)
     {
         uint subOff = actualPlayerVt.SubobjectOffset;
         ulong playerVtAddr = actualPlayerVt.VtableAddress;
@@ -667,8 +739,8 @@ public static class Fm27AutoCalibrator
             persObj[traits[i].ToString()] = $"0x{subOff + persSubOff + (uint)i:X}";
         pNode["personality"] = persObj;
 
-        // DOB in PERSON subobject (year 1970..2012, day 1..366)
-        uint dobSubOff = FindPackedDateOffset(playerSubs.Select(x => x.FullBuf).ToArray(), (int)subOff + 0x50, (int)subOff + 0x120, 1970, 2012);
+        // DOB in PERSON subobject (year 1965..2018, day 1..366)
+        uint dobSubOff = FindPackedDateOffset(playerSubs.Select(x => x.FullBuf).ToArray(), (int)subOff + 0x50, (int)subOff + 0x120, 1965, 2018);
         if (dobSubOff > 0) pNode["dateOfBirth"] = $"0x{dobSubOff:X}";
 
         // Preferred Moves (sparse 64-bit bitmask in PERSON subobject)
@@ -731,7 +803,7 @@ public static class Fm27AutoCalibrator
             {
                 contractTeamOff = FindPointerToVtableInBufs(mem, contracts, 0x08, 0x40, teamVt.VtableAddress);
                 uint wageOff = FindWageOffset(contracts);
-                uint expOff = FindPackedDateOffset(contracts, 0x20, 0x70, 2025, 2038);
+                uint expOff = FindContractExpiryDateOffset(contracts, 0x20, 0x70);
                 contractExpOff = expOff;
                 uint squadNumOff = FindContractSquadNumberOffset(contracts, expOff);
                 cNode["owner"] = "0x8";
@@ -910,7 +982,7 @@ public static class Fm27AutoCalibrator
         }
 
         uint personTblRva = tables["PERSON"].RootRva;
-        var (bestDateRva, _) = FindBestDirectGameDateRva(mem, sections, personTblRva, contractAnchor);
+        var (bestDateRva, _) = FindBestDirectGameDateRva(mem, sections, personTblRva, knownGameDate ?? contractAnchor);
         return bestDateRva;
     }
 
@@ -946,8 +1018,8 @@ public static class Fm27AutoCalibrator
                 if (anchorDate is { } anchor)
                 {
                     int deltaDays = cand.DayNumber - anchor.DayNumber;
-                    if (deltaDays < -7 || deltaDays > 120) continue;
-                    score = 200.0 - Math.Abs(deltaDays) * 2.0 + (deltaDays >= 0 ? 50.0 : -40.0);
+                    if (deltaDays < -7 || deltaDays > 300) continue;
+                    score = 200.0 - Math.Abs(deltaDays) * 0.8 + (deltaDays >= 0 ? 50.0 : -40.0);
                     if (has1900Sentinel) score += 35.0;
                     if (cand.Month == 1 && cand.Day == 1 && Math.Abs(deltaDays) > 2) score -= 20.0;
                 }
@@ -1163,6 +1235,39 @@ public static class Fm27AutoCalibrator
         return bestHits >= Math.Max(3, bufs.Count / 4) ? (uint)bestOff : 0;
     }
 
+    static uint FindContractExpiryDateOffset(IReadOnlyList<byte[]> bufs, int minOff, int maxOff)
+    {
+        int bestOff = 0;
+        double bestScore = double.NegativeInfinity;
+        int minHits = Math.Max(3, bufs.Count / 4);
+        for (int off = minOff; off + 4 <= maxOff; off += 4)
+        {
+            var years = new List<int>(bufs.Count);
+            int endOfMonthHits = 0;
+            foreach (var b in bufs)
+            {
+                if (off + 4 > b.Length) continue;
+                uint raw = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(off, 4));
+                if (!SiBinaryCodec.TryDecodePackedDate(raw, out var dt) || dt.Year < 2025 || dt.Year > 2075)
+                    continue;
+                years.Add(dt.Year);
+                if ((dt.Month == 6 && dt.Day >= 28) || (dt.Month == 12 && dt.Day >= 28))
+                    endOfMonthHits++;
+            }
+            if (years.Count < minHits) continue;
+            years.Sort();
+            double medianYear = years[years.Count / 2];
+            double juneDecShare = (double)endOfMonthHits / years.Count;
+            double score = years.Count * 2.0 + medianYear * 20.0 + juneDecShare * 80.0;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestOff = off;
+            }
+        }
+        return (uint)bestOff;
+    }
+
     static uint FindPositionsAndAttributesBlock(List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)> samples, uint subOff)
     {
         int limit = (int)subOff - 72;
@@ -1239,11 +1344,22 @@ public static class Fm27AutoCalibrator
                 pNode["sharpness"] = $"0x{caOff - 8:X}";
             }
 
-            // Morale (1..20) shortly after PA
+            // Morale (1..20) shortly after PA — require distinctness so constant enum bytes are ignored
+            int minDistinct = samples.Count >= 15 ? 4 : 2;
             for (uint mo = caOff + 4; mo < Math.Min(subOff, caOff + 16); mo++)
             {
-                int hits = samples.Count(x => x.FullBuf[mo] is >= 1 and <= 20);
-                if (hits >= samples.Count * 85 / 100)
+                int hits = 0;
+                var distinct = new HashSet<byte>();
+                foreach (var x in samples)
+                {
+                    byte v = x.FullBuf[mo];
+                    if (v is >= 1 and <= 20)
+                    {
+                        hits++;
+                        distinct.Add(v);
+                    }
+                }
+                if (hits >= samples.Count * 85 / 100 && distinct.Count >= minDistinct)
                 {
                     pNode["morale"] = $"0x{mo:X}";
                     break;

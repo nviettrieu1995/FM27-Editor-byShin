@@ -163,6 +163,7 @@ public sealed class MainShellWindow : Window
             _scoutingView?.Detach();
             _liveToolsView?.Detach();
             _regenLabView?.Detach();
+            State.Dispose();
         };
 
         KeyDown += (_, e) =>
@@ -253,7 +254,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.7.1", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.7.2", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -519,7 +520,7 @@ public sealed class MainShellWindow : Window
                 _scoutingView?.OpenSearchForSlot(slot, role, youth);
             });
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
-        _liveToolsView = new LiveToolsView(State);
+        _liveToolsView = new LiveToolsView(State, RefreshAfterLedgerMutation);
         _regenLabView = new RegenLabView(State, OpenPlayerProfile);
 
         // Refresh open player tabs so theme/language toggles update cleanly
@@ -1552,7 +1553,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.7.1", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.7.2", new StackPanel
         {
             Spacing = 6,
             Children =

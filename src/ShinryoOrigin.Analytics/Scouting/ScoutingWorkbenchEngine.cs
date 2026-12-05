@@ -18,6 +18,7 @@ public sealed record AttrFilterRule(Attr Attribute, int MinValue, int MaxValue =
 public sealed class ScoutFilterSpec
 {
     public string NameOrClubQuery { get; set; } = "";
+    public string NationalityExact { get; set; } = "";
     public PositionSlot? Position { get; set; }
     public string? RoleKey { get; set; }
     public double MinRoleScore { get; set; }
@@ -46,6 +47,7 @@ public sealed class ScoutFilterSpec
     public ScoutFilterSpec Clone() => new()
     {
         NameOrClubQuery = NameOrClubQuery,
+        NationalityExact = NationalityExact,
         Position = Position,
         RoleKey = RoleKey,
         MinRoleScore = MinRoleScore,
@@ -88,6 +90,7 @@ public sealed class ScoutFilterSpec
         var obj = new JsonObject
         {
             ["query"] = NameOrClubQuery,
+            ["nationalityExact"] = NationalityExact,
             ["position"] = Position?.ToString(),
             ["roleKey"] = RoleKey,
             ["minRoleScore"] = MinRoleScore,
@@ -126,6 +129,7 @@ public sealed class ScoutFilterSpec
             if (o is null) return spec;
 
             spec.NameOrClubQuery = o["query"]?.GetValue<string>() ?? "";
+            spec.NationalityExact = o["nationalityExact"]?.GetValue<string>() ?? "";
             if (o["position"]?.GetValue<string>() is { Length: > 0 } posStr && Enum.TryParse<PositionSlot>(posStr, out var pos))
                 spec.Position = pos;
             spec.RoleKey = o["roleKey"]?.GetValue<string>();
@@ -530,6 +534,10 @@ public static class ScoutingWorkbenchEngine
             if (age < spec.MinAge || age > spec.MaxAge) continue;
 
             if (spec.Position.HasValue && p.GetPos(spec.Position.Value) < 15) continue;
+
+            if (!string.IsNullOrWhiteSpace(spec.NationalityExact)
+                && !string.Equals(p.NationalityName, spec.NationalityExact.Trim(), StringComparison.OrdinalIgnoreCase))
+                continue;
 
             if (q.Length > 0 && !p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
                              && !p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase)

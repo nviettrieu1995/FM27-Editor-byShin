@@ -81,6 +81,13 @@ public static class WonderkidForge
         [PositionSlot.Striker] = TraitFlag.PlacesShots | TraitFlag.MovesIntoChannels | TraitFlag.GetsIntoOppositionArea,
     };
 
+    internal static bool ShouldSkipAttrForRole(Attr attr, bool isGk)
+    {
+        var cat = EnumCatalog.CategoryOf(attr);
+        if (!isGk) return cat == AttrCategory.Goalkeeping;
+        return cat == AttrCategory.Technical && attr is not (Attr.FirstTouch or Attr.Passing);
+    }
+
     public static MakeWonderkidResult ApplyToPlayer(
         PlayerEntity player,
         MakeWonderkidOptions options,
@@ -94,145 +101,181 @@ public static class WonderkidForge
 
         short caBefore = player.Ca;
         short paBefore = player.Pa;
-
-        short newPa = (short)Math.Clamp(rng.Next(spec.PaMin, spec.PaMax + 1), 1, 200);
-        if (player.Pa > newPa && player.Pa <= 200)
-            newPa = (short)Math.Max(player.Pa, spec.PaMin);
-        if (player.Ca > newPa)
-            newPa = (short)Math.Clamp(Math.Max((int)player.Ca, spec.PaMin), 1, 200);
-
-        short minCa = options.ImmediateStarterCa ? spec.StarterCaMin : spec.YouthCaMin;
-        short maxCa = options.ImmediateStarterCa ? spec.StarterCaMax : spec.YouthCaMax;
-        short minBound = Math.Clamp(Math.Min(player.Ca, newPa), (short)1, newPa);
-        short rawCa = (short)rng.Next(minCa, maxCa + 1);
-        short targetCa = (short)Math.Clamp(rawCa, minBound, newPa);
-
-        WriteAbilities(player, targetCa, newPa, liveSession, ledger);
-
-        // Positions
+        byte[]? posSnap = liveSession is null && ledger is not null ? (byte[])player.Positions.Clone() : null;
+        byte[]? attrSnap = liveSession is null && ledger is not null ? (byte[])player.Attributes.Clone() : null;
+        byte[]? persSnap = liveSession is null && ledger is not null ? (byte[])player.Personality.Clone() : null;
+        TraitFlag traitsBefore = player.Traits;
         PositionSlot primarySlot = DeterminePrimarySlot(player);
-        if (legend is not null && !options.KeepOriginalPositions)
+
+        ledger?.BeginBatch();
+        try
         {
-            primarySlot = legend.PrimaryPosition;
-            for (int i = 0; i < player.Positions.Length; i++)
+            short newPa = (short)Math.Clamp(rng.Next(spec.PaMin, spec.PaMax + 1), 1, 200);
+            if (player.Pa > newPa && player.Pa <= 200)
+                newPa = (short)Math.Max(player.Pa, spec.PaMin);
+            if (player.Ca > newPa)
+                newPa = (short)Math.Clamp(Math.Max((int)player.Ca, spec.PaMin), 1, 200);
+
+            short minCa = options.ImmediateStarterCa ? spec.StarterCaMin : spec.YouthCaMin;
+            short maxCa = options.ImmediateStarterCa ? spec.StarterCaMax : spec.YouthCaMax;
+            short minBound = Math.Clamp(Math.Min(player.Ca, newPa), (short)1, newPa);
+            short rawCa = (short)rng.Next(minCa, maxCa + 1);
+            short targetCa = (short)Math.Clamp(rawCa, minBound, newPa);
+
+            WriteAbilities(player, targetCa, newPa, liveSession, ledger);
+
+            // Positions
+            if (legend is not null && !options.KeepOriginalPositions)
             {
-                var slot = (PositionSlot)i;
-                byte targetPos = slot == legend.PrimaryPosition
-                    ? (byte)20
-                    : legend.SecondaryPositions.Contains(slot)
-                        ? (byte)rng.Next(15, 19)
-                        : (byte)Math.Min((int)player.Positions[i], 8);
-                WritePosition(player, slot, targetPos, liveSession, ledger);
+                primarySlot = legend.PrimaryPosition;
+                for (int i = 0; i < player.Positions.Length; i++)
+                {
+                    var slot = (PositionSlot)i;
+                    byte targetPos = slot == legend.PrimaryPosition
+                        ? (byte)20
+                        : legend.SecondaryPositions.Contains(slot)
+                            ? (byte)rng.Next(15, 19)
+                            : (byte)Math.Min((int)player.Positions[i], 8);
+                    WritePosition(player, slot, targetPos, liveSession, ledger);
+                }
+                if (options.TwoFooted)
+                {
+                    WriteAttr(player, Attr.LeftFoot, 20, liveSession, ledger);
+                    WriteAttr(player, Attr.RightFoot, 20, liveSession, ledger);
+                }
+                else
+                {
+                    WriteAttr(player, Attr.LeftFoot, legend.LeftFoot, liveSession, ledger);
+                    WriteAttr(player, Attr.RightFoot, legend.RightFoot, liveSession, ledger);
+                }
             }
-            if (options.TwoFooted)
+            else if (options.TwoFooted)
             {
                 WriteAttr(player, Attr.LeftFoot, 20, liveSession, ledger);
                 WriteAttr(player, Attr.RightFoot, 20, liveSession, ledger);
             }
-            else
-            {
-                WriteAttr(player, Attr.LeftFoot, legend.LeftFoot, liveSession, ledger);
-                WriteAttr(player, Attr.RightFoot, legend.RightFoot, liveSession, ledger);
-            }
-        }
-        else if (options.TwoFooted)
-        {
-            WriteAttr(player, Attr.LeftFoot, 20, liveSession, ledger);
-            WriteAttr(player, Attr.RightFoot, 20, liveSession, ledger);
-        }
 
-        // Attributes
-        if (legend is not null)
-        {
-            double tierScale = spec.Tier switch
-            {
-                WonderkidTier.C => 0.78,
-                WonderkidTier.B => 0.85,
-                WonderkidTier.A => 0.91,
-                WonderkidTier.S => 0.96,
-                _ => 1.00,
-            };
+            bool playerIsGk = primarySlot == PositionSlot.Goalkeeper || player.GetPos(PositionSlot.Goalkeeper) >= 15;
 
-            foreach (var (attr, target20) in legend.PrimeAttributes)
-            {
-                int scaled = attr == Attr.InjuryProneness
-                    ? Math.Min((int)target20, spec.InjMax)
-                    : (int)Math.Round(Math.Clamp(target20 * tierScale + rng.Next(-1, 2), spec.KeyAttrMin - 1, 20));
-                byte next = (byte)Math.Clamp(Math.Max(player.GetAttr(attr), scaled), 1, 20);
-                if (attr == Attr.InjuryProneness)
-                    next = (byte)Math.Clamp(scaled, 1, spec.InjMax);
-                WriteAttr(player, attr, next, liveSession, ledger);
-            }
-        }
-        else
-        {
-            var topRole = RoleEvaluator.TopRoles(player, 1).FirstOrDefault()?.Role
-                          ?? RoleCatalog.ForSlot(primarySlot).First();
-            foreach (Attr a in topRole.Primary)
-            {
-                int roll = rng.Next(spec.KeyAttrMin, spec.KeyAttrMax + 1);
-                WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
-            }
-            foreach (Attr a in topRole.Secondary)
-            {
-                int roll = rng.Next(Math.Max(10, spec.KeyAttrMin - 2), Math.Min(20, spec.KeyAttrMax));
-                WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
-            }
-        }
-
-        // Mental / Hidden growth backbone
-        WriteAttr(player, Attr.Determination, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Determination), rng.Next(spec.ProDetMin, spec.ProDetMax + 1)), 1, 20), liveSession, ledger);
-        WriteAttr(player, Attr.NaturalFitness, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.NaturalFitness), rng.Next(spec.ConsImpMin, 19)), 1, 20), liveSession, ledger);
-        WriteAttr(player, Attr.Consistency, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Consistency), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
-        WriteAttr(player, Attr.ImportantMatches, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.ImportantMatches), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
-        WriteAttr(player, Attr.InjuryProneness, (byte)Math.Clamp(Math.Min(player.GetAttr(Attr.InjuryProneness) == 0 ? spec.InjMax : player.GetAttr(Attr.InjuryProneness), rng.Next(1, spec.InjMax + 1)), 1, 20), liveSession, ledger);
-
-        // Personality
-        if (options.OptimizePersonality)
-        {
+            // Attributes
             if (legend is not null)
             {
-                foreach (var (pt, pv) in legend.PersonalityTargets)
+                double tierScale = spec.Tier switch
                 {
-                    byte v = pt == PersonalityTrait.Controversy
-                        ? pv
-                        : (byte)Math.Clamp(pv - (WonderkidTier.SS - spec.Tier), 10, 20);
-                    WritePersonality(player, pt, v, liveSession, ledger);
+                    WonderkidTier.C => 0.78,
+                    WonderkidTier.B => 0.85,
+                    WonderkidTier.A => 0.91,
+                    WonderkidTier.S => 0.96,
+                    _ => 1.00,
+                };
+
+                foreach (var (attr, target20) in legend.PrimeAttributes)
+                {
+                    if (options.KeepOriginalPositions && ShouldSkipAttrForRole(attr, playerIsGk))
+                        continue;
+                    int scaled = attr == Attr.InjuryProneness
+                        ? Math.Min((int)target20, spec.InjMax)
+                        : (int)Math.Round(Math.Clamp(target20 * tierScale + rng.Next(-1, 2), spec.KeyAttrMin - 1, 20));
+                    byte next = (byte)Math.Clamp(Math.Max(player.GetAttr(attr), scaled), 1, 20);
+                    if (attr == Attr.InjuryProneness)
+                        next = (byte)Math.Clamp(scaled, 1, spec.InjMax);
+                    WriteAttr(player, attr, next, liveSession, ledger);
                 }
             }
             else
             {
-                WritePersonality(player, PersonalityTrait.Professionalism, (byte)rng.Next(spec.ProDetMin, spec.ProDetMax + 1), liveSession, ledger);
-                WritePersonality(player, PersonalityTrait.Ambition, (byte)rng.Next(spec.ProDetMin, 20), liveSession, ledger);
-                WritePersonality(player, PersonalityTrait.Pressure, (byte)rng.Next(spec.ConsImpMin, 20), liveSession, ledger);
-                WritePersonality(player, PersonalityTrait.Temperament, (byte)rng.Next(13, 19), liveSession, ledger);
-                WritePersonality(player, PersonalityTrait.Controversy, (byte)rng.Next(1, 7), liveSession, ledger);
+                var topRole = RoleEvaluator.TopRoles(player, 1).FirstOrDefault()?.Role
+                              ?? RoleCatalog.ForSlot(primarySlot).First();
+                foreach (Attr a in topRole.Primary)
+                {
+                    int roll = rng.Next(spec.KeyAttrMin, spec.KeyAttrMax + 1);
+                    WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
+                }
+                foreach (Attr a in topRole.Secondary)
+                {
+                    int roll = rng.Next(Math.Max(10, spec.KeyAttrMin - 2), Math.Min(20, spec.KeyAttrMax));
+                    WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
+                }
+            }
+
+            // Mental / Hidden growth backbone
+            WriteAttr(player, Attr.Determination, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Determination), rng.Next(spec.ProDetMin, spec.ProDetMax + 1)), 1, 20), liveSession, ledger);
+            WriteAttr(player, Attr.NaturalFitness, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.NaturalFitness), rng.Next(spec.ConsImpMin, 19)), 1, 20), liveSession, ledger);
+            WriteAttr(player, Attr.Consistency, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Consistency), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
+            WriteAttr(player, Attr.ImportantMatches, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.ImportantMatches), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
+            WriteAttr(player, Attr.InjuryProneness, (byte)Math.Clamp(Math.Min(player.GetAttr(Attr.InjuryProneness) == 0 ? spec.InjMax : player.GetAttr(Attr.InjuryProneness), rng.Next(1, spec.InjMax + 1)), 1, 20), liveSession, ledger);
+
+            // Personality
+            if (options.OptimizePersonality)
+            {
+                if (legend is not null)
+                {
+                    foreach (var (pt, pv) in legend.PersonalityTargets)
+                    {
+                        byte v = pt == PersonalityTrait.Controversy
+                            ? pv
+                            : (byte)Math.Clamp(pv - (WonderkidTier.SS - spec.Tier), 10, 20);
+                        WritePersonality(player, pt, v, liveSession, ledger);
+                    }
+                }
+                else
+                {
+                    WritePersonality(player, PersonalityTrait.Professionalism, (byte)rng.Next(spec.ProDetMin, spec.ProDetMax + 1), liveSession, ledger);
+                    WritePersonality(player, PersonalityTrait.Ambition, (byte)rng.Next(spec.ProDetMin, 20), liveSession, ledger);
+                    WritePersonality(player, PersonalityTrait.Pressure, (byte)rng.Next(spec.ConsImpMin, 20), liveSession, ledger);
+                    WritePersonality(player, PersonalityTrait.Temperament, (byte)rng.Next(13, 19), liveSession, ledger);
+                    WritePersonality(player, PersonalityTrait.Controversy, (byte)rng.Next(1, 7), liveSession, ledger);
+                }
+            }
+
+            // Traits
+            if (options.ApplyTraits)
+            {
+                TraitFlag nextTraits = player.Traits;
+                if (legend is not null)
+                    nextTraits |= legend.SignatureTraits;
+                else if (RoleDefaultTraits.TryGetValue(primarySlot, out var defTraits))
+                    nextTraits |= defTraits;
+                WriteTraits(player, nextTraits, liveSession, ledger);
+            }
+
+            if (liveSession is null && ledger is not null && posSnap is not null && attrSnap is not null && persSnap is not null)
+            {
+                short caAfter = player.Ca;
+                short paAfter = player.Pa;
+                byte[] posAfter = (byte[])player.Positions.Clone();
+                byte[] attrAfter = (byte[])player.Attributes.Clone();
+                byte[] persAfter = (byte[])player.Personality.Clone();
+                TraitFlag traitsAfter = player.Traits;
+                string tag = legend is not null ? $"{spec.Code} ({legend.Name})" : $"Tier {spec.Code}";
+                ledger.Record(
+                    (ulong)Math.Max(1, player.Id),
+                    [0],
+                    [1],
+                    $"{player.DisplayName}: Wonderkid {tag} (CA {caBefore}->{caAfter}, PA {paBefore}->{paAfter})",
+                    onUndo: () =>
+                    {
+                        player.Ca = caBefore;
+                        player.Pa = paBefore;
+                        Array.Copy(posSnap, player.Positions, 14);
+                        Array.Copy(attrSnap, player.Attributes, 54);
+                        Array.Copy(persSnap, player.Personality, 8);
+                        player.Traits = traitsBefore;
+                    },
+                    onRedo: () =>
+                    {
+                        player.Ca = caAfter;
+                        player.Pa = paAfter;
+                        Array.Copy(posAfter, player.Positions, 14);
+                        Array.Copy(attrAfter, player.Attributes, 54);
+                        Array.Copy(persAfter, player.Personality, 8);
+                        player.Traits = traitsAfter;
+                    });
             }
         }
-
-        // Traits
-        if (options.ApplyTraits)
+        finally
         {
-            TraitFlag nextTraits = player.Traits;
-            if (legend is not null)
-            {
-                nextTraits |= legend.SignatureTraits;
-            }
-            else if (RoleDefaultTraits.TryGetValue(primarySlot, out var defTraits))
-            {
-                nextTraits |= defTraits;
-            }
-            WriteTraits(player, nextTraits, liveSession, ledger);
-        }
-
-        if (liveSession is null && ledger is not null)
-        {
-            string tag = legend is not null ? $"{spec.Code} ({legend.Name})" : $"Tier {spec.Code}";
-            ledger.Record(
-                (ulong)Math.Max(1, player.Id),
-                [0],
-                [1],
-                $"{player.DisplayName}: Wonderkid {tag} (CA {caBefore}->{player.Ca}, PA {paBefore}->{player.Pa})");
+            ledger?.EndBatch();
         }
 
         var topFit = RoleEvaluator.TopRoles(player, 1).FirstOrDefault();
@@ -300,40 +343,48 @@ public static class WonderkidForge
         }
 
         var results = new List<MakeWonderkidResult>(ordered.Length);
-        foreach (var player in ordered)
+        ledger?.BeginBatch();
+        try
         {
-            WonderkidTier tier = options.FixedTier ?? RollGoldenGenTier(rng);
-            string? legendKey = null;
-            if (rng.Next(100) < options.LegendDnaPct)
+            foreach (var player in ordered)
             {
-                var posSlot = DeterminePrimarySlot(player);
-                var matchingLegends = LegendCatalog.All
-                    .Where(l => l.PrimaryPosition == posSlot || l.SecondaryPositions.Contains(posSlot))
-                    .ToArray();
-                var candidatePool = matchingLegends.Length > 0 ? matchingLegends : [.. LegendCatalog.All];
-                if (options.Scope == GoldenGenScope.DomesticNation && !string.IsNullOrWhiteSpace(nationName))
+                WonderkidTier tier = options.FixedTier ?? RollGoldenGenTier(rng);
+                string? legendKey = null;
+                if (rng.Next(100) < options.LegendDnaPct)
                 {
-                    var sameNation = candidatePool.Where(l => string.Equals(l.NationalityName, nationName, StringComparison.OrdinalIgnoreCase)).ToArray();
-                    if (sameNation.Length > 0 && rng.Next(100) < 65)
-                        candidatePool = sameNation;
+                    var posSlot = DeterminePrimarySlot(player);
+                    var matchingLegends = LegendCatalog.All
+                        .Where(l => l.PrimaryPosition == posSlot || l.SecondaryPositions.Contains(posSlot))
+                        .ToArray();
+                    var candidatePool = matchingLegends.Length > 0 ? matchingLegends : [.. LegendCatalog.All];
+                    if (options.Scope == GoldenGenScope.DomesticNation && !string.IsNullOrWhiteSpace(nationName))
+                    {
+                        var sameNation = candidatePool.Where(l => string.Equals(l.NationalityName, nationName, StringComparison.OrdinalIgnoreCase)).ToArray();
+                        if (sameNation.Length > 0 && rng.Next(100) < 65)
+                            candidatePool = sameNation;
+                    }
+                    legendKey = candidatePool[rng.Next(candidatePool.Length)].Key;
                 }
-                legendKey = candidatePool[rng.Next(candidatePool.Length)].Key;
-            }
 
-            var res = ApplyToPlayer(
-                player,
-                new MakeWonderkidOptions(
-                    Tier: tier,
-                    LegendKey: legendKey,
-                    KeepOriginalPositions: legendKey is null,
-                    ApplyTraits: options.ApplyTraits,
-                    OptimizePersonality: options.OptimizePersonality,
-                    TwoFooted: false,
-                    ImmediateStarterCa: options.ImmediateStarterCa),
-                liveSession,
-                ledger,
-                rng);
-            results.Add(res);
+                var res = ApplyToPlayer(
+                    player,
+                    new MakeWonderkidOptions(
+                        Tier: tier,
+                        LegendKey: legendKey,
+                        KeepOriginalPositions: legendKey is null,
+                        ApplyTraits: options.ApplyTraits,
+                        OptimizePersonality: options.OptimizePersonality,
+                        TwoFooted: false,
+                        ImmediateStarterCa: options.ImmediateStarterCa),
+                    liveSession,
+                    ledger,
+                    rng);
+                results.Add(res);
+            }
+        }
+        finally
+        {
+            ledger?.EndBatch();
         }
 
         string scopeVi = options.Scope == GoldenGenScope.Club
@@ -733,10 +784,18 @@ public static class NewgenDatabaseGenerator
             tempPlayer.Positions[i] = Math.Max((byte)1, tempPlayer.Positions[i]);
         for (int i = 0; i < tempPlayer.Personality.Length; i++)
             tempPlayer.Personality[i] = Math.Max((byte)1, tempPlayer.Personality[i]);
+        bool ngIsGk = entry.PrimaryPosition == PositionSlot.Goalkeeper;
         foreach (Attr a in Enum.GetValues<Attr>())
         {
             if (tempPlayer.GetAttr(a) == 0)
-                tempPlayer.SetAttr(a, (byte)rng.Next(6, 12));
+            {
+                byte fill = !ngIsGk && EnumCatalog.CategoryOf(a) == AttrCategory.Goalkeeping
+                    ? (byte)rng.Next(1, 5)
+                    : ngIsGk && a is Attr.Finishing or Attr.Heading or Attr.Marking or Attr.Tackling or Attr.Dribbling or Attr.Crossing or Attr.LongShots
+                        ? (byte)rng.Next(2, 7)
+                        : (byte)rng.Next(7, 13);
+                tempPlayer.SetAttr(a, fill);
+            }
         }
 
         entry.Positions = tempPlayer.Positions;
@@ -812,58 +871,110 @@ public static class NewgenDatabaseGenerator
 
         var refDate = world.GameDate;
         int limit = Math.Clamp(maxCount, 1, entries.Count);
-        var youthHosts = world.Players
+        var orderedPool = world.Players
             .OrderBy(p => p.ClubId == targetClubId ? 0 : 1)
             .ThenBy(p => p.AgeAt(refDate) <= 21 ? 0 : 1)
             .ThenBy(p => p.Pa)
             .ThenBy(p => p.Ca)
-            .Take(limit)
             .ToArray();
 
         int injected = 0;
         var mapped = new List<string>(limit);
-        for (int i = 0; i < youthHosts.Length && i < entries.Count; i++)
+        var usedIds = new HashSet<int>();
+        ledger?.BeginBatch();
+        try
         {
-            var host = youthHosts[i];
-            var ng = entries[i];
-
-            if (liveSession is not null && ledger is not null)
+            for (int i = 0; i < entries.Count && injected < limit; i++)
             {
-                liveSession.WritePlayerAbilities(host, ledger, ng.Ca, ng.Pa);
-                for (int s = 0; s < ng.Positions.Length; s++)
-                    liveSession.WritePlayerPosition(host, ledger, (PositionSlot)s, Math.Max((byte)1, ng.Positions[s]));
-                foreach (Attr a in Enum.GetValues<Attr>())
+                var ng = entries[i];
+                bool ngIsGk = ng.PrimaryPosition == PositionSlot.Goalkeeper;
+                var host = orderedPool.FirstOrDefault(p => !usedIds.Contains(p.Id) && (p.GetPos(PositionSlot.Goalkeeper) >= 15) == ngIsGk)
+                           ?? orderedPool.FirstOrDefault(p => !usedIds.Contains(p.Id));
+                if (host is null) break;
+                usedIds.Add(host.Id);
+
+                bool hostIsGk = host.GetPos(PositionSlot.Goalkeeper) >= 15;
+                if (liveSession is not null && ledger is not null)
                 {
-                    if (ng.Attributes[(int)a] > 0)
+                    liveSession.WritePlayerAbilities(host, ledger, ng.Ca, ng.Pa);
+                    if (ngIsGk == hostIsGk)
+                    {
+                        for (int s = 0; s < ng.Positions.Length; s++)
+                            liveSession.WritePlayerPosition(host, ledger, (PositionSlot)s, Math.Max((byte)1, ng.Positions[s]));
+                    }
+                    foreach (Attr a in Enum.GetValues<Attr>())
+                    {
+                        if (ng.Attributes[(int)a] == 0) continue;
+                        if (WonderkidForge.ShouldSkipAttrForRole(a, hostIsGk)) continue;
                         liveSession.WritePlayerField(host, ledger, a, ng.Attributes[(int)a]);
+                    }
+                    foreach (PersonalityTrait pt in Enum.GetValues<PersonalityTrait>())
+                    {
+                        if (ng.Personality[(int)pt] > 0)
+                            liveSession.WritePlayerPersonality(host, ledger, pt, ng.Personality[(int)pt]);
+                    }
+                    liveSession.WritePlayerTraits(host, ledger, ng.Traits);
                 }
-                foreach (PersonalityTrait pt in Enum.GetValues<PersonalityTrait>())
+                else
                 {
-                    if (ng.Personality[(int)pt] > 0)
-                        liveSession.WritePlayerPersonality(host, ledger, pt, ng.Personality[(int)pt]);
-                }
-                liveSession.WritePlayerTraits(host, ledger, ng.Traits);
-            }
-            else
-            {
-                short caBefore = host.Ca;
-                short paBefore = host.Pa;
-                host.Ca = ng.Ca;
-                host.Pa = ng.Pa;
-                Array.Copy(ng.Positions, host.Positions, 14);
-                Array.Copy(ng.Attributes, host.Attributes, 54);
-                Array.Copy(ng.Personality, host.Personality, 8);
-                host.Traits = ng.Traits;
-                ledger?.Record(
-                    (ulong)Math.Max(1, host.Id),
-                    [0],
-                    [1],
-                    $"{host.DisplayName} <- DNA Newgen {ng.FullName} (CA {caBefore}->{ng.Ca}, PA {paBefore}->{ng.Pa})");
-            }
+                    short caBefore = host.Ca;
+                    short paBefore = host.Pa;
+                    byte[] posSnap = (byte[])host.Positions.Clone();
+                    byte[] attrSnap = (byte[])host.Attributes.Clone();
+                    byte[] persSnap = (byte[])host.Personality.Clone();
+                    TraitFlag traitsBefore = host.Traits;
 
-            string relTag = ng.IsLegendDescendant ? $" [{ng.RelationshipLabelVi ?? ng.ParentLegendName}]" : "";
-            mapped.Add($"{host.DisplayName} ({host.ClubName}) ← {ng.FullName}{relTag}");
-            injected++;
+                    host.Ca = ng.Ca;
+                    host.Pa = ng.Pa;
+                    if (ngIsGk == hostIsGk)
+                        Array.Copy(ng.Positions, host.Positions, 14);
+                    foreach (Attr a in Enum.GetValues<Attr>())
+                    {
+                        if (!WonderkidForge.ShouldSkipAttrForRole(a, hostIsGk) && ng.Attributes[(int)a] > 0)
+                            host.SetAttr(a, ng.Attributes[(int)a]);
+                    }
+                    Array.Copy(ng.Personality, host.Personality, 8);
+                    host.Traits = ng.Traits;
+
+                    if (ledger is not null)
+                    {
+                        byte[] posAfter = (byte[])host.Positions.Clone();
+                        byte[] attrAfter = (byte[])host.Attributes.Clone();
+                        byte[] persAfter = (byte[])host.Personality.Clone();
+                        ledger.Record(
+                            (ulong)Math.Max(1, host.Id),
+                            [0],
+                            [1],
+                            $"{host.DisplayName} <- DNA Newgen {ng.FullName} (CA {caBefore}->{ng.Ca}, PA {paBefore}->{ng.Pa})",
+                            onUndo: () =>
+                            {
+                                host.Ca = caBefore;
+                                host.Pa = paBefore;
+                                Array.Copy(posSnap, host.Positions, 14);
+                                Array.Copy(attrSnap, host.Attributes, 54);
+                                Array.Copy(persSnap, host.Personality, 8);
+                                host.Traits = traitsBefore;
+                            },
+                            onRedo: () =>
+                            {
+                                host.Ca = ng.Ca;
+                                host.Pa = ng.Pa;
+                                Array.Copy(posAfter, host.Positions, 14);
+                                Array.Copy(attrAfter, host.Attributes, 54);
+                                Array.Copy(persAfter, host.Personality, 8);
+                                host.Traits = ng.Traits;
+                            });
+                    }
+                }
+
+                string relTag = ng.IsLegendDescendant ? $" [{ng.RelationshipLabelVi ?? ng.ParentLegendName}]" : "";
+                mapped.Add($"{host.DisplayName} ({host.ClubName}) ← {ng.FullName}{relTag}");
+                injected++;
+            }
+        }
+        finally
+        {
+            ledger?.EndBatch();
         }
         return new NewgenInjectResult(injected, entries.Count, mapped);
     }

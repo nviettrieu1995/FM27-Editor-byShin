@@ -338,7 +338,7 @@ public sealed class PlayersBrowserView : UserControl
     async Task CompareSpotlightPlayerAsync(PlayerEntity target)
     {
         var topRole = RoleEvaluator.TopRoles(target, 1).FirstOrDefault()?.Role ?? RoleCatalog.All[0];
-        PositionSlot primarySlot = topRole.ValidSlots.Count > 0 ? topRole.ValidSlots[0] : PositionSlot.Striker;
+        PositionSlot primarySlot = RoleEvaluator.BestSlotForRole(target, topRole);
         var rival = _state.World.Players
             .Where(x => x.Id != target.Id && x.GetPos(primarySlot) >= 13)
             .OrderByDescending(x => x.Ca)
@@ -361,7 +361,7 @@ public sealed class PlayersBrowserView : UserControl
             return;
         }
         var topRole = RoleEvaluator.TopRoles(targets[0], 1).FirstOrDefault()?.Role ?? RoleCatalog.All[0];
-        PositionSlot primarySlot = topRole.ValidSlots.Count > 0 ? topRole.ValidSlots[0] : PositionSlot.Striker;
+        PositionSlot primarySlot = RoleEvaluator.BestSlotForRole(targets[0], topRole);
         var slot = FormationCatalog.FindOrDefault(_state.SelectedFormationName).Slots.FirstOrDefault(s => s.Position == primarySlot)
                    ?? new FormationSlot(0, EnumCatalog.ShortPosCode(primarySlot), primarySlot, PitchLine.Attack, topRole, 0.5, 0.2);
         var report = TacticsEngine.BuildCandidateComparison(slot, topRole, _state.SelectedPreset, targets[0], targets[1], Loc.IsVi);
@@ -403,6 +403,7 @@ public sealed class PlayerProfileEditorView : UserControl
     string _traitFitFilter = "all";
     int _traitCategoryIndex;
     string _traitSearchText = "";
+    bool _rebuilding;
 
     public PlayerProfileEditorView(WorkspaceState state, PlayerEntity player)
     {
@@ -414,6 +415,20 @@ public sealed class PlayerProfileEditorView : UserControl
     public void RefreshFromEntity() => BuildUi();
 
     void BuildUi()
+    {
+        var savedOffset = (Content as ScrollViewer)?.Offset ?? default;
+        _rebuilding = true;
+        try
+        {
+            BuildUiCore(savedOffset);
+        }
+        finally
+        {
+            _rebuilding = false;
+        }
+    }
+
+    void BuildUiCore(Vector savedOffset)
     {
         bool vi = Loc.IsVi;
         var healBtn = new Button { Content = Loc.T("Heal + 100% Condition", "Hồi phục 100% thể lực"), Height = 30, Classes = { "accent" } };
@@ -578,6 +593,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
             void ParseAndCommitText()
             {
+                if (_rebuilding) return;
                 if (int.TryParse(numBox.Text?.Trim(), out int parsed))
                     CommitValue((byte)Math.Clamp(parsed, 1, 20));
                 else
@@ -2195,7 +2211,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 {
                     var amtNud = new NumericUpDown
                     {
-                        Minimum = 0, Maximum = 100_000_000, Increment = 500, Value = clause.AmountEur, FormatString = "N0",
+                        Minimum = 0, Maximum = 2_000_000_000, Increment = 500, Value = Math.Clamp(clause.AmountEur, 0, 2_000_000_000), FormatString = "N0",
                         Width = 122, Height = 32, MinHeight = 32, MinWidth = 0, ShowButtonSpinner = false,
                         HorizontalContentAlignment = HorizontalAlignment.Right, Padding = new Thickness(8, 4),
                     };
@@ -2825,8 +2841,9 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(heroActions, 2);
         heroGrid.Children.Add(heroActions);
 
-        Content = new ScrollViewer
+        var scrollViewer = new ScrollViewer
         {
+            Offset = savedOffset,
             Content = new StackPanel
             {
                 Margin = OriginTheme.PageMargin,
@@ -2838,12 +2855,13 @@ public sealed class PlayerProfileEditorView : UserControl
                 },
             },
         };
+        Content = scrollViewer;
     }
 
     async Task CompareWithRivalAsync()
     {
         var topRole = RoleEvaluator.TopRoles(_player, 1).FirstOrDefault()?.Role ?? RoleCatalog.All[0];
-        PositionSlot primarySlot = topRole.ValidSlots.Count > 0 ? topRole.ValidSlots[0] : PositionSlot.Striker;
+        PositionSlot primarySlot = RoleEvaluator.BestSlotForRole(_player, topRole);
         var rivals = _state.World.Players
             .Where(p => p.Id != _player.Id && p.GetPos(primarySlot) >= 13)
             .OrderByDescending(p => p.Ca)

@@ -67,7 +67,7 @@ public sealed class ScoutingHubView : UserControl
     public void OpenSearchForNationWonderkids(string nationName) =>
         _applyCustomSpec?.Invoke(new ScoutFilterSpec
         {
-            NameOrClubQuery = nationName,
+            NationalityExact = nationName,
             MaxAge = 21,
             MinPa = 140,
             ExcludeUserClub = false,
@@ -314,17 +314,17 @@ public sealed class ScoutingHubView : UserControl
         var activeConditionsWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         var scoutGrid = new DataGrid
         {
-            IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true,
+            IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, CanUserResizeColumns = true,
             RowHeight = 36, MinHeight = 290, BorderThickness = new Thickness(0),
         };
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), Width = new DataGridLength(68) });
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(ScoutRowVm.PlayerText)), Width = new DataGridLength(1.3, DataGridLengthUnitType.Star), MinWidth = 145 });
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(ScoutRowVm.Age), 58));
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(ScoutRowVm.Club)), Width = new DataGridLength(92) });
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(112) });
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 78));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 112));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Hidden (3)", "Ẩn (3)"), nameof(ScoutRowVm.HiddenText), 76));
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), Width = new DataGridLength(72) });
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(ScoutRowVm.PlayerText)), Width = new DataGridLength(1.2, DataGridLengthUnitType.Star), MinWidth = 145 });
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(ScoutRowVm.Age), 68));
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(ScoutRowVm.Club)), Width = new DataGridLength(106) });
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(128) });
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 88));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 132));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Hidden (3)", "Ẩn (3)"), nameof(ScoutRowVm.HiddenText), 84));
 
         var scatterChart = new PlayerScoutScatterChart();
         Action? refreshScatterView = null;
@@ -408,6 +408,20 @@ public sealed class ScoutingHubView : UserControl
         void RebuildActiveConditionChips()
         {
             activeConditionsWrap.Children.Clear();
+            if (!string.IsNullOrWhiteSpace(_spec.NationalityExact))
+            {
+                var natChip = new Button
+                {
+                    Content = $"{Loc.T("Nation", "Quốc tịch")}: {_spec.NationalityExact} ✕",
+                    Classes = { "chip" },
+                    Height = 24,
+                    FontSize = 11,
+                    BorderBrush = OriginTheme.AccentEmerald,
+                    Foreground = OriginTheme.AccentEmerald,
+                };
+                natChip.Click += (_, _) => { _spec.NationalityExact = ""; _activePresetKey = ""; RunScoutSearch(); };
+                activeConditionsWrap.Children.Add(natChip);
+            }
             foreach (var rule in _spec.AttrRules.ToArray())
             {
                 string label = $"{(vi ? EnumCatalog.AttrName(rule.Attribute).Vi : EnumCatalog.AttrName(rule.Attribute).En)} ≥ {rule.MinValue} ✕";

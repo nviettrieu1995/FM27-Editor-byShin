@@ -454,4 +454,22 @@ public static class RoleEvaluator
         }
         return best;
     }
+
+    public static PositionSlot BestSlotForRole(PlayerEntity player, RoleDefinition role)
+    {
+        if (role.ValidSlots.Count == 0) return PositionSlot.Striker;
+        PositionSlot best = role.ValidSlots[0];
+        byte bestFit = player.Positions[(int)best];
+        for (int i = 1; i < role.ValidSlots.Count; i++)
+        {
+            var slot = role.ValidSlots[i];
+            byte fit = player.Positions[(int)slot];
+            if (fit > bestFit)
+            {
+                bestFit = fit;
+                best = slot;
+            }
+        }
+        return best;
+    }
 }

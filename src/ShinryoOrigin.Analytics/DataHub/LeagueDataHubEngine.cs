@@ -35,7 +35,8 @@ public sealed record PlayerStandoutCard(
     string HeadlineVi,
     IReadOnlyList<string> Axes,
     IReadOnlyList<double> PlayerValues,
-    IReadOnlyList<double> LeagueAvgValues);
+    IReadOnlyList<double> LeagueAvgValues,
+    int PlayerId = 0);
 
 public sealed record DataHubLeagueReport(
     string LeagueName,
@@ -220,7 +221,7 @@ public static class LeagueDataHubEngine
             var pVals = attrs.Select(a => Math.Round(p.GetAttr(a) * 5.0, 1)).ToArray();
             var avgVals = attrs.Select(a =>
                 leaguePlayers.Length == 0 ? 60.0 : Math.Round(leaguePlayers.Average(lp => lp.GetAttr(a)) * 5.0, 1)).ToArray();
-            return new PlayerStandoutCard(catEn, catVi, p.DisplayName, p.PrimaryPositionCode(), hlEn, hlVi, axes, pVals, avgVals);
+            return new PlayerStandoutCard(catEn, catVi, p.DisplayName, p.PrimaryPositionCode(), hlEn, hlVi, axes, pVals, avgVals, p.Id);
         }
 
         var finBest = mySquad.MaxBy(p => p.GetAttr(Attr.Finishing) * 2 + p.GetAttr(Attr.OffTheBall) + p.GetAttr(Attr.Composure))!;

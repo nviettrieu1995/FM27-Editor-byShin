@@ -1037,7 +1037,7 @@ public sealed class TacticsRatingView : UserControl
             if (picker.SelectedItem is not PlayerEntity p) return;
             var bestRoleFit = RoleEvaluator.TopRoles(p, 6);
             var topRole = bestRoleFit[0].Role;
-            PositionSlot primarySlot = topRole.ValidSlots.Count > 0 ? topRole.ValidSlots[0] : PositionSlot.Striker;
+            PositionSlot primarySlot = RoleEvaluator.BestSlotForRole(p, topRole);
             var peers = _state.World.Players.Where(x => x.GetPos(primarySlot) >= 15).ToArray();
             if (peers.Length == 0) peers = squad;
 
@@ -1541,7 +1541,9 @@ public sealed class TacticsRatingView : UserControl
                 SecondaryColor = Color.Parse("#64748B"),
                 MinHeight = 155,
             };
-            var standoutPlayer = _state.World.Players.FirstOrDefault(pl => string.Equals(pl.DisplayName, s.PlayerName, StringComparison.OrdinalIgnoreCase));
+            var standoutPlayer = s.PlayerId > 0
+                ? _state.World.Players.FirstOrDefault(pl => pl.Id == s.PlayerId)
+                : _state.World.Players.FirstOrDefault(pl => string.Equals(pl.DisplayName, s.PlayerName, StringComparison.OrdinalIgnoreCase));
             var standoutHead = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
             standoutHead.Children.Add(new PlayerPortraitControl(
                 standoutPlayer?.Id ?? Math.Abs(s.PlayerName.GetHashCode()),

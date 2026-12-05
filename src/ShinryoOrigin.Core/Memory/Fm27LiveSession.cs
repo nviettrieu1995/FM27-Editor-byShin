@@ -148,6 +148,7 @@ public sealed class Fm27LiveSession : IDisposable
         var contractStartCounts = new Dictionary<DateOnly, int>();
         var contractBuf = new byte[0x80];
         var vtableBuf = new byte[8];
+        var nonPlayerAddrs = new List<ulong>(6000);
         ulong userFirstTeamAddr = 0;
 
         foreach (ulong personSubAddr in rawPersons)
@@ -171,23 +172,29 @@ public sealed class Fm27LiveSession : IDisposable
             {
                 if (snapshot.Players.Count >= maxPlayers) continue;
                 ulong playerBase = personSubAddr - itemSubOff;
-                byte[] buf = new byte[itemSubOff + 0x120u];
+                uint maxRel = Math.Max(0x160u, Math.Max(Math.Max(relClub, relContract), Math.Max(relNat, relDob)) + 16u);
+                byte[] buf = new byte[itemSubOff + maxRel];
                 if (!Memory.TryReadBytes(playerBase, buf)) continue;
 
                 int subStart = (int)itemSubOff;
+                if (subStart + (int)relId + 4 > buf.Length) continue;
                 int id = BinaryPrimitives.ReadInt32LittleEndian(buf.AsSpan(subStart + (int)relId, 4));
                 if (id <= 0) continue;
 
-                string fn = ReadNameAt(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relFn, 8)));
-                string ln = ReadNameAt(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relLn, 8)));
-                string cn = ReadNameAt(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relCn, 8)));
+                ulong ReadSubPtr(uint rel) => subStart + (int)rel + 8 <= buf.Length
+                    ? BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)rel, 8))
+                    : 0UL;
+
+                string fn = ReadNameAt(ReadSubPtr(relFn));
+                string ln = ReadNameAt(ReadSubPtr(relLn));
+                string cn = ReadNameAt(ReadSubPtr(relCn));
                 if (string.IsNullOrWhiteSpace(fn) && string.IsNullOrWhiteSpace(ln) && string.IsNullOrWhiteSpace(cn))
                     continue;
 
-                ulong natAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relNat, 8));
+                ulong natAddr = ReadSubPtr(relNat);
                 nationMap.TryGetValue(natAddr, out var nation);
 
-                ulong contractAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relContract, 8));
+                ulong contractAddr = ReadSubPtr(relContract);
                 int wage = 0;
                 DateOnly expiry = new(2028, 6, 30);
                 DateOnly? started = null;
@@ -293,7 +300,7 @@ public sealed class Fm27LiveSession : IDisposable
                     }
                 }
 
-                if (club is null && relClub > 0)
+                if (club is null && relClub > 0 && subStart + (int)relClub + 8 <= buf.Length)
                 {
                     ulong directClubAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relClub, 8));
                     if (clubMap.TryGetValue(directClubAddr, out var dc))
@@ -310,6 +317,10 @@ public sealed class Fm27LiveSession : IDisposable
                     ? Math.Clamp(BinaryPrimitives.ReadInt16LittleEndian(buf.AsSpan((int)Abi.PlayerPa, 2)), (short)1, (short)200)
                     : ca;
 
+                uint rawDob = subStart + (int)relDob + 4 <= buf.Length
+                    ? BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(subStart + (int)relDob, 4))
+                    : 0u;
+
                 var player = new PlayerEntity
                 {
                     Address = playerBase,
@@ -319,7 +330,7 @@ public sealed class Fm27LiveSession : IDisposable
                     FirstName = fn,
                     LastName = ln,
                     CommonName = string.IsNullOrWhiteSpace(cn) ? null : cn,
-                    DateOfBirth = SiBinaryCodec.DecodePackedDate(BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(subStart + (int)relDob, 4))),
+                    DateOfBirth = SiBinaryCodec.DecodePackedDate(rawDob),
                     HeightCm = Abi.PlayerHeight > 0 && Abi.PlayerHeight + 2 <= (uint)subStart
                         ? Math.Clamp((int)BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan((int)Abi.PlayerHeight, 2)), 140, 225)
                         : 180,
@@ -395,16 +406,40 @@ public sealed class Fm27LiveSession : IDisposable
                     clubWageTotals[club.Id] = clubWageTotals.GetValueOrDefault(club.Id) + wage;
                 }
             }
-            else if (Build.NonPlayerVtableRva != 0 && vtRva == Build.NonPlayerVtableRva && snapshot.Staff.Count < 3000)
+            else if (Build.NonPlayerVtableRva != 0 && vtRva == Build.NonPlayerVtableRva && nonPlayerAddrs.Count < 6000)
             {
-                ReadStaffEntry(personSubAddr, Build.NonPlayerSubobjectOffset, relId, relFn, relLn, relCn, relNat, relDob, relClub, nationMap, clubMap, ReadNameAt, snapshot.Staff);
+                nonPlayerAddrs.Add(personSubAddr);
             }
         }
 
+        // Now that all HumanVtableRva objects have flagged user clubs, resolve non-player staff cleanly
+        foreach (ulong npAddr in nonPlayerAddrs)
+        {
+            if (snapshot.Staff.Count >= 3000) break;
+            ReadStaffEntry(npAddr, Build.NonPlayerSubobjectOffset, relId, relFn, relLn, relCn, relNat, relDob, relContract, relClub, nationMap, clubMap, teamMap, ReadNameAt, snapshot.Staff);
+        }
+
+        // Compute empirical league reputation from participating clubs when CompReputation offset isn't mapped
+        var compRepSums = new Dictionary<int, (long Sum, int Count)>();
         foreach (var club in clubMap.Values)
         {
             if (club.WageUsedWeeklyEur == 0 && clubWageTotals.TryGetValue(club.Id, out long used))
                 club.WageUsedWeeklyEur = used;
+            if (club.CompetitionId > 0 && club.Reputation > 0)
+            {
+                compRepSums.TryGetValue(club.CompetitionId, out var acc);
+                compRepSums[club.CompetitionId] = (acc.Sum + club.Reputation, acc.Count + 1);
+            }
+        }
+        foreach (var comp in snapshot.Competitions)
+        {
+            if (comp.Reputation <= 0)
+            {
+                if (compRepSums.TryGetValue(comp.Id, out var acc) && acc.Count > 0)
+                    comp.Reputation = (short)Math.Clamp(acc.Sum / acc.Count, 500L, 10000L);
+                else
+                    comp.Reputation = 5000;
+            }
         }
 
         snapshot.Clubs.AddRange(clubMap.Values
@@ -517,11 +552,13 @@ public sealed class Fm27LiveSession : IDisposable
         var map = new Dictionary<ulong, CompetitionEntity>();
         if (Build.CompTableRva == 0) return map;
         var ptrs = ReadDatabaseTablePointers(Build.CompTableRva, vecOff, 25000);
-        var buf = new byte[0x90];
         uint idOff = Abi.CompetitionId > 0 ? Abi.CompetitionId : 0x0Cu;
         uint nameOff = Abi.CompetitionName > 0 ? Abi.CompetitionName : 0x40u;
         uint shortOff = Abi.CompetitionShortName > 0 ? Abi.CompetitionShortName : 0x50u;
         uint natOff = Abi.CompNationPtr > 0 ? Abi.CompNationPtr : 0x60u;
+        uint repOff = Abi.CompetitionReputation;
+        int bufLen = Math.Max(0x90, repOff > 0 ? (int)repOff + 4 : 0x90);
+        var buf = new byte[bufLen];
 
         foreach (ulong addr in ptrs)
         {
@@ -536,6 +573,10 @@ public sealed class Fm27LiveSession : IDisposable
             ulong natPtr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)natOff, 8));
             nations.TryGetValue(natPtr, out var nat);
 
+            short rep = repOff > 0 && (int)repOff + 2 <= buf.Length
+                ? Math.Clamp(BinaryPrimitives.ReadInt16LittleEndian(buf.AsSpan((int)repOff, 2)), (short)0, (short)10000)
+                : (short)0;
+
             var comp = new CompetitionEntity
             {
                 Address = addr,
@@ -543,7 +584,7 @@ public sealed class Fm27LiveSession : IDisposable
                 Name = name,
                 ShortName = shortName,
                 NationName = nat?.Name ?? "",
-                Reputation = 5000,
+                Reputation = rep,
                 TierLevel = 1,
             };
             map[addr] = comp;
@@ -1060,18 +1101,22 @@ public sealed class Fm27LiveSession : IDisposable
         uint relCn,
         uint relNat,
         uint relDob,
+        uint relContract,
         uint relClub,
         Dictionary<ulong, NationEntity> nations,
         Dictionary<ulong, ClubEntity> clubs,
+        Dictionary<ulong, (ClubEntity Club, string CompName)> teams,
         Func<ulong, string> readNameAt,
         List<StaffEntity> dest)
     {
         if (npSubOff == 0) npSubOff = 0x100u;
         ulong fullAddr = personSubAddr - npSubOff;
-        byte[] buf = new byte[npSubOff + 0x120u];
+        uint tail = Math.Max(0x160u, Math.Max(Math.Max(relClub, relContract), Math.Max(relNat, relDob)) + 16u);
+        byte[] buf = new byte[npSubOff + tail];
         if (!Memory.TryReadBytes(fullAddr, buf)) return;
 
         int sub = (int)npSubOff;
+        if (sub + (int)relId + 4 > buf.Length) return;
         int id = BinaryPrimitives.ReadInt32LittleEndian(buf.AsSpan(sub + (int)relId, 4));
         if (id <= 0) return;
 
@@ -1082,18 +1127,36 @@ public sealed class Fm27LiveSession : IDisposable
             ? Math.Clamp(BinaryPrimitives.ReadInt16LittleEndian(buf.AsSpan((int)Abi.StaffPaOffset, 2)), (short)1, (short)200)
             : ca;
 
-        ulong clubAddr = relClub > 0 ? BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)relClub, 8)) : 0;
-        clubs.TryGetValue(clubAddr, out var club);
+        ulong ReadSubPtr(uint rel) => sub + (int)rel + 8 <= buf.Length
+            ? BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)rel, 8))
+            : 0UL;
+
+        ClubEntity? club = null;
+        ulong contractAddr = relContract > 0 ? ReadSubPtr(relContract) : 0UL;
+        if (contractAddr >= 0x1_0000_0000UL && Abi.ContractTeam > 0)
+        {
+            ulong teamAddr = Memory.ReadUInt64(contractAddr + Abi.ContractTeam);
+            if (teams.TryGetValue(teamAddr, out var tInfo))
+                club = tInfo.Club;
+        }
+        if (club is null && relClub > 0)
+        {
+            ulong clubAddr = ReadSubPtr(relClub);
+            clubs.TryGetValue(clubAddr, out club);
+        }
         if (ca < 110 && club is not { IsUserControlled: true }) return;
 
-        string fn = readNameAt(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)relFn, 8)));
-        string ln = readNameAt(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)relLn, 8)));
-        string cn = readNameAt(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)relCn, 8)));
+        string fn = readNameAt(ReadSubPtr(relFn));
+        string ln = readNameAt(ReadSubPtr(relLn));
+        string cn = readNameAt(ReadSubPtr(relCn));
         if (string.IsNullOrWhiteSpace(fn) && string.IsNullOrWhiteSpace(ln) && string.IsNullOrWhiteSpace(cn))
             return;
 
-        ulong natAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)relNat, 8));
+        ulong natAddr = ReadSubPtr(relNat);
         nations.TryGetValue(natAddr, out var nat);
+        uint rawDob = sub + (int)relDob + 4 <= buf.Length
+            ? BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(sub + (int)relDob, 4))
+            : 0u;
 
         dest.Add(new StaffEntity
         {
@@ -1107,7 +1170,7 @@ public sealed class Fm27LiveSession : IDisposable
             NationalityName = nat?.Name ?? "",
             Ca = ca,
             Pa = pa,
-            DateOfBirth = SiBinaryCodec.DecodePackedDate(BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(sub + (int)relDob, 4))),
+            DateOfBirth = SiBinaryCodec.DecodePackedDate(rawDob),
             CoachingAttacking = (byte)Math.Clamp((int)buf[0x10], 1, 20),
             CoachingDefending = (byte)Math.Clamp((int)buf[0x11], 1, 20),
             CoachingTactical = (byte)Math.Clamp((int)buf[0x14], 1, 20),
@@ -1604,23 +1667,29 @@ public sealed class Fm27LiveSession : IDisposable
         }
         if (transferRevenuePct is byte nextPct)
         {
+            byte oldPct = club.TransferRevenueRetainedPct;
             byte clamped = Math.Clamp(nextPct, (byte)0, (byte)100);
-            if (clamped != club.TransferRevenueRetainedPct && fAddr >= 0x10000)
-                ledger.Record(fAddr + 0x7D0u, TransactionLedger.Int32Bytes(club.TransferRevenueRetainedPct), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Revenue Retained -> {clamped}%");
+            if (clamped != oldPct && fAddr >= 0x10000)
+                ledger.Record(fAddr + 0x7D0u, TransactionLedger.Int32Bytes(oldPct), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Revenue Retained -> {clamped}%",
+                    onUndo: () => club.TransferRevenueRetainedPct = oldPct, onRedo: () => club.TransferRevenueRetainedPct = clamped);
             club.TransferRevenueRetainedPct = clamped;
         }
         if (matchdayTicketEur is float nextMt)
         {
+            float oldMt = club.MatchdayTicketPriceEur;
             float clamped = Math.Clamp(nextMt, 0f, 500f);
-            if (Math.Abs(clamped - club.MatchdayTicketPriceEur) > 0.01f && fAddr >= 0x10000 && Abi.ClubWageBudget != 0x10u && Abi.ClubBalance != 0x10u)
-                ledger.Record(fAddr + 0x10u, TransactionLedger.SingleBytes(club.MatchdayTicketPriceEur), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Ticket Price -> €{clamped:0.00}");
+            if (Math.Abs(clamped - oldMt) > 0.01f && fAddr >= 0x10000 && Abi.ClubWageBudget != 0x10u && Abi.ClubBalance != 0x10u)
+                ledger.Record(fAddr + 0x10u, TransactionLedger.SingleBytes(oldMt), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Ticket Price -> €{clamped:0.00}",
+                    onUndo: () => club.MatchdayTicketPriceEur = oldMt, onRedo: () => club.MatchdayTicketPriceEur = clamped);
             club.MatchdayTicketPriceEur = clamped;
         }
         if (seasonTicketEur is float nextSt)
         {
+            float oldSt = club.SeasonTicketPriceEur;
             float clamped = Math.Clamp(nextSt, 0f, 5000f);
-            if (Math.Abs(clamped - club.SeasonTicketPriceEur) > 0.01f && fAddr >= 0x10000 && Abi.ClubWageUsed != 0x14u && Abi.ClubBalance != 0x14u)
-                ledger.Record(fAddr + 0x14u, TransactionLedger.SingleBytes(club.SeasonTicketPriceEur), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Season Ticket -> €{clamped:0.00}");
+            if (Math.Abs(clamped - oldSt) > 0.01f && fAddr >= 0x10000 && Abi.ClubWageUsed != 0x14u && Abi.ClubBalance != 0x14u)
+                ledger.Record(fAddr + 0x14u, TransactionLedger.SingleBytes(oldSt), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Season Ticket -> €{clamped:0.00}",
+                    onUndo: () => club.SeasonTicketPriceEur = oldSt, onRedo: () => club.SeasonTicketPriceEur = clamped);
             club.SeasonTicketPriceEur = clamped;
         }
     }

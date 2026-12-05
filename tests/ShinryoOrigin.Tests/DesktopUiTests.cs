@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ShinryoOrigin.Analytics.Regen;
+using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Analytics.Tactics;
 using ShinryoOrigin.Core.Domain;
@@ -849,6 +850,108 @@ public class DesktopUiTests
 
             win.Close();
         });
+    }
+
+    [Fact]
+    public void V372Round3FixesVerifyRedoPendingMassEditUndoContractExpiryAndFilters()
+    {
+        // 1. TransactionLedger.Redo on an uncommitted pending edit must re-stage without writing to RAM
+        const ulong ModBase = 0x7FF6_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(ModBase, 0x20000, 0x11223344u);
+        ulong patchAddr = ModBase + 0x5000UL;
+        ram.AllocateRegion(patchAddr, 0x100);
+        ram.WriteInt16(patchAddr, 140);
+
+        var ledger = new TransactionLedger();
+        short caState = 140;
+        ledger.Record(patchAddr, TransactionLedger.Int16Bytes(140), TransactionLedger.Int16Bytes(185), "Test CA -> 185",
+            onUndo: () => caState = 140, onRedo: () => caState = 185);
+        caState = 185;
+
+        ledger.Undo(ram);
+        Assert.Equal((short)140, caState);
+        Assert.Equal(0, ledger.PendingCount);
+        Assert.Equal((short)140, ram.ReadInt16(patchAddr));
+
+        ledger.Redo(ram);
+        Assert.Equal((short)185, caState);
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.Equal((short)140, ram.ReadInt16(patchAddr)); // Still NOT written to RAM!
+
+        ledger.CommitAll(ram);
+        Assert.Equal((short)185, ram.ReadInt16(patchAddr));
+        ledger.Undo(ram);
+        Assert.Equal((short)140, ram.ReadInt16(patchAddr));
+        ledger.Redo(ram);
+        Assert.Equal((short)185, ram.ReadInt16(patchAddr));
+
+        // 2. MassEditEngine reverts entities cleanly on Undo in Sandbox
+        var p = new PlayerEntity
+        {
+            Id = 999,
+            FirstName = "Test",
+            LastName = "Player",
+            Ca = 130,
+            Pa = 170,
+            Condition = 7200,
+            MatchSharpness = 6800,
+            Jadedness = 350,
+            Morale = 11,
+        };
+        p.SetAttr(Attr.Passing, 13);
+        MassEditEngine.ApplyBatch([p], MassEditActionKind.HealAndPeakCondition, 0, null, ledger);
+        Assert.Equal((short)10000, p.Condition);
+        ledger.Undo(null);
+        Assert.Equal((short)7200, p.Condition);
+        Assert.Equal((short)350, p.Jadedness);
+
+        MassEditEngine.ApplyBatch([p], MassEditActionKind.MatchCaToPa, 0, null, ledger);
+        Assert.Equal((short)170, p.Ca);
+        ledger.Undo(null);
+        Assert.Equal((short)130, p.Ca);
+
+        MassEditEngine.ApplyBatch([p], MassEditActionKind.BoostAllAttributes, 2, null, ledger);
+        Assert.Equal(15, p.GetAttr(Attr.Passing));
+        ledger.Undo(null);
+        Assert.Equal(13, p.GetAttr(Attr.Passing));
+
+        // 3. RoleEvaluator.BestSlotForRole picks right flank for natural DR/AMR instead of left flank ValidSlots[0]
+        var rb = new PlayerEntity { Id = 10 };
+        rb.Positions[(int)PositionSlot.DefenderRight] = 20;
+        rb.Positions[(int)PositionSlot.DefenderLeft] = 1;
+        rb.SetAttr(Attr.Tackling, 17);
+        rb.SetAttr(Attr.Marking, 16);
+        rb.SetAttr(Attr.Pace, 16);
+        rb.SetAttr(Attr.Stamina, 16);
+        var fbRole = RoleCatalog.ForSlot(PositionSlot.DefenderRight).First();
+        Assert.Equal(PositionSlot.DefenderRight, RoleEvaluator.BestSlotForRole(rb, fbRole));
+
+        // 4. NationalityExact filter avoids "England" matching "New England" or "Mali" matching "Malick"
+        var pEng = new PlayerEntity { Id = 1, FirstName = "Phil", LastName = "Foden", NationalityName = "England", ClubId = 1, Ca = 170, Pa = 175, DateOfBirth = new DateOnly(2000, 5, 28) };
+        var pFalse = new PlayerEntity { Id = 2, FirstName = "Malick", LastName = "Diouf", NationalityName = "Senegal", ClubName = "New England", ClubId = 2, Ca = 170, Pa = 175, DateOfBirth = new DateOnly(2004, 12, 28) };
+        var world = new WorldSnapshot { GameDate = new DateOnly(2029, 5, 1) };
+        world.Players.AddRange([pEng, pFalse]);
+        var engHits = ScoutingWorkbenchEngine.Search(
+            world.Players,
+            new ScoutFilterSpec { NationalityExact = "England", ExcludeUserClub = false },
+            null, [], FormationCatalog.FindOrDefault("4-2-3-1"), world.GameDate);
+        Assert.Single(engHits);
+        Assert.Equal(1, engHits[0].Player.Id);
+
+        // 5. EstimateIndicativePriceEur returns 0 for Free Agents even when stale AskingPriceEur is set
+        var free = new PlayerEntity { Id = 3, ClubId = 0, AskingPriceEur = 5_000_000, Ca = 150, Pa = 160 };
+        Assert.Equal(0L, ScoutingAnalytics.EstimateIndicativePriceEur(free, world.GameDate));
+
+        // 6. WonderkidForge KeepOriginalPositions skips GK attrs on outfielders
+        var outfielder = new PlayerEntity { Id = 4, FirstName = "Test", LastName = "Mid", Ca = 110, Pa = 120 };
+        outfielder.Positions[(int)PositionSlot.MidfielderCentral] = 20;
+        outfielder.SetAttr(Attr.Reflexes, 2);
+        var gkLegend = LegendCatalog.All.First(l => l.PrimaryPosition == PositionSlot.Goalkeeper);
+        WonderkidForge.ApplyToPlayer(
+            outfielder,
+            new MakeWonderkidOptions(WonderkidTier.S, gkLegend.Key, KeepOriginalPositions: true, ApplyTraits: false, OptimizePersonality: false, TwoFooted: false, ImmediateStarterCa: false),
+            null, ledger, new Random(42));
+        Assert.Equal(2, outfielder.GetAttr(Attr.Reflexes));
     }
 
     static void ForceLayout(Window win)

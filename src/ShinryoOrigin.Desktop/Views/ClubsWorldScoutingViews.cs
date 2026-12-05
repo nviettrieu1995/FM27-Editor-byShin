@@ -532,29 +532,39 @@ public sealed class ClubsAndWorldView : UserControl
             };
         }
 
+        bool bindingNat = false;
         void BindNat()
         {
-            string q = natSearch.Text?.Trim() ?? "";
-            var matches = _state.World.Nations
-                .Where(n => string.IsNullOrEmpty(q) || n.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || n.ShortName.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            var rows = matches.Take(300).Select(n =>
+            bindingNat = true;
+            try
             {
-                nationStats.TryGetValue(n.Name, out var st);
-                return new NationRowVm(n, n.Name, n.ShortName, st.Total, st.U21, st.Wonderkids, n.YouthRating);
-            }).ToArray();
-            natGrid.ItemsSource = rows;
-            if (natCountPill.Child is TextBlock nt) nt.Text = $"{matches.Length:N0} {Loc.T("nations", "quốc gia")}";
+                string q = natSearch.Text?.Trim() ?? "";
+                var matches = _state.World.Nations
+                    .Where(n => string.IsNullOrEmpty(q) || n.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || n.ShortName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                var rows = matches.Take(300).Select(n =>
+                {
+                    nationStats.TryGetValue(n.Name, out var st);
+                    return new NationRowVm(n, n.Name, n.ShortName, st.Total, st.U21, st.Wonderkids, n.YouthRating);
+                }).ToArray();
+                natGrid.ItemsSource = rows;
+                if (natCountPill.Child is TextBlock nt) nt.Text = $"{matches.Length:N0} {Loc.T("nations", "quốc gia")}";
 
-            var keep = selectedNation is null
-                ? rows.FirstOrDefault()
-                : rows.FirstOrDefault(r => r.Nation.Id == selectedNation.Id) ?? rows.FirstOrDefault();
-            if (keep is not null)
-                natGrid.SelectedItem = keep;
-            UpdateNationSpotlight(keep?.Nation);
+                var keep = selectedNation is null
+                    ? rows.FirstOrDefault()
+                    : rows.FirstOrDefault(r => r.Nation.Id == selectedNation.Id) ?? rows.FirstOrDefault();
+                if (keep is not null)
+                    natGrid.SelectedItem = keep;
+                UpdateNationSpotlight(keep?.Nation);
+            }
+            finally
+            {
+                bindingNat = false;
+            }
         }
         natGrid.SelectionChanged += (_, _) =>
         {
+            if (bindingNat) return;
             if (natGrid.SelectedItem is NationRowVm vm)
                 UpdateNationSpotlight(vm.Nation);
         };
@@ -1330,8 +1340,13 @@ public sealed class ClubsAndWorldView : UserControl
             if (clubSubTabs.SelectedIndex >= 0) _clubSubTabIndex = clubSubTabs.SelectedIndex;
         };
 
+        Vector savedOffset = (_clubDetail.Content is ScrollViewer prevSv && Equals(prevSv.Tag, club.Id))
+            ? prevSv.Offset
+            : default;
         _clubDetail.Content = new ScrollViewer
         {
+            Tag = club.Id,
+            Offset = savedOffset,
             Content = new StackPanel
             {
                 Spacing = 10,
