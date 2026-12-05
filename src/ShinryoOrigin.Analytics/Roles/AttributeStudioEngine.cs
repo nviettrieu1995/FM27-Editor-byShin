@@ -62,6 +62,9 @@ public static class AttributeStudioEngine
     public static ulong SandboxPaKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x402u;
     public static ulong SandboxTraitsKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x403u;
     public static ulong SandboxMoraleKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x404u;
+    public static ulong SandboxConditionKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x405u;
+    public static ulong SandboxSharpnessKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x406u;
+    public static ulong SandboxAskingPriceKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x407u;
 
     /// <summary>
     /// Computes an FM-calibrated Recommended Current Ability (1..200) directly from visible attributes,
@@ -240,6 +243,123 @@ public static class AttributeStudioEngine
             ledger.EndBatch();
         }
         return true;
+    }
+
+    public static bool WritePosition(PlayerEntity p, PositionSlot slot, byte value, Fm27LiveSession? live, TransactionLedger ledger)
+    {
+        byte clamped = Math.Clamp(value, (byte)1, (byte)20);
+        byte oldVal = p.Positions[(int)slot];
+        if (oldVal == clamped) return false;
+
+        if (live is not null && live.WritePlayerPosition(p, ledger, slot, clamped))
+            return true;
+
+        p.Positions[(int)slot] = clamped;
+        ledger.Record(
+            SandboxPosKey(p.Id, slot),
+            [oldVal],
+            [clamped],
+            $"{p.DisplayName}: {slot} {oldVal}->{clamped}",
+            onUndo: () => p.Positions[(int)slot] = oldVal,
+            onRedo: () => p.Positions[(int)slot] = clamped,
+            isRamBacked: false);
+        return true;
+    }
+
+    public static bool WriteStatus(
+        PlayerEntity p,
+        Fm27LiveSession? live,
+        TransactionLedger ledger,
+        short? condition = null,
+        short? sharpness = null,
+        byte? morale = null,
+        int? askingPriceEur = null)
+    {
+        if (live is not null)
+            return live.WritePlayerStatus(p, ledger, condition, sharpness, morale, askingPriceEur);
+
+        bool changed = false;
+        ledger.BeginBatch();
+        try
+        {
+            if (condition is short nextCond)
+            {
+                short oldCond = p.Condition;
+                short clamped = Math.Clamp(nextCond, (short)0, (short)10000);
+                if (clamped != oldCond)
+                {
+                    p.Condition = clamped;
+                    ledger.Record(
+                        SandboxConditionKey(p.Id),
+                        TransactionLedger.Int16Bytes(oldCond),
+                        TransactionLedger.Int16Bytes(clamped),
+                        $"{p.DisplayName}: Condition -> {clamped / 100.0:0.0}%",
+                        onUndo: () => p.Condition = oldCond,
+                        onRedo: () => p.Condition = clamped,
+                        isRamBacked: false);
+                    changed = true;
+                }
+            }
+            if (sharpness is short nextSharp)
+            {
+                short oldSharp = p.MatchSharpness;
+                short clamped = Math.Clamp(nextSharp, (short)0, (short)10000);
+                if (clamped != oldSharp)
+                {
+                    p.MatchSharpness = clamped;
+                    ledger.Record(
+                        SandboxSharpnessKey(p.Id),
+                        TransactionLedger.Int16Bytes(oldSharp),
+                        TransactionLedger.Int16Bytes(clamped),
+                        $"{p.DisplayName}: Sharpness -> {clamped / 100.0:0.0}%",
+                        onUndo: () => p.MatchSharpness = oldSharp,
+                        onRedo: () => p.MatchSharpness = clamped,
+                        isRamBacked: false);
+                    changed = true;
+                }
+            }
+            if (morale is byte nextMorale)
+            {
+                byte oldMorale = p.Morale;
+                byte clamped = Math.Clamp(nextMorale, (byte)1, (byte)20);
+                if (clamped != oldMorale)
+                {
+                    p.Morale = clamped;
+                    ledger.Record(
+                        SandboxMoraleKey(p.Id),
+                        [oldMorale],
+                        [clamped],
+                        $"{p.DisplayName}: Morale -> {clamped}",
+                        onUndo: () => p.Morale = oldMorale,
+                        onRedo: () => p.Morale = clamped,
+                        isRamBacked: false);
+                    changed = true;
+                }
+            }
+            if (askingPriceEur is int nextPrice)
+            {
+                int oldPrice = p.AskingPriceEur;
+                int clamped = Math.Max(0, nextPrice);
+                if (clamped != oldPrice)
+                {
+                    p.AskingPriceEur = clamped;
+                    ledger.Record(
+                        SandboxAskingPriceKey(p.Id),
+                        TransactionLedger.Int32Bytes(oldPrice),
+                        TransactionLedger.Int32Bytes(clamped),
+                        $"{p.DisplayName}: Asking Price -> €{clamped:N0}",
+                        onUndo: () => p.AskingPriceEur = oldPrice,
+                        onRedo: () => p.AskingPriceEur = clamped,
+                        isRamBacked: false);
+                    changed = true;
+                }
+            }
+        }
+        finally
+        {
+            ledger.EndBatch();
+        }
+        return changed;
     }
 
     /// <summary>

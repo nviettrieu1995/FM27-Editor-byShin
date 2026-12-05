@@ -1591,65 +1591,73 @@ public sealed class Fm27LiveSession : IDisposable
     {
         bool anyWritten = true;
         var guard = PlayerGuard(player);
-        if (condition is short nextCond)
+        ledger.BeginBatch();
+        try
         {
-            short oldCond = player.Condition;
-            short clamped = Math.Clamp(nextCond, (short)0, (short)10000);
-            if (clamped != oldCond)
+            if (condition is short nextCond)
             {
-                if (player.Address >= 0x10000 && Abi.PlayerCondition > 0)
+                short oldCond = player.Condition;
+                short clamped = Math.Clamp(nextCond, (short)0, (short)10000);
+                if (clamped != oldCond)
                 {
-                    ledger.Record(player.Address + Abi.PlayerCondition, TransactionLedger.Int16Bytes(oldCond), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Condition -> {clamped / 100.0:0.0}%",
-                        onUndo: () => player.Condition = oldCond, onRedo: () => player.Condition = clamped, guard: guard);
-                    player.Condition = clamped;
+                    if (player.Address >= 0x10000 && Abi.PlayerCondition > 0)
+                    {
+                        ledger.Record(player.Address + Abi.PlayerCondition, TransactionLedger.Int16Bytes(oldCond), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Condition -> {clamped / 100.0:0.0}%",
+                            onUndo: () => player.Condition = oldCond, onRedo: () => player.Condition = clamped, guard: guard);
+                        player.Condition = clamped;
+                    }
+                    else anyWritten = false;
                 }
-                else anyWritten = false;
+            }
+            if (sharpness is short nextSharp)
+            {
+                short oldSharp = player.MatchSharpness;
+                short clamped = Math.Clamp(nextSharp, (short)0, (short)10000);
+                if (clamped != oldSharp)
+                {
+                    if (player.Address >= 0x10000 && Abi.PlayerSharpness > 0)
+                    {
+                        ledger.Record(player.Address + Abi.PlayerSharpness, TransactionLedger.Int16Bytes(oldSharp), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Sharpness -> {clamped / 100.0:0.0}%",
+                            onUndo: () => player.MatchSharpness = oldSharp, onRedo: () => player.MatchSharpness = clamped, guard: guard);
+                        player.MatchSharpness = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (morale is byte nextMorale)
+            {
+                byte oldMorale = player.Morale;
+                byte clamped = Math.Clamp(nextMorale, (byte)1, (byte)20);
+                if (clamped != oldMorale)
+                {
+                    if (player.Address >= 0x10000 && Abi.PlayerMorale > 0)
+                    {
+                        ledger.Record(player.Address + Abi.PlayerMorale, [oldMorale], [clamped], $"{player.DisplayName}: Morale -> {clamped}",
+                            onUndo: () => player.Morale = oldMorale, onRedo: () => player.Morale = clamped, guard: guard);
+                        player.Morale = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (askingPriceEur is int nextPrice)
+            {
+                int oldPrice = player.AskingPriceEur;
+                int clamped = Math.Max(0, nextPrice);
+                if (clamped != oldPrice)
+                {
+                    if (player.Address >= 0x10000 && Abi.PlayerAskingPrice > 0)
+                    {
+                        ledger.Record(player.Address + Abi.PlayerAskingPrice, TransactionLedger.Int32Bytes(oldPrice), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Asking Price -> €{clamped:N0}",
+                            onUndo: () => player.AskingPriceEur = oldPrice, onRedo: () => player.AskingPriceEur = clamped, guard: guard);
+                        player.AskingPriceEur = clamped;
+                    }
+                    else anyWritten = false;
+                }
             }
         }
-        if (sharpness is short nextSharp)
+        finally
         {
-            short oldSharp = player.MatchSharpness;
-            short clamped = Math.Clamp(nextSharp, (short)0, (short)10000);
-            if (clamped != oldSharp)
-            {
-                if (player.Address >= 0x10000 && Abi.PlayerSharpness > 0)
-                {
-                    ledger.Record(player.Address + Abi.PlayerSharpness, TransactionLedger.Int16Bytes(oldSharp), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Sharpness -> {clamped / 100.0:0.0}%",
-                        onUndo: () => player.MatchSharpness = oldSharp, onRedo: () => player.MatchSharpness = clamped, guard: guard);
-                    player.MatchSharpness = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (morale is byte nextMorale)
-        {
-            byte oldMorale = player.Morale;
-            byte clamped = Math.Clamp(nextMorale, (byte)1, (byte)20);
-            if (clamped != oldMorale)
-            {
-                if (player.Address >= 0x10000 && Abi.PlayerMorale > 0)
-                {
-                    ledger.Record(player.Address + Abi.PlayerMorale, [oldMorale], [clamped], $"{player.DisplayName}: Morale -> {clamped}",
-                        onUndo: () => player.Morale = oldMorale, onRedo: () => player.Morale = clamped, guard: guard);
-                    player.Morale = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (askingPriceEur is int nextPrice)
-        {
-            int oldPrice = player.AskingPriceEur;
-            int clamped = Math.Max(0, nextPrice);
-            if (clamped != oldPrice)
-            {
-                if (player.Address >= 0x10000 && Abi.PlayerAskingPrice > 0)
-                {
-                    ledger.Record(player.Address + Abi.PlayerAskingPrice, TransactionLedger.Int32Bytes(oldPrice), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Asking Price -> €{clamped:N0}",
-                        onUndo: () => player.AskingPriceEur = oldPrice, onRedo: () => player.AskingPriceEur = clamped, guard: guard);
-                    player.AskingPriceEur = clamped;
-                }
-                else anyWritten = false;
-            }
+            ledger.EndBatch();
         }
         return anyWritten;
     }
@@ -1667,92 +1675,100 @@ public sealed class Fm27LiveSession : IDisposable
         if (cAddr < 0x10000) return false;
         var guard = PlayerGuard(player);
         bool anyWritten = true;
-        if (wageWeeklyEur is int nextWage)
+        ledger.BeginBatch();
+        try
         {
-            int oldWage = player.WageWeeklyEur;
-            int clamped = Math.Max(0, nextWage);
-            if (clamped != oldWage)
+            if (wageWeeklyEur is int nextWage)
             {
-                if (Abi.ContractWage > 0)
+                int oldWage = player.WageWeeklyEur;
+                int clamped = Math.Max(0, nextWage);
+                if (clamped != oldWage)
                 {
-                    ledger.Record(cAddr + Abi.ContractWage, TransactionLedger.Int32Bytes(oldWage), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Wage -> €{clamped:N0}/w",
-                        onUndo: () => player.WageWeeklyEur = oldWage, onRedo: () => player.WageWeeklyEur = clamped, guard: guard);
-                    player.WageWeeklyEur = clamped;
+                    if (Abi.ContractWage > 0)
+                    {
+                        ledger.Record(cAddr + Abi.ContractWage, TransactionLedger.Int32Bytes(oldWage), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Wage -> €{clamped:N0}/w",
+                            onUndo: () => player.WageWeeklyEur = oldWage, onRedo: () => player.WageWeeklyEur = clamped, guard: guard);
+                        player.WageWeeklyEur = clamped;
+                    }
+                    else anyWritten = false;
                 }
-                else anyWritten = false;
+            }
+            if (contractTypeCode is byte nextType)
+            {
+                byte oldType = player.ContractTypeCode;
+                byte clamped = Math.Clamp(nextType, (byte)1, (byte)6);
+                if (clamped != oldType)
+                {
+                    if (Abi.ContractWage > 0)
+                    {
+                        ledger.Record(cAddr + Abi.ContractWage + 0x06, [oldType], [clamped], $"{player.DisplayName}: Contract Type -> {clamped}",
+                            onUndo: () => player.ContractTypeCode = oldType, onRedo: () => player.ContractTypeCode = clamped, guard: guard);
+                        player.ContractTypeCode = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (expiryDate is DateOnly nextExp)
+            {
+                DateOnly oldExp = player.ContractExpiry;
+                if (nextExp != oldExp)
+                {
+                    if (Abi.ContractExpiryDate > 0)
+                    {
+                        ledger.Record(
+                            cAddr + Abi.ContractExpiryDate,
+                            TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(oldExp)),
+                            TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(nextExp)),
+                            $"{player.DisplayName}: Contract Expiry -> {nextExp:dd/MM/yyyy}",
+                            onUndo: () => player.ContractExpiry = oldExp,
+                            onRedo: () => player.ContractExpiry = nextExp,
+                            guard: guard);
+                        player.ContractExpiry = nextExp;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (squadNumber is byte nextNum)
+            {
+                byte oldNum = player.SquadNumber;
+                byte clamped = nextNum is >= 1 and <= 99 ? nextNum : (byte)0;
+                uint squadOff = Abi.ContractSquadNumber > 0 ? Abi.ContractSquadNumber : (Abi.ContractExpiryDate >= 0x40 ? Abi.ContractExpiryDate + 0x15u : 0u);
+                if (clamped != oldNum)
+                {
+                    if (squadOff > 0)
+                    {
+                        byte beforeByte = oldNum == 0 ? Memory.ReadByte(cAddr + squadOff) : oldNum;
+                        byte afterByte = clamped == 0 ? (byte)255 : clamped;
+                        ledger.Record(cAddr + squadOff, [beforeByte], [afterByte], $"{player.DisplayName}: Squad # -> {clamped}",
+                            onUndo: () => player.SquadNumber = oldNum, onRedo: () => player.SquadNumber = clamped, guard: guard);
+                        player.SquadNumber = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (playingTimeCode is ushort nextPt)
+            {
+                ushort oldPt = player.PlayingTimeCode;
+                ushort clamped = Math.Clamp(nextPt, (ushort)1, (ushort)0x20);
+                if (clamped != oldPt)
+                {
+                    if (Abi.ContractExpiryDate >= 0x40)
+                    {
+                        ulong ptAddr = cAddr + Abi.ContractExpiryDate + 0x0C;
+                        ushort liveSecond = Memory.ReadUInt16(ptAddr + 2);
+                        ledger.Record(ptAddr, TransactionLedger.UInt16Bytes(oldPt), TransactionLedger.UInt16Bytes(clamped), $"{player.DisplayName}: Playing Time -> 0x{clamped:X}",
+                            onUndo: () => player.PlayingTimeCode = oldPt, onRedo: () => player.PlayingTimeCode = clamped, guard: guard);
+                        if (liveSecond == oldPt)
+                            ledger.Record(ptAddr + 2, TransactionLedger.UInt16Bytes(liveSecond), TransactionLedger.UInt16Bytes(clamped), $"{player.DisplayName}: Current Playing Time -> 0x{clamped:X}", guard: guard);
+                        player.PlayingTimeCode = clamped;
+                    }
+                    else anyWritten = false;
+                }
             }
         }
-        if (contractTypeCode is byte nextType)
+        finally
         {
-            byte oldType = player.ContractTypeCode;
-            byte clamped = Math.Clamp(nextType, (byte)1, (byte)6);
-            if (clamped != oldType)
-            {
-                if (Abi.ContractWage > 0)
-                {
-                    ledger.Record(cAddr + Abi.ContractWage + 0x06, [oldType], [clamped], $"{player.DisplayName}: Contract Type -> {clamped}",
-                        onUndo: () => player.ContractTypeCode = oldType, onRedo: () => player.ContractTypeCode = clamped, guard: guard);
-                    player.ContractTypeCode = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (expiryDate is DateOnly nextExp)
-        {
-            DateOnly oldExp = player.ContractExpiry;
-            if (nextExp != oldExp)
-            {
-                if (Abi.ContractExpiryDate > 0)
-                {
-                    ledger.Record(
-                        cAddr + Abi.ContractExpiryDate,
-                        TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(oldExp)),
-                        TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(nextExp)),
-                        $"{player.DisplayName}: Contract Expiry -> {nextExp:dd/MM/yyyy}",
-                        onUndo: () => player.ContractExpiry = oldExp,
-                        onRedo: () => player.ContractExpiry = nextExp,
-                        guard: guard);
-                    player.ContractExpiry = nextExp;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (squadNumber is byte nextNum)
-        {
-            byte oldNum = player.SquadNumber;
-            byte clamped = nextNum is >= 1 and <= 99 ? nextNum : (byte)0;
-            uint squadOff = Abi.ContractSquadNumber > 0 ? Abi.ContractSquadNumber : (Abi.ContractExpiryDate >= 0x40 ? Abi.ContractExpiryDate + 0x15u : 0u);
-            if (clamped != oldNum)
-            {
-                if (squadOff > 0)
-                {
-                    byte beforeByte = oldNum == 0 ? Memory.ReadByte(cAddr + squadOff) : oldNum;
-                    byte afterByte = clamped == 0 ? (byte)255 : clamped;
-                    ledger.Record(cAddr + squadOff, [beforeByte], [afterByte], $"{player.DisplayName}: Squad # -> {clamped}",
-                        onUndo: () => player.SquadNumber = oldNum, onRedo: () => player.SquadNumber = clamped, guard: guard);
-                    player.SquadNumber = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (playingTimeCode is ushort nextPt)
-        {
-            ushort oldPt = player.PlayingTimeCode;
-            ushort clamped = Math.Clamp(nextPt, (ushort)1, (ushort)0x20);
-            if (clamped != oldPt)
-            {
-                if (Abi.ContractExpiryDate >= 0x40)
-                {
-                    ulong ptAddr = cAddr + Abi.ContractExpiryDate + 0x0C;
-                    ushort liveSecond = Memory.ReadUInt16(ptAddr + 2);
-                    ledger.Record(ptAddr, TransactionLedger.UInt16Bytes(oldPt), TransactionLedger.UInt16Bytes(clamped), $"{player.DisplayName}: Playing Time -> 0x{clamped:X}",
-                        onUndo: () => player.PlayingTimeCode = oldPt, onRedo: () => player.PlayingTimeCode = clamped, guard: guard);
-                    if (liveSecond == oldPt)
-                        ledger.Record(ptAddr + 2, TransactionLedger.UInt16Bytes(liveSecond), TransactionLedger.UInt16Bytes(clamped), $"{player.DisplayName}: Current Playing Time -> 0x{clamped:X}", guard: guard);
-                    player.PlayingTimeCode = clamped;
-                }
-                else anyWritten = false;
-            }
+            ledger.EndBatch();
         }
         return anyWritten;
     }
@@ -1784,109 +1800,117 @@ public sealed class Fm27LiveSession : IDisposable
         if (fAddr < 0x10000) return false;
         var guard = ClubGuard(club);
         bool anyWritten = true;
-        if (balanceEur is long nextBal)
+        ledger.BeginBatch();
+        try
         {
-            long oldBal = club.BalanceEur;
-            long clamped = Math.Clamp(nextBal, -1_500_000_000L, 2_000_000_000L);
-            if (clamped != oldBal)
+            if (balanceEur is long nextBal)
             {
-                uint balOff = Abi.ClubBalance > 0 ? Abi.ClubBalance : 0x0Cu;
-                ledger.Record(fAddr + balOff, TransactionLedger.Int32Bytes((int)oldBal), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Balance -> €{clamped:N0}",
-                    onUndo: () => club.BalanceEur = oldBal, onRedo: () => club.BalanceEur = clamped, guard: guard);
-                club.BalanceEur = clamped;
+                long oldBal = club.BalanceEur;
+                long clamped = Math.Clamp(nextBal, -1_500_000_000L, 2_000_000_000L);
+                if (clamped != oldBal)
+                {
+                    uint balOff = Abi.ClubBalance > 0 ? Abi.ClubBalance : 0x0Cu;
+                    ledger.Record(fAddr + balOff, TransactionLedger.Int32Bytes((int)oldBal), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Balance -> €{clamped:N0}",
+                        onUndo: () => club.BalanceEur = oldBal, onRedo: () => club.BalanceEur = clamped, guard: guard);
+                    club.BalanceEur = clamped;
+                }
+            }
+            if (transferBudgetEur is long nextTb)
+            {
+                long oldTb = club.TransferBudgetEur;
+                long clamped = Math.Clamp(nextTb, 0L, 2_000_000_000L);
+                if (clamped != oldTb)
+                {
+                    if (club.HasFullFinances)
+                    {
+                        uint tbOff = Abi.ClubTransferBudget > 0 ? Abi.ClubTransferBudget : 0x7C4u;
+                        ledger.Record(fAddr + tbOff, TransactionLedger.Int32Bytes((int)oldTb), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Transfer Budget -> €{clamped:N0}",
+                            onUndo: () => club.TransferBudgetEur = oldTb, onRedo: () => club.TransferBudgetEur = clamped, guard: guard);
+                        club.TransferBudgetEur = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (seasonTransferBudgetEur is long nextStb)
+            {
+                long oldStb = club.SeasonTransferBudgetEur;
+                long clamped = Math.Clamp(nextStb, 0L, 2_000_000_000L);
+                if (clamped != oldStb)
+                {
+                    if (club.HasFullFinances)
+                    {
+                        ledger.Record(fAddr + 0x7C8u, TransactionLedger.Int32Bytes((int)oldStb), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Season Transfer Budget -> €{clamped:N0}",
+                            onUndo: () => club.SeasonTransferBudgetEur = oldStb, onRedo: () => club.SeasonTransferBudgetEur = clamped, guard: guard);
+                        club.SeasonTransferBudgetEur = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (wageBudgetWeeklyEur is long nextWb)
+            {
+                long oldWb = club.WageBudgetWeeklyEur;
+                long clamped = Math.Clamp(nextWb, 0L, 1_500_000_000L);
+                if (clamped != oldWb)
+                {
+                    if (club.HasFullFinances)
+                    {
+                        uint wbOff = Abi.ClubWageBudget > 0 ? Abi.ClubWageBudget : 0x808u;
+                        ledger.Record(fAddr + wbOff, TransactionLedger.Int32Bytes((int)oldWb), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Wage Budget -> €{clamped:N0}/w",
+                            onUndo: () => club.WageBudgetWeeklyEur = oldWb, onRedo: () => club.WageBudgetWeeklyEur = clamped, guard: guard);
+                        club.WageBudgetWeeklyEur = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (transferRevenuePct is byte nextPct)
+            {
+                byte oldPct = club.TransferRevenueRetainedPct;
+                byte clamped = Math.Clamp(nextPct, (byte)0, (byte)100);
+                if (clamped != oldPct)
+                {
+                    if (club.HasFullFinances)
+                    {
+                        ledger.Record(fAddr + 0x7D0u, TransactionLedger.Int32Bytes(oldPct), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Revenue Retained -> {clamped}%",
+                            onUndo: () => club.TransferRevenueRetainedPct = oldPct, onRedo: () => club.TransferRevenueRetainedPct = clamped, guard: guard);
+                        club.TransferRevenueRetainedPct = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (matchdayTicketEur is float nextMt)
+            {
+                float oldMt = club.MatchdayTicketPriceEur;
+                float clamped = Math.Clamp(nextMt, 0f, 500f);
+                if (Math.Abs(clamped - oldMt) > 0.01f)
+                {
+                    if (Abi.ClubWageBudget != 0x10u && Abi.ClubBalance != 0x10u)
+                    {
+                        ledger.Record(fAddr + 0x10u, TransactionLedger.SingleBytes(oldMt), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Ticket Price -> €{clamped:0.00}",
+                            onUndo: () => club.MatchdayTicketPriceEur = oldMt, onRedo: () => club.MatchdayTicketPriceEur = clamped, guard: guard);
+                        club.MatchdayTicketPriceEur = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (seasonTicketEur is float nextSt)
+            {
+                float oldSt = club.SeasonTicketPriceEur;
+                float clamped = Math.Clamp(nextSt, 0f, 5000f);
+                if (Math.Abs(clamped - oldSt) > 0.01f)
+                {
+                    if (Abi.ClubWageUsed != 0x14u && Abi.ClubBalance != 0x14u)
+                    {
+                        ledger.Record(fAddr + 0x14u, TransactionLedger.SingleBytes(oldSt), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Season Ticket -> €{clamped:0.00}",
+                            onUndo: () => club.SeasonTicketPriceEur = oldSt, onRedo: () => club.SeasonTicketPriceEur = clamped, guard: guard);
+                        club.SeasonTicketPriceEur = clamped;
+                    }
+                    else anyWritten = false;
+                }
             }
         }
-        if (transferBudgetEur is long nextTb)
+        finally
         {
-            long oldTb = club.TransferBudgetEur;
-            long clamped = Math.Clamp(nextTb, 0L, 2_000_000_000L);
-            if (clamped != oldTb)
-            {
-                if (club.HasFullFinances)
-                {
-                    uint tbOff = Abi.ClubTransferBudget > 0 ? Abi.ClubTransferBudget : 0x7C4u;
-                    ledger.Record(fAddr + tbOff, TransactionLedger.Int32Bytes((int)oldTb), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Transfer Budget -> €{clamped:N0}",
-                        onUndo: () => club.TransferBudgetEur = oldTb, onRedo: () => club.TransferBudgetEur = clamped, guard: guard);
-                    club.TransferBudgetEur = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (seasonTransferBudgetEur is long nextStb)
-        {
-            long oldStb = club.SeasonTransferBudgetEur;
-            long clamped = Math.Clamp(nextStb, 0L, 2_000_000_000L);
-            if (clamped != oldStb)
-            {
-                if (club.HasFullFinances)
-                {
-                    ledger.Record(fAddr + 0x7C8u, TransactionLedger.Int32Bytes((int)oldStb), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Season Transfer Budget -> €{clamped:N0}",
-                        onUndo: () => club.SeasonTransferBudgetEur = oldStb, onRedo: () => club.SeasonTransferBudgetEur = clamped, guard: guard);
-                    club.SeasonTransferBudgetEur = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (wageBudgetWeeklyEur is long nextWb)
-        {
-            long oldWb = club.WageBudgetWeeklyEur;
-            long clamped = Math.Clamp(nextWb, 0L, 1_500_000_000L);
-            if (clamped != oldWb)
-            {
-                if (club.HasFullFinances)
-                {
-                    uint wbOff = Abi.ClubWageBudget > 0 ? Abi.ClubWageBudget : 0x808u;
-                    ledger.Record(fAddr + wbOff, TransactionLedger.Int32Bytes((int)oldWb), TransactionLedger.Int32Bytes((int)clamped), $"{club.Name}: Wage Budget -> €{clamped:N0}/w",
-                        onUndo: () => club.WageBudgetWeeklyEur = oldWb, onRedo: () => club.WageBudgetWeeklyEur = clamped, guard: guard);
-                    club.WageBudgetWeeklyEur = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (transferRevenuePct is byte nextPct)
-        {
-            byte oldPct = club.TransferRevenueRetainedPct;
-            byte clamped = Math.Clamp(nextPct, (byte)0, (byte)100);
-            if (clamped != oldPct)
-            {
-                if (club.HasFullFinances)
-                {
-                    ledger.Record(fAddr + 0x7D0u, TransactionLedger.Int32Bytes(oldPct), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Revenue Retained -> {clamped}%",
-                        onUndo: () => club.TransferRevenueRetainedPct = oldPct, onRedo: () => club.TransferRevenueRetainedPct = clamped, guard: guard);
-                    club.TransferRevenueRetainedPct = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (matchdayTicketEur is float nextMt)
-        {
-            float oldMt = club.MatchdayTicketPriceEur;
-            float clamped = Math.Clamp(nextMt, 0f, 500f);
-            if (Math.Abs(clamped - oldMt) > 0.01f)
-            {
-                if (Abi.ClubWageBudget != 0x10u && Abi.ClubBalance != 0x10u)
-                {
-                    ledger.Record(fAddr + 0x10u, TransactionLedger.SingleBytes(oldMt), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Ticket Price -> €{clamped:0.00}",
-                        onUndo: () => club.MatchdayTicketPriceEur = oldMt, onRedo: () => club.MatchdayTicketPriceEur = clamped, guard: guard);
-                    club.MatchdayTicketPriceEur = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (seasonTicketEur is float nextSt)
-        {
-            float oldSt = club.SeasonTicketPriceEur;
-            float clamped = Math.Clamp(nextSt, 0f, 5000f);
-            if (Math.Abs(clamped - oldSt) > 0.01f)
-            {
-                if (Abi.ClubWageUsed != 0x14u && Abi.ClubBalance != 0x14u)
-                {
-                    ledger.Record(fAddr + 0x14u, TransactionLedger.SingleBytes(oldSt), TransactionLedger.SingleBytes(clamped), $"{club.Name}: Season Ticket -> €{clamped:0.00}",
-                        onUndo: () => club.SeasonTicketPriceEur = oldSt, onRedo: () => club.SeasonTicketPriceEur = clamped, guard: guard);
-                    club.SeasonTicketPriceEur = clamped;
-                }
-                else anyWritten = false;
-            }
+            ledger.EndBatch();
         }
         return anyWritten;
     }
@@ -1927,137 +1951,145 @@ public sealed class Fm27LiveSession : IDisposable
     {
         var guard = ClubGuard(club);
         bool anyWritten = true;
-        if (reputation is short nextRep)
+        ledger.BeginBatch();
+        try
         {
-            short oldRep = club.Reputation;
-            short clamped = Math.Clamp(nextRep, (short)1, (short)10000);
-            if (clamped != oldRep)
+            if (reputation is short nextRep)
             {
-                if (club.Address >= 0x10000)
+                short oldRep = club.Reputation;
+                short clamped = Math.Clamp(nextRep, (short)1, (short)10000);
+                if (clamped != oldRep)
                 {
-                    uint repOff = Abi.ClubReputation > 0 ? Abi.ClubReputation : 0x168u;
-                    ledger.Record(club.Address + repOff, TransactionLedger.Int16Bytes(oldRep), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Reputation -> {clamped}",
-                        onUndo: () => club.Reputation = oldRep,
-                        onRedo: () => club.Reputation = clamped,
-                        guard: guard);
-                    club.Reputation = clamped;
+                    if (club.Address >= 0x10000)
+                    {
+                        uint repOff = Abi.ClubReputation > 0 ? Abi.ClubReputation : 0x168u;
+                        ledger.Record(club.Address + repOff, TransactionLedger.Int16Bytes(oldRep), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Reputation -> {clamped}",
+                            onUndo: () => club.Reputation = oldRep,
+                            onRedo: () => club.Reputation = clamped,
+                            guard: guard);
+                        club.Reputation = clamped;
+                    }
+                    else anyWritten = false;
                 }
-                else anyWritten = false;
             }
-        }
-        if (morale is byte nextMorale)
-        {
-            byte oldMorale = club.Morale;
-            byte clamped = Math.Clamp(nextMorale, (byte)1, (byte)20);
-            if (clamped != oldMorale)
+            if (morale is byte nextMorale)
             {
-                if (club.Address >= 0x10000)
+                byte oldMorale = club.Morale;
+                byte clamped = Math.Clamp(nextMorale, (byte)1, (byte)20);
+                if (clamped != oldMorale)
                 {
-                    uint moraleOff = Abi.ClubMorale > 0 ? Abi.ClubMorale : 0x163u;
-                    ledger.Record(club.Address + moraleOff, [oldMorale], [clamped], $"{club.Name}: Morale -> {clamped}",
-                        onUndo: () => club.Morale = oldMorale,
-                        onRedo: () => club.Morale = clamped,
-                        guard: guard);
-                    club.Morale = clamped;
+                    if (club.Address >= 0x10000)
+                    {
+                        uint moraleOff = Abi.ClubMorale > 0 ? Abi.ClubMorale : 0x163u;
+                        ledger.Record(club.Address + moraleOff, [oldMorale], [clamped], $"{club.Name}: Morale -> {clamped}",
+                            onUndo: () => club.Morale = oldMorale,
+                            onRedo: () => club.Morale = clamped,
+                            guard: guard);
+                        club.Morale = clamped;
+                    }
+                    else anyWritten = false;
                 }
-                else anyWritten = false;
             }
-        }
 
-        ulong detAddr = club.DetailsAddress;
-        void WriteDetByte(byte? nextVal, byte currentVal, Action<byte> setter, uint off, string label)
-        {
-            if (nextVal is not byte v) return;
-            byte oldVal = currentVal;
-            byte clamped = Math.Clamp(v, (byte)1, (byte)20);
-            if (clamped == oldVal) return;
-            if (detAddr >= 0x10000)
+            ulong detAddr = club.DetailsAddress;
+            void WriteDetByte(byte? nextVal, byte currentVal, Action<byte> setter, uint off, string label)
             {
-                ledger.Record(detAddr + off, [oldVal], [clamped], $"{club.Name}: {label} -> {clamped}",
-                    onUndo: () => setter(oldVal),
-                    onRedo: () => setter(clamped),
-                    guard: guard);
-                setter(clamped);
-            }
-            else anyWritten = false;
-        }
-        WriteDetByte(training, club.TrainingFacilities, v => club.TrainingFacilities = v, 0x120u, "Training Facilities");
-        WriteDetByte(youthImportance, club.YouthImportance, v => club.YouthImportance = v, 0x121u, "Youth Importance");
-        WriteDetByte(corporate, club.CorporateFacilities, v => club.CorporateFacilities = v, 0x126u, "Corporate Facilities");
-        WriteDetByte(youthFacilities, club.YouthFacilities, v => club.YouthFacilities = v, 0x12Bu, "Youth Facilities");
-        WriteDetByte(juniorCoaching, club.JuniorCoaching, v => club.JuniorCoaching = v, 0x12Cu, "Junior Coaching");
-        WriteDetByte(youthRecruitment, club.YouthRecruitment, v => club.YouthRecruitment = v, 0x12Du, "Youth Recruitment");
-
-        if (yearFounded is short nextYr)
-        {
-            short oldYr = club.YearFounded;
-            short clamped = Math.Clamp(nextYr, (short)1840, (short)2035);
-            if (clamped != oldYr)
-            {
+                if (nextVal is not byte v) return;
+                byte oldVal = currentVal;
+                byte clamped = Math.Clamp(v, (byte)1, (byte)20);
+                if (clamped == oldVal) return;
                 if (detAddr >= 0x10000)
                 {
-                    ledger.Record(detAddr + 0xD8u, TransactionLedger.Int16Bytes(oldYr), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Founded -> {clamped}",
-                        onUndo: () => club.YearFounded = oldYr,
-                        onRedo: () => club.YearFounded = clamped,
+                    ledger.Record(detAddr + off, [oldVal], [clamped], $"{club.Name}: {label} -> {clamped}",
+                        onUndo: () => setter(oldVal),
+                        onRedo: () => setter(clamped),
                         guard: guard);
-                    club.YearFounded = clamped;
+                    setter(clamped);
                 }
                 else anyWritten = false;
             }
-        }
+            WriteDetByte(training, club.TrainingFacilities, v => club.TrainingFacilities = v, 0x120u, "Training Facilities");
+            WriteDetByte(youthImportance, club.YouthImportance, v => club.YouthImportance = v, 0x121u, "Youth Importance");
+            WriteDetByte(corporate, club.CorporateFacilities, v => club.CorporateFacilities = v, 0x126u, "Corporate Facilities");
+            WriteDetByte(youthFacilities, club.YouthFacilities, v => club.YouthFacilities = v, 0x12Bu, "Youth Facilities");
+            WriteDetByte(juniorCoaching, club.JuniorCoaching, v => club.JuniorCoaching = v, 0x12Cu, "Junior Coaching");
+            WriteDetByte(youthRecruitment, club.YouthRecruitment, v => club.YouthRecruitment = v, 0x12Du, "Youth Recruitment");
 
-        ulong attAddr = club.AttendanceAddress;
-        if (avgAttendance is int nextAtt)
-        {
-            int oldAtt = club.AverageAttendance;
-            int clamped = Math.Clamp(nextAtt, 0, 250000);
-            if (clamped != oldAtt)
+            if (yearFounded is short nextYr)
             {
-                if (attAddr >= 0x10000)
+                short oldYr = club.YearFounded;
+                short clamped = Math.Clamp(nextYr, (short)1840, (short)2035);
+                if (clamped != oldYr)
                 {
-                    ledger.Record(attAddr + 0x68u, TransactionLedger.Int32Bytes(oldAtt), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Avg Attendance -> {clamped:N0}",
-                        onUndo: () => club.AverageAttendance = oldAtt,
-                        onRedo: () => club.AverageAttendance = clamped,
-                        guard: guard);
-                    club.AverageAttendance = clamped;
+                    if (detAddr >= 0x10000)
+                    {
+                        ledger.Record(detAddr + 0xD8u, TransactionLedger.Int16Bytes(oldYr), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Founded -> {clamped}",
+                            onUndo: () => club.YearFounded = oldYr,
+                            onRedo: () => club.YearFounded = clamped,
+                            guard: guard);
+                        club.YearFounded = clamped;
+                    }
+                    else anyWritten = false;
                 }
-                else anyWritten = false;
+            }
+
+            ulong attAddr = club.AttendanceAddress;
+            if (avgAttendance is int nextAtt)
+            {
+                int oldAtt = club.AverageAttendance;
+                int clamped = Math.Clamp(nextAtt, 0, 250000);
+                if (clamped != oldAtt)
+                {
+                    if (attAddr >= 0x10000)
+                    {
+                        ledger.Record(attAddr + 0x68u, TransactionLedger.Int32Bytes(oldAtt), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Avg Attendance -> {clamped:N0}",
+                            onUndo: () => club.AverageAttendance = oldAtt,
+                            onRedo: () => club.AverageAttendance = clamped,
+                            guard: guard);
+                        club.AverageAttendance = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (seasonTicketHolders is int nextHolders)
+            {
+                int oldHolders = club.SeasonTicketHolders;
+                int clamped = Math.Clamp(nextHolders, 0, 200000);
+                if (clamped != oldHolders)
+                {
+                    if (attAddr >= 0x10000)
+                    {
+                        ledger.Record(attAddr + 0x6Cu, TransactionLedger.Int32Bytes(oldHolders), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Season Ticket Holders -> {clamped:N0}",
+                            onUndo: () => club.SeasonTicketHolders = oldHolders,
+                            onRedo: () => club.SeasonTicketHolders = clamped,
+                            guard: guard);
+                        club.SeasonTicketHolders = clamped;
+                    }
+                    else anyWritten = false;
+                }
+            }
+            if (stadiumCapacity is int nextCap)
+            {
+                int oldCap = club.StadiumCapacity;
+                int clamped = Math.Clamp(nextCap, 500, 250000);
+                if (clamped != oldCap)
+                {
+                    if (club.StadiumAddress >= 0x10000)
+                    {
+                        uint capOff = Abi.StadiumCapacity > 0 ? Abi.StadiumCapacity : 0x7Cu;
+                        ledger.Record(club.StadiumAddress + capOff, TransactionLedger.Int32Bytes(oldCap), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Stadium Capacity -> {clamped:N0}",
+                            onUndo: () => club.StadiumCapacity = oldCap,
+                            onRedo: () => club.StadiumCapacity = clamped,
+                            guard: guard);
+                        club.StadiumCapacity = clamped;
+                    }
+                    else anyWritten = false;
+                }
             }
         }
-        if (seasonTicketHolders is int nextHolders)
+        finally
         {
-            int oldHolders = club.SeasonTicketHolders;
-            int clamped = Math.Clamp(nextHolders, 0, 200000);
-            if (clamped != oldHolders)
-            {
-                if (attAddr >= 0x10000)
-                {
-                    ledger.Record(attAddr + 0x6Cu, TransactionLedger.Int32Bytes(oldHolders), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Season Ticket Holders -> {clamped:N0}",
-                        onUndo: () => club.SeasonTicketHolders = oldHolders,
-                        onRedo: () => club.SeasonTicketHolders = clamped,
-                        guard: guard);
-                    club.SeasonTicketHolders = clamped;
-                }
-                else anyWritten = false;
-            }
-        }
-        if (stadiumCapacity is int nextCap)
-        {
-            int oldCap = club.StadiumCapacity;
-            int clamped = Math.Clamp(nextCap, 500, 250000);
-            if (clamped != oldCap)
-            {
-                if (club.StadiumAddress >= 0x10000)
-                {
-                    uint capOff = Abi.StadiumCapacity > 0 ? Abi.StadiumCapacity : 0x7Cu;
-                    ledger.Record(club.StadiumAddress + capOff, TransactionLedger.Int32Bytes(oldCap), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Stadium Capacity -> {clamped:N0}",
-                        onUndo: () => club.StadiumCapacity = oldCap,
-                        onRedo: () => club.StadiumCapacity = clamped,
-                        guard: guard);
-                    club.StadiumCapacity = clamped;
-                }
-                else anyWritten = false;
-            }
+            ledger.EndBatch();
         }
         return anyWritten;
     }

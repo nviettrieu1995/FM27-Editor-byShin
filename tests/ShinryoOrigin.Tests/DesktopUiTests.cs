@@ -1218,6 +1218,139 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void UndoAndRedoButtonsWorkEndToEndAcrossPlayerEditsPresetsClubsAndLiveRam()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            using var ws = new WorkspaceState(SandboxWorldGenerator.Create());
+            var shell = new MainShellWindow(ws, suppressAutoOnboarding: true, autoConnectLive: false)
+            {
+                Width = 1480,
+                Height = 920,
+            };
+            shell.Show();
+            ForceLayout(shell);
+
+            Button FindTopBarBtn(string viPrefix, string enPrefix) =>
+                shell.GetVisualDescendants().OfType<Button>().First(b =>
+                {
+                    string s = b.Content?.ToString() ?? "";
+                    return s.StartsWith(viPrefix, StringComparison.Ordinal) || s.StartsWith(enPrefix, StringComparison.Ordinal);
+                });
+
+            var undoBtn = FindTopBarBtn("Hoàn tác", "Undo");
+            var redoBtn = FindTopBarBtn("Làm lại", "Redo");
+            Assert.False(undoBtn.IsEnabled);
+            Assert.False(redoBtn.IsEnabled);
+
+            var player = ws.SquadOf(ws.TargetClub!).First(p => p.GetPos(PositionSlot.Goalkeeper) < 15);
+            player.SetAttr(Attr.Passing, 12);
+            byte origStPos = (byte)player.GetPos(PositionSlot.Striker);
+            byte origProf = player.Personality[(int)PersonalityTrait.Professionalism];
+            TraitFlag origTraits = player.Traits;
+
+            shell.OpenPlayerProfile(player);
+            ForceLayout(shell);
+
+            // 1. Direct attribute edit -> TopBar Undo(1) enabled -> click Undo -> reverted & disabled
+            AttributeStudioEngine.WriteAttr(player, Attr.Passing, 18, null, ws.Ledger);
+            ForceLayout(shell);
+            Assert.True(undoBtn.IsEnabled);
+            Assert.Contains("(1)", undoBtn.Content?.ToString() ?? "");
+
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(12, player.GetAttr(Attr.Passing));
+            Assert.False(undoBtn.IsEnabled);
+            Assert.True(redoBtn.IsEnabled);
+
+            redoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(18, player.GetAttr(Attr.Passing));
+            Assert.True(undoBtn.IsEnabled);
+
+            // Undo again back to clean baseline
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(12, player.GetAttr(Attr.Passing));
+
+            // 2. Position Preset ("All 14 = 20") in Sandbox -> 1 Undo click reverts ALL 14 positions!
+            var editorView = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().First();
+            var tabCtrl = editorView.GetVisualDescendants().OfType<TabControl>().First();
+            tabCtrl.SelectedIndex = 1;
+            ForceLayout(shell);
+            var allPosBtn = editorView.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "").Contains("20") && ((b.Content?.ToString() ?? "").Contains("tất cả") || (b.Content?.ToString() ?? "").Contains("All 14")));
+            allPosBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(20, player.GetPos(PositionSlot.DefenderLeft));
+            Assert.Equal(20, player.GetPos(PositionSlot.Striker));
+            Assert.True(undoBtn.IsEnabled);
+
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(origStPos, (byte)player.GetPos(PositionSlot.Striker));
+
+            // 3. Personality Preset ("Áp dụng tính cách") in Sandbox -> 1 Undo click reverts Determination + Personality!
+            tabCtrl = editorView.GetVisualDescendants().OfType<TabControl>().First();
+            tabCtrl.SelectedIndex = 2;
+            ForceLayout(shell);
+            var applyPersBtn = editorView.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "") is "Áp dụng tính cách" or "Apply Preset");
+            applyPersBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(origProf, player.Personality[(int)PersonalityTrait.Professionalism]);
+
+            // 4. Trait Add Top 4 -> 1 Undo click reverts Traits cleanly!
+            tabCtrl = editorView.GetVisualDescendants().OfType<TabControl>().First();
+            tabCtrl.SelectedIndex = 3;
+            ForceLayout(shell);
+            var addFitTraitsBtn = editorView.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "").Contains("Top 4"));
+            addFitTraitsBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(origTraits, player.Traits);
+
+            // 5. Club "Max Facilities (20)" + "+€100M Finance" -> each reverts in 1 Undo click!
+            shell.EnterSection(1);
+            ForceLayout(shell);
+            var club = ws.TargetClub!;
+            long origBal = club.BalanceEur;
+            byte origTrn = club.TrainingFacilities;
+            var clubsView = shell.GetVisualDescendants().OfType<ClubsAndWorldView>().First();
+
+            var maxFacBtn = clubsView.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "") is "Tối đa cơ sở (20)" or "Max Facilities (20)");
+            maxFacBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal((byte)20, club.TrainingFacilities);
+
+            var addFinBtn = clubsView.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "") is "+100M € Tài chính" or "+€100M Finance");
+            addFinBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.True(club.BalanceEur > origBal);
+
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(origBal, club.BalanceEur);
+
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(origTrn, club.TrainingFacilities);
+
+            shell.Close();
+            HeadlessDispatcher.Pump();
+        });
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

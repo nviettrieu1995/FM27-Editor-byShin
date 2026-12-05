@@ -46,6 +46,26 @@ public sealed class TransactionLedger
     public int LastFailedCommitCount { get; private set; }
     public bool CanUndo { get { lock (_gate) return _undoStack.Count > 0; } }
     public bool CanRedo { get { lock (_gate) return _redoStack.Count > 0; } }
+    public string? PeekUndoSummary { get { lock (_gate) return _undoStack.Count > 0 ? _undoStack.Peek().Summary : null; } }
+    public string? PeekRedoSummary { get { lock (_gate) return _redoStack.Count > 0 ? _redoStack.Peek().Summary : null; } }
+    public int UndoStepCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                int steps = 0;
+                int lastBatch = -1;
+                foreach (var p in _undoStack)
+                {
+                    if (p.BatchId > 0 && p.BatchId == lastBatch) continue;
+                    steps++;
+                    lastBatch = p.BatchId;
+                }
+                return steps;
+            }
+        }
+    }
     public IReadOnlyList<MemoryPatch> PendingPatches { get { lock (_gate) return _pending.ToArray(); } }
 
     public static bool ValidateGuard(IMemoryChannel mem, MemoryTargetGuard? guard)

@@ -23,6 +23,8 @@ public sealed class LiveToolsView : UserControl
     readonly ListBox _freezeList = new() { MinHeight = 140, MaxHeight = 200 };
     readonly ListBox _ledgerList = new() { MinHeight = 150, MaxHeight = 210 };
     readonly CheckBox _autoFreezeCheck = new() { VerticalAlignment = VerticalAlignment.Center };
+    Button? _undoBtn;
+    Button? _redoBtn;
     readonly TextBlock _profileStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _freezeStatus = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
     readonly TextBlock _freezeEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
@@ -306,18 +308,22 @@ public sealed class LiveToolsView : UserControl
         _ledgerList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MemoryPatch>((p, _) =>
             p is null ? new TextBlock() : new TextBlock { Text = $"[{p.Timestamp.LocalDateTime:HH:mm:ss}] {p.Summary}", Foreground = OriginTheme.TextSecondary });
 
-        var undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
-        undoBtn.Click += (_, _) =>
+        _undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
+        _undoBtn.Click += (_, _) =>
         {
-            _state.Ledger.Undo(_state.LiveSession?.Memory);
+            var undone = _state.Ledger.Undo(_state.LiveSession?.Memory);
             _onLedgerMutated?.Invoke();
+            if (undone is not null)
+                _state.NotifyToast(Loc.T($"Undid: {undone.Summary}", $"Đã hoàn tác: {undone.Summary}"));
         };
 
-        var redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
-        redoBtn.Click += (_, _) =>
+        _redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
+        _redoBtn.Click += (_, _) =>
         {
-            _state.Ledger.Redo(_state.LiveSession?.Memory);
+            var redone = _state.Ledger.Redo(_state.LiveSession?.Memory);
             _onLedgerMutated?.Invoke();
+            if (redone is not null)
+                _state.NotifyToast(Loc.T($"Redid: {redone.Summary}", $"Đã làm lại: {redone.Summary}"));
         };
 
         var commitBtn = new Button { Content = Loc.T("Save All to FM27", "Lưu tất cả vào FM27"), Height = 30, Classes = { "accent" } };
@@ -354,7 +360,7 @@ public sealed class LiveToolsView : UserControl
                     Foreground = OriginTheme.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                 },
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { undoBtn, redoBtn, commitBtn, clearBtn } },
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _undoBtn, _redoBtn, commitBtn, clearBtn } },
                 _ledgerEmptyHint,
                 _ledgerList,
             },
@@ -408,6 +414,8 @@ public sealed class LiveToolsView : UserControl
         _ledgerList.ItemsSource = _state.Ledger.PendingPatches.Reverse().ToArray();
         _ledgerEmptyHint.IsVisible = _state.Ledger.PendingCount == 0;
         _ledgerList.IsVisible = _state.Ledger.PendingCount > 0;
+        if (_undoBtn is not null) _undoBtn.IsEnabled = _state.Ledger.CanUndo;
+        if (_redoBtn is not null) _redoBtn.IsEnabled = _state.Ledger.CanRedo;
 
         _syncingAutoCheck = true;
         try { _autoFreezeCheck.IsChecked = _state.AutoFreezeEnabled; }

@@ -4,6 +4,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Analytics.Tactics;
@@ -28,6 +29,7 @@ public sealed class ClubsAndWorldView : UserControl
     int _clubSubTabIndex;
     int _clubGenderFilter; // 0 = All, 1 = Men, 2 = Women
     int _compGenderFilter; // 0 = All, 1 = Men, 2 = Women
+    bool _rebuildingClub;
 
     public ClubsAndWorldView(
         WorkspaceState state,
@@ -506,7 +508,8 @@ public sealed class ClubsAndWorldView : UserControl
                         TransactionLedger.Int16Bytes(targetYr),
                         $"{n.Name}: Youth Rating -> {targetYr}",
                         onUndo: () => n.YouthRating = oldYr,
-                        onRedo: () => n.YouthRating = targetYr);
+                        onRedo: () => n.YouthRating = targetYr,
+                        isRamBacked: false);
                 }
                 _refreshNationView?.Invoke();
                 _state.NotifyToast(Loc.T($"Updated {n.Name} Youth Rating to {targetYr}.", $"Đã chỉnh Youth Rating {n.Name} thành {targetYr}."));
@@ -764,27 +767,103 @@ public sealed class ClubsAndWorldView : UserControl
 
     void ShowClub(ClubEntity club)
     {
+        _rebuildingClub = true;
+        try
+        {
+            ShowClubCore(club);
+        }
+        finally
+        {
+            _rebuildingClub = false;
+        }
+    }
+
+    void ShowClubCore(ClubEntity club)
+    {
         bool vi = Loc.IsVi;
         var squad = _state.SquadOf(club);
         long squadWageSum = squad.Sum(p => (long)p.WageWeeklyEur);
         long effectiveUsedWage = club.WageUsedWeeklyEur > 0 ? club.WageUsedWeeklyEur : squadWageSum;
 
-        // Helper builders wired cleanly to live RAM TransactionLedger
+        ulong ClubSandboxKey(uint fieldTag) => ((ulong)(uint)club.Id << 16) | (0x1000u + fieldTag);
+
+        // Helper builders wired cleanly to live RAM & Sandbox TransactionLedger
         void WriteFin(
             long? bal = null, long? tb = null, long? stb = null,
             long? wb = null, byte? pct = null, float? mt = null, float? st = null)
         {
             if (_state.LiveSession is not null)
-                _state.LiveSession.WriteClubFinances(club, _state.Ledger, bal, tb, stb, wb, pct, mt, st);
-            else
             {
-                if (bal is long b) club.BalanceEur = b;
-                if (tb is long t) club.TransferBudgetEur = t;
-                if (stb is long s) club.SeasonTransferBudgetEur = s;
-                if (wb is long w) club.WageBudgetWeeklyEur = w;
-                if (pct is byte p) club.TransferRevenueRetainedPct = p;
-                if (mt is float m) club.MatchdayTicketPriceEur = m;
-                if (st is float sT) club.SeasonTicketPriceEur = sT;
+                _state.LiveSession.WriteClubFinances(club, _state.Ledger, bal, tb, stb, wb, pct, mt, st);
+                return;
+            }
+            _state.Ledger.BeginBatch();
+            try
+            {
+                if (bal is long nextBal && nextBal != club.BalanceEur)
+                {
+                    long oldBal = club.BalanceEur;
+                    club.BalanceEur = nextBal;
+                    _state.Ledger.Record(ClubSandboxKey(1), TransactionLedger.Int32Bytes((int)Math.Clamp(oldBal, -1_500_000_000L, 2_000_000_000L)),
+                        TransactionLedger.Int32Bytes((int)Math.Clamp(nextBal, -1_500_000_000L, 2_000_000_000L)),
+                        $"{club.Name}: Balance -> €{nextBal:N0}",
+                        onUndo: () => club.BalanceEur = oldBal, onRedo: () => club.BalanceEur = nextBal, isRamBacked: false);
+                }
+                if (tb is long nextTb && nextTb != club.TransferBudgetEur)
+                {
+                    long oldTb = club.TransferBudgetEur;
+                    club.TransferBudgetEur = nextTb;
+                    _state.Ledger.Record(ClubSandboxKey(2), TransactionLedger.Int32Bytes((int)Math.Clamp(oldTb, 0, 2_000_000_000L)),
+                        TransactionLedger.Int32Bytes((int)Math.Clamp(nextTb, 0, 2_000_000_000L)),
+                        $"{club.Name}: Transfer Budget -> €{nextTb:N0}",
+                        onUndo: () => club.TransferBudgetEur = oldTb, onRedo: () => club.TransferBudgetEur = nextTb, isRamBacked: false);
+                }
+                if (stb is long nextStb && nextStb != club.SeasonTransferBudgetEur)
+                {
+                    long oldStb = club.SeasonTransferBudgetEur;
+                    club.SeasonTransferBudgetEur = nextStb;
+                    _state.Ledger.Record(ClubSandboxKey(3), TransactionLedger.Int32Bytes((int)Math.Clamp(oldStb, 0, 2_000_000_000L)),
+                        TransactionLedger.Int32Bytes((int)Math.Clamp(nextStb, 0, 2_000_000_000L)),
+                        $"{club.Name}: Season Transfer Budget -> €{nextStb:N0}",
+                        onUndo: () => club.SeasonTransferBudgetEur = oldStb, onRedo: () => club.SeasonTransferBudgetEur = nextStb, isRamBacked: false);
+                }
+                if (wb is long nextWb && nextWb != club.WageBudgetWeeklyEur)
+                {
+                    long oldWb = club.WageBudgetWeeklyEur;
+                    club.WageBudgetWeeklyEur = nextWb;
+                    _state.Ledger.Record(ClubSandboxKey(4), TransactionLedger.Int32Bytes((int)Math.Clamp(oldWb, 0, 1_500_000_000L)),
+                        TransactionLedger.Int32Bytes((int)Math.Clamp(nextWb, 0, 1_500_000_000L)),
+                        $"{club.Name}: Wage Budget -> €{nextWb:N0}/w",
+                        onUndo: () => club.WageBudgetWeeklyEur = oldWb, onRedo: () => club.WageBudgetWeeklyEur = nextWb, isRamBacked: false);
+                }
+                if (pct is byte nextPct && nextPct != club.TransferRevenueRetainedPct)
+                {
+                    byte oldPct = club.TransferRevenueRetainedPct;
+                    club.TransferRevenueRetainedPct = nextPct;
+                    _state.Ledger.Record(ClubSandboxKey(5), [oldPct], [nextPct],
+                        $"{club.Name}: Revenue Retained -> {nextPct}%",
+                        onUndo: () => club.TransferRevenueRetainedPct = oldPct, onRedo: () => club.TransferRevenueRetainedPct = nextPct, isRamBacked: false);
+                }
+                if (mt is float nextMt && Math.Abs(nextMt - club.MatchdayTicketPriceEur) > 0.01f)
+                {
+                    float oldMt = club.MatchdayTicketPriceEur;
+                    club.MatchdayTicketPriceEur = nextMt;
+                    _state.Ledger.Record(ClubSandboxKey(6), TransactionLedger.SingleBytes(oldMt), TransactionLedger.SingleBytes(nextMt),
+                        $"{club.Name}: Ticket Price -> €{nextMt:0.00}",
+                        onUndo: () => club.MatchdayTicketPriceEur = oldMt, onRedo: () => club.MatchdayTicketPriceEur = nextMt, isRamBacked: false);
+                }
+                if (st is float nextSt && Math.Abs(nextSt - club.SeasonTicketPriceEur) > 0.01f)
+                {
+                    float oldSt = club.SeasonTicketPriceEur;
+                    club.SeasonTicketPriceEur = nextSt;
+                    _state.Ledger.Record(ClubSandboxKey(7), TransactionLedger.SingleBytes(oldSt), TransactionLedger.SingleBytes(nextSt),
+                        $"{club.Name}: Season Ticket -> €{nextSt:0.00}",
+                        onUndo: () => club.SeasonTicketPriceEur = oldSt, onRedo: () => club.SeasonTicketPriceEur = nextSt, isRamBacked: false);
+                }
+            }
+            finally
+            {
+                _state.Ledger.EndBatch();
             }
         }
 
@@ -795,22 +874,70 @@ public sealed class ClubsAndWorldView : UserControl
             short? yr = null, int? att = null, int? holders = null, int? cap = null)
         {
             if (_state.LiveSession is not null)
+            {
                 _state.LiveSession.WriteClubFacilitiesAndProfile(
                     club, _state.Ledger, rep, morale, trn, yth, jCoach, yRec, corp, yImp, yr, att, holders, cap);
-            else
+                return;
+            }
+            _state.Ledger.BeginBatch();
+            try
             {
-                if (rep is short r) club.Reputation = r;
-                if (morale is byte mo) club.Morale = mo;
-                if (trn is byte t) club.TrainingFacilities = t;
-                if (yth is byte y) club.YouthFacilities = y;
-                if (jCoach is byte jc) club.JuniorCoaching = jc;
-                if (yRec is byte yrc) club.YouthRecruitment = yrc;
-                if (corp is byte co) club.CorporateFacilities = co;
-                if (yImp is byte yi) club.YouthImportance = yi;
-                if (yr is short yf) club.YearFounded = yf;
-                if (att is int a) club.AverageAttendance = a;
-                if (holders is int h) club.SeasonTicketHolders = h;
-                if (cap is int cp) club.StadiumCapacity = cp;
+                void FacByte(byte? next, byte oldVal, Action<byte> setter, uint tag, string label)
+                {
+                    if (next is not byte v) return;
+                    byte clamped = Math.Clamp(v, (byte)1, (byte)20);
+                    if (clamped == oldVal) return;
+                    setter(clamped);
+                    _state.Ledger.Record(ClubSandboxKey(tag), [oldVal], [clamped], $"{club.Name}: {label} -> {clamped}",
+                        onUndo: () => setter(oldVal), onRedo: () => setter(clamped), isRamBacked: false);
+                }
+                if (rep is short nextRep && nextRep != club.Reputation)
+                {
+                    short oldRep = club.Reputation;
+                    short clamped = Math.Clamp(nextRep, (short)1, (short)10000);
+                    club.Reputation = clamped;
+                    _state.Ledger.Record(ClubSandboxKey(10), TransactionLedger.Int16Bytes(oldRep), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Reputation -> {clamped}",
+                        onUndo: () => club.Reputation = oldRep, onRedo: () => club.Reputation = clamped, isRamBacked: false);
+                }
+                FacByte(morale, club.Morale, v => club.Morale = v, 11, "Morale");
+                FacByte(trn, club.TrainingFacilities, v => club.TrainingFacilities = v, 12, "Training Facilities");
+                FacByte(yth, club.YouthFacilities, v => club.YouthFacilities = v, 13, "Youth Facilities");
+                FacByte(jCoach, club.JuniorCoaching, v => club.JuniorCoaching = v, 14, "Junior Coaching");
+                FacByte(yRec, club.YouthRecruitment, v => club.YouthRecruitment = v, 15, "Youth Recruitment");
+                FacByte(corp, club.CorporateFacilities, v => club.CorporateFacilities = v, 16, "Corporate Facilities");
+                FacByte(yImp, club.YouthImportance, v => club.YouthImportance = v, 17, "Youth Importance");
+                if (yr is short nextYr && nextYr != club.YearFounded)
+                {
+                    short oldYr = club.YearFounded;
+                    club.YearFounded = nextYr;
+                    _state.Ledger.Record(ClubSandboxKey(18), TransactionLedger.Int16Bytes(oldYr), TransactionLedger.Int16Bytes(nextYr), $"{club.Name}: Founded -> {nextYr}",
+                        onUndo: () => club.YearFounded = oldYr, onRedo: () => club.YearFounded = nextYr, isRamBacked: false);
+                }
+                if (att is int nextAtt && nextAtt != club.AverageAttendance)
+                {
+                    int oldAtt = club.AverageAttendance;
+                    club.AverageAttendance = nextAtt;
+                    _state.Ledger.Record(ClubSandboxKey(19), TransactionLedger.Int32Bytes(oldAtt), TransactionLedger.Int32Bytes(nextAtt), $"{club.Name}: Avg Attendance -> {nextAtt:N0}",
+                        onUndo: () => club.AverageAttendance = oldAtt, onRedo: () => club.AverageAttendance = nextAtt, isRamBacked: false);
+                }
+                if (holders is int nextHolders && nextHolders != club.SeasonTicketHolders)
+                {
+                    int oldHolders = club.SeasonTicketHolders;
+                    club.SeasonTicketHolders = nextHolders;
+                    _state.Ledger.Record(ClubSandboxKey(20), TransactionLedger.Int32Bytes(oldHolders), TransactionLedger.Int32Bytes(nextHolders), $"{club.Name}: Season Ticket Holders -> {nextHolders:N0}",
+                        onUndo: () => club.SeasonTicketHolders = oldHolders, onRedo: () => club.SeasonTicketHolders = nextHolders, isRamBacked: false);
+                }
+                if (cap is int nextCap && nextCap != club.StadiumCapacity)
+                {
+                    int oldCap = club.StadiumCapacity;
+                    club.StadiumCapacity = nextCap;
+                    _state.Ledger.Record(ClubSandboxKey(21), TransactionLedger.Int32Bytes(oldCap), TransactionLedger.Int32Bytes(nextCap), $"{club.Name}: Stadium Capacity -> {nextCap:N0}",
+                        onUndo: () => club.StadiumCapacity = oldCap, onRedo: () => club.StadiumCapacity = nextCap, isRamBacked: false);
+                }
+            }
+            finally
+            {
+                _state.Ledger.EndBatch();
             }
         }
 
@@ -976,6 +1103,7 @@ public sealed class ClubsAndWorldView : UserControl
             };
             n.ValueChanged += (_, _) =>
             {
+                if (_rebuildingClub || !n.IsAttachedToVisualTree()) return;
                 if (n.Value is decimal d)
                 {
                     commit((long)d);
@@ -1087,6 +1215,7 @@ public sealed class ClubsAndWorldView : UserControl
             };
             n.ValueChanged += (_, _) =>
             {
+                if (_rebuildingClub || !n.IsAttachedToVisualTree()) return;
                 if (n.Value is decimal d) { commit((float)d); RefreshClubIndicators(); }
             };
             return n;
@@ -1184,6 +1313,7 @@ public sealed class ClubsAndWorldView : UserControl
 
             void ParseText()
             {
+                if (_rebuildingClub || !numBox.IsAttachedToVisualTree()) return;
                 if (int.TryParse(numBox.Text?.Trim(), out int p))
                 {
                     CommitVal((byte)Math.Clamp(p, 1, 20));
@@ -1205,7 +1335,12 @@ public sealed class ClubsAndWorldView : UserControl
             numBox.LostFocus += (_, _) => ParseText();
             numBox.KeyDown += (_, e) =>
             {
-                if (e.Key == Key.Enter) { ParseText(); e.Handled = true; }
+                if (e.Key == Key.Enter)
+                {
+                    ParseText();
+                    TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+                    e.Handled = true;
+                }
                 else if (e.Key == Key.Up) { CommitVal((byte)Math.Min(20, latestVal + 1)); e.Handled = true; }
                 else if (e.Key == Key.Down) { CommitVal((byte)Math.Max(1, latestVal - 1)); e.Handled = true; }
             };
@@ -1341,9 +1476,21 @@ public sealed class ClubsAndWorldView : UserControl
             {
                 foreach (var p in squad.Where(p => p.ContractExpiry <= _state.World.GameDate.AddMonths(12)))
                 {
-                    var next = p.ContractExpiry.AddYears(2);
+                    var oldExp = p.ContractExpiry;
+                    var next = oldExp.AddYears(2);
                     if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(p, _state.Ledger, expiryDate: next);
-                    else p.ContractExpiry = next;
+                    else
+                    {
+                        p.ContractExpiry = next;
+                        _state.Ledger.Record(
+                            ((ulong)(uint)p.Id << 16) | 0x408u,
+                            TransactionLedger.UInt32Bytes((uint)oldExp.DayNumber),
+                            TransactionLedger.UInt32Bytes((uint)next.DayNumber),
+                            $"{p.DisplayName}: Contract Expiry -> {next:dd/MM/yyyy}",
+                            onUndo: () => p.ContractExpiry = oldExp,
+                            onRedo: () => p.ContractExpiry = next,
+                            isRamBacked: false);
+                    }
                     count++;
                 }
             }

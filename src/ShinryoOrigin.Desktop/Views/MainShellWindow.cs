@@ -235,21 +235,13 @@ public sealed class MainShellWindow : Window
                 case Key.Z:
                     if (insideTextInput) return;
                     if (!onboardingBlocking && State.World.Players.Count > 0 && State.Ledger.CanUndo)
-                    {
-                        State.Ledger.Undo(State.LiveSession?.Memory);
-                        RefreshAfterLedgerMutation();
-                        State.NotifyToast(Loc.T("Undid last memory patch.", "Đã hoàn tác thay đổi gần nhất."));
-                    }
+                        PerformUndo();
                     e.Handled = true;
                     break;
                 case Key.Y:
                     if (insideTextInput) return;
                     if (!onboardingBlocking && State.World.Players.Count > 0 && State.Ledger.CanRedo)
-                    {
-                        State.Ledger.Redo(State.LiveSession?.Memory);
-                        RefreshAfterLedgerMutation();
-                        State.NotifyToast(Loc.T("Redid memory patch.", "Đã làm lại thay đổi."));
-                    }
+                        PerformRedo();
                     e.Handled = true;
                     break;
                 case Key.S:
@@ -314,7 +306,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.9.0", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.9.1", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -361,18 +353,10 @@ public sealed class MainShellWindow : Window
         _loadLiveBtn.Click += async (_, _) => await RequestReloadLiveFm27Async();
 
         _undoBtn = new Button { Height = 32, Classes = { "ghost" } };
-        _undoBtn.Click += (_, _) =>
-        {
-            State.Ledger.Undo(State.LiveSession?.Memory);
-            RefreshAfterLedgerMutation();
-        };
+        _undoBtn.Click += (_, _) => PerformUndo();
 
         _redoBtn = new Button { Height = 32, Classes = { "ghost" } };
-        _redoBtn.Click += (_, _) =>
-        {
-            State.Ledger.Redo(State.LiveSession?.Memory);
-            RefreshAfterLedgerMutation();
-        };
+        _redoBtn.Click += (_, _) => PerformRedo();
 
         _saveBtn = new Button { Height = 32, Classes = { "primary-emerald" } };
         _saveBtn.Click += (_, _) =>
@@ -447,8 +431,7 @@ public sealed class MainShellWindow : Window
         {
             searchPlaceholder.Text = Loc.T("Quick jump player or club…", "Tìm nhanh cầu thủ hoặc CLB…");
             UpdateLoadLiveButtonStyle();
-            _undoBtn.Content = Loc.T("Undo", "Hoàn tác");
-            _redoBtn.Content = Loc.T("Redo", "Làm lại");
+            RefreshStatusBar();
             langBtn.Content = Loc.IsVi ? "VI" : "EN";
             themeBtn.Content = OriginTheme.IsDark ? Loc.T("Dark", "Tối") : Loc.T("Light", "Sáng");
             graphicsBtn.Content = Loc.T("Faces/Logos…", "Ảnh/Logo…");
@@ -994,11 +977,32 @@ public sealed class MainShellWindow : Window
         };
     }
 
+    void PerformUndo()
+    {
+        FocusManager?.ClearFocus();
+        var undone = State.Ledger.Undo(State.LiveSession?.Memory);
+        if (undone is null) return;
+        RefreshAfterLedgerMutation();
+        string msg = Loc.T($"Undid: {undone.Summary}", $"Đã hoàn tác: {undone.Summary}");
+        _statusText.Text = msg;
+        State.NotifyToast(msg);
+    }
+
+    void PerformRedo()
+    {
+        FocusManager?.ClearFocus();
+        var redone = State.Ledger.Redo(State.LiveSession?.Memory);
+        if (redone is null) return;
+        RefreshAfterLedgerMutation();
+        string msg = Loc.T($"Redid: {redone.Summary}", $"Đã làm lại: {redone.Summary}");
+        _statusText.Text = msg;
+        State.NotifyToast(msg);
+    }
+
     void RefreshAfterLedgerMutation()
     {
         foreach (var entry in _playerTabs.Values.ToArray())
             entry.View.RefreshFromEntity();
-        _clubsView?.RefreshActiveView();
         State.NotifyLedgerMutated();
         State.NotifyTacticsChanged();
         RefreshStatusBar();
@@ -1732,7 +1736,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.0", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.1", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -1820,8 +1824,27 @@ public sealed class MainShellWindow : Window
         _dirtyBadgeBtn.IsEnabled = pending > 0 || _diffOverlay.IsVisible;
         if (pending == 0) _diffOverlay.IsVisible = false;
         else if (_diffOverlay.IsVisible) RefreshDiffInspector();
-        if (_undoBtn is not null) _undoBtn.IsEnabled = hasData && State.Ledger.CanUndo;
-        if (_redoBtn is not null) _redoBtn.IsEnabled = hasData && State.Ledger.CanRedo;
+        if (_undoBtn is not null)
+        {
+            int steps = State.Ledger.UndoStepCount;
+            bool canUndo = hasData && State.Ledger.CanUndo;
+            _undoBtn.IsEnabled = canUndo;
+            _undoBtn.Opacity = canUndo ? 1.0 : 0.38;
+            _undoBtn.Content = steps > 0 ? Loc.T($"Undo ({steps})", $"Hoàn tác ({steps})") : Loc.T("Undo", "Hoàn tác");
+            ToolTip.SetTip(_undoBtn, canUndo
+                ? Loc.T($"Undo (Ctrl+Z): {State.Ledger.PeekUndoSummary}", $"Hoàn tác (Ctrl+Z): {State.Ledger.PeekUndoSummary}")
+                : Loc.T("Nothing to undo", "Chưa có thay đổi để hoàn tác"));
+        }
+        if (_redoBtn is not null)
+        {
+            bool canRedo = hasData && State.Ledger.CanRedo;
+            _redoBtn.IsEnabled = canRedo;
+            _redoBtn.Opacity = canRedo ? 1.0 : 0.38;
+            _redoBtn.Content = Loc.T("Redo", "Làm lại");
+            ToolTip.SetTip(_redoBtn, canRedo
+                ? Loc.T($"Redo (Ctrl+Y): {State.Ledger.PeekRedoSummary}", $"Làm lại (Ctrl+Y): {State.Ledger.PeekRedoSummary}")
+                : Loc.T("Nothing to redo", "Không có bước để làm lại"));
+        }
         if (_saveBtn is not null)
         {
             _saveBtn.IsEnabled = hasData;
