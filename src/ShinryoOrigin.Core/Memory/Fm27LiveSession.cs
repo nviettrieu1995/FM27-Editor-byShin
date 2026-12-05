@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text;
 using ShinryoOrigin.Core.Domain;
 
 namespace ShinryoOrigin.Core.Memory;
@@ -45,7 +46,8 @@ public sealed class Fm27LiveSession : IDisposable
             var matched = catalog.Match(channel.PeTimestamp, channel.ModuleSize);
             bool needsCalibration = matched is null ||
                                     (matched.PersonTableRva == 0 && matched.PlayerListRva == 0) ||
-                                    (matched.PersonTableRva != 0 && catalog.Abi.PlayerCa == 0);
+                                    (matched.PersonTableRva != 0 && catalog.Abi.PlayerCa == 0) ||
+                                    (matched.PersonTableRva != 0 && (matched.TacticsManagerRva == 0 || matched.PlayFixtureManagerRva == 0));
 
             if (needsCalibration && autoCalibrate)
             {
@@ -137,6 +139,7 @@ public sealed class Fm27LiveSession : IDisposable
         var clubPlayerCounts = new Dictionary<int, int>(4096);
         var contractBuf = new byte[0x80];
         var vtableBuf = new byte[8];
+        ulong userFirstTeamAddr = 0;
 
         foreach (ulong personSubAddr in rawPersons)
         {
@@ -149,7 +152,9 @@ public sealed class Fm27LiveSession : IDisposable
             // Detect user-controlled human manager club
             if (Build.HumanVtableRva != 0 && vtRva == Build.HumanVtableRva)
             {
-                MarkUserControlledClub(personSubAddr, relContract, relClub, clubMap, teamMap);
+                ulong ht = MarkUserControlledClub(personSubAddr, relContract, relClub, clubMap, teamMap);
+                if (userFirstTeamAddr == 0 && ht >= 0x1_0000_0000UL)
+                    userFirstTeamAddr = ht;
                 continue;
             }
 
@@ -317,6 +322,19 @@ public sealed class Fm27LiveSession : IDisposable
             .Where(s => !string.IsNullOrWhiteSpace(s.Name) && (usedStadiumNames.Contains(s.Name) || s.Capacity >= 5000))
             .OrderByDescending(s => s.Capacity)
             .Take(2500));
+
+        if (userFirstTeamAddr == 0)
+        {
+            userFirstTeamAddr = teamMap
+                .Where(kv => kv.Value.Club.IsUserControlled)
+                .Select(kv => kv.Key)
+                .FirstOrDefault();
+        }
+        if (userFirstTeamAddr >= 0x1_0000_0000UL)
+        {
+            ReadUserActiveTactic(userFirstTeamAddr, snapshot);
+            ReadNextUserFixture(userFirstTeamAddr, teamMap, snapshot);
+        }
 
         return snapshot;
     }
@@ -547,7 +565,7 @@ public sealed class Fm27LiveSession : IDisposable
         return map;
     }
 
-    void MarkUserControlledClub(
+    ulong MarkUserControlledClub(
         ulong humanSubAddr,
         uint relContract,
         uint relClub,
@@ -561,12 +579,248 @@ public sealed class Fm27LiveSession : IDisposable
             if (teamMap.TryGetValue(teamAddr, out var tInfo))
             {
                 tInfo.Club.IsUserControlled = true;
-                return;
+                return teamAddr;
             }
         }
         ulong directClub = relClub > 0 ? Memory.ReadUInt64(humanSubAddr + relClub) : 0;
         if (directClub >= 0x1_0000_0000UL && clubMap.TryGetValue(directClub, out var club))
             club.IsUserControlled = true;
+        return 0;
+    }
+
+    void ReadUserActiveTactic(ulong userFirstTeamAddr, WorldSnapshot snapshot)
+    {
+        if (Build.TacticsManagerRva == 0) return;
+        ulong tmAddr = Memory.ReadUInt64(Memory.ModuleBase + Build.TacticsManagerRva);
+        if (tmAddr < 0x1_0000_0000UL || tmAddr > 0x7FFF_FFFF_FFFFUL) return;
+
+        uint teamRowKey = Memory.ReadUInt32(userFirstTeamAddr + 8);
+        ulong vecBegin = Memory.ReadUInt64(tmAddr + 0x20);
+        ulong vecEnd = Memory.ReadUInt64(tmAddr + 0x28);
+        if (vecBegin < 0x1_0000_0000UL || vecEnd <= vecBegin || (vecEnd - vecBegin) % 8 != 0) return;
+
+        int itemCount = (int)Math.Min(16UL, (vecEnd - vecBegin) / 8UL);
+        byte[] nodeBuf = new byte[0x1200];
+        byte[] tacBuf = new byte[0x7D0];
+        ulong expectedPtcaVt = Build.PreparedTacticsVtableRva != 0
+            ? Memory.ModuleBase + Build.PreparedTacticsVtableRva
+            : 0UL;
+
+        for (int i = 0; i < itemCount; i++)
+        {
+            ulong item20 = Memory.ReadUInt64(vecBegin + (ulong)i * 8UL);
+            if (item20 < 0x1_0000_0000UL || item20 > 0x7FFF_FFFF_FFFFUL) continue;
+
+            ulong teamNode = FindRbTreeNodeByKey(item20, teamRowKey);
+            if (teamNode < 0x1_0000_0000UL || !Memory.TryReadBytes(teamNode, nodeBuf)) continue;
+
+            int ptcaOff = -1;
+            if (expectedPtcaVt != 0)
+            {
+                for (int o = 0x400; o <= nodeBuf.Length - 0x40; o += 8)
+                {
+                    if (BinaryPrimitives.ReadUInt64LittleEndian(nodeBuf.AsSpan(o, 8)) == expectedPtcaVt)
+                    {
+                        ptcaOff = o;
+                        break;
+                    }
+                }
+            }
+            if (ptcaOff < 0) ptcaOff = 0x1038;
+            if (ptcaOff + 0x28 > nodeBuf.Length) continue;
+
+            ulong tVecBegin = BinaryPrimitives.ReadUInt64LittleEndian(nodeBuf.AsSpan(ptcaOff + 0x08, 8));
+            ulong tVecEnd = BinaryPrimitives.ReadUInt64LittleEndian(nodeBuf.AsSpan(ptcaOff + 0x10, 8));
+            if (tVecBegin < 0x1_0000_0000UL || tVecEnd <= tVecBegin || (tVecEnd - tVecBegin) % 8 != 0 || tVecEnd - tVecBegin > 8UL * 8UL)
+                continue;
+
+            int tacCount = (int)((tVecEnd - tVecBegin) / 8UL);
+            byte activeIdx = nodeBuf[ptcaOff + 0x20];
+            int slot = activeIdx < tacCount ? activeIdx : 0;
+            ulong tacticAddr = Memory.ReadUInt64(tVecBegin + (ulong)slot * 8UL);
+            if (tacticAddr < 0x1_0000_0000UL || tacticAddr > 0x7FFF_FFFF_FFFFUL || !Memory.TryReadBytes(tacticAddr, tacBuf))
+                continue;
+
+            ulong namePtr = BinaryPrimitives.ReadUInt64LittleEndian(tacBuf.AsSpan(0x778, 8));
+            string rawName = namePtr >= 0x1_0000_0000UL && namePtr <= 0x7FFF_FFFF_FFFFUL
+                ? SiBinaryCodec.ReadSiString(Memory, namePtr).Trim()
+                : "";
+            if (!string.IsNullOrWhiteSpace(rawName))
+                snapshot.UserActiveTacticName = rawName;
+
+            if (tacBuf[0x100] is >= (byte)'A' and <= (byte)'Z'
+                && tacBuf[0x101] is >= (byte)'A' and <= (byte)'Z'
+                && tacBuf[0x102] is >= (byte)'A' and <= (byte)'Z'
+                && tacBuf[0x103] is >= (byte)'A' and <= (byte)'Z')
+            {
+                snapshot.UserActivePresetFourCc = Encoding.ASCII.GetString(tacBuf, 0x100, 4);
+            }
+
+            byte mentalityRaw = tacBuf[0x105];
+            if (mentalityRaw is >= 1 and <= 7)
+                snapshot.UserActiveMentalityIndex = mentalityRaw - 1;
+
+            Span<ushort> masks = stackalloc ushort[11];
+            for (int s = 0; s < 11; s++)
+                masks[s] = BinaryPrimitives.ReadUInt16LittleEndian(tacBuf.AsSpan(0x110 + s * 0x48 + 8, 2));
+
+            snapshot.UserActiveFormation = ClassifyFormationFromMasks(masks, rawName) ?? snapshot.UserActiveFormation;
+            return;
+        }
+    }
+
+    ulong FindRbTreeNodeByKey(ulong mapAddr, uint targetKey)
+    {
+        ulong head = Memory.ReadUInt64(mapAddr);
+        if (head < 0x1_0000_0000UL || head > 0x7FFF_FFFF_FFFFUL) return 0;
+        ulong root = Memory.ReadUInt64(head + 8);
+        if (root < 0x1_0000_0000UL || root == head) return 0;
+
+        var visited = new HashSet<ulong>();
+        var stack = new Stack<ulong>(32);
+        stack.Push(root);
+        while (stack.Count > 0 && visited.Count < 1024)
+        {
+            ulong node = stack.Pop();
+            if (node < 0x1_0000_0000UL || node > 0x7FFF_FFFF_FFFFUL || node == head || !visited.Add(node))
+                continue;
+            if (Memory.ReadByte(node + 0x19) != 0)
+                continue;
+
+            uint key = Memory.ReadUInt32(node + 0x20);
+            if (key == targetKey) return node;
+
+            ulong left = Memory.ReadUInt64(node);
+            ulong right = Memory.ReadUInt64(node + 0x10);
+            if (right >= 0x1_0000_0000UL && right != head) stack.Push(right);
+            if (left >= 0x1_0000_0000UL && left != head) stack.Push(left);
+        }
+        return 0;
+    }
+
+    /// <summary>Maps 11 FM27 tactical slot position bitmasks to the canonical formation name.</summary>
+    public static string? ClassifyFormationFromMasks(ReadOnlySpan<ushort> masks, string? nameHint = null)
+    {
+        if (masks.Length >= 11)
+        {
+            int gk = 0, dc = 0, fb = 0, wb = 0, dm = 0, mc = 0, wm = 0, amWide = 0, amc = 0, st = 0;
+            for (int i = 0; i < 11; i++)
+            {
+                switch (masks[i])
+                {
+                    case 0x0001: gk++; break;
+                    case 0x0002:
+                    case 0x0010: dc++; break;
+                    case 0x0004:
+                    case 0x0008: fb++; break;
+                    case 0x0020:
+                    case 0x0040: wb++; break;
+                    case 0x0080: dm++; break;
+                    case 0x0100:
+                    case 0x0200: wm++; break;
+                    case 0x0400: mc++; break;
+                    case 0x0800:
+                    case 0x1000: amWide++; break;
+                    case 0x2000: amc++; break;
+                    case 0x4000: st++; break;
+                }
+            }
+
+            int outfield = dc + fb + wb + dm + mc + wm + amWide + amc + st;
+            if (gk == 1 && outfield == 10)
+            {
+                if (dc == 2 && fb == 2 && dm + mc == 2 && amWide + amc == 3 && st == 1) return "4-2-3-1";
+                if (dc == 2 && fb == 2 && dm + mc == 3 && amWide == 2 && amc == 0 && st == 1) return "4-3-3";
+                if (dc == 2 && fb == 2 && dm + mc == 3 && amc == 2 && st == 1) return "4-3-2-1";
+                if (dc == 2 && fb == 2 && dm == 1 && mc + wm == 4 && st == 1) return "4-1-4-1";
+                if (dc == 2 && fb == 2 && wm == 2 && mc + dm == 2 && st == 2) return "4-4-2";
+                if (dc == 2 && fb == 2 && dm == 1 && mc == 2 && amc == 1 && st == 2) return "4-1-2-1-2 Narrow";
+                if (dc == 2 && fb == 2 && dm + mc == 2 && amWide + amc == 2 && st == 2) return "4-2-2-2";
+                if (dc == 3 && wb + fb == 2 && dm + mc == 2 && amWide + amc + st == 3) return fb == 2 ? "5-2-3" : "3-4-3";
+                if (dc == 3 && wb + fb == 2 && dm + mc + amc == 3 && st == 2) return fb == 2 ? "5-3-2" : "3-5-2";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(nameHint))
+        {
+            string h = nameHint;
+            if (h.Contains("4-2-3-1", StringComparison.OrdinalIgnoreCase) || h.Contains("4231", StringComparison.OrdinalIgnoreCase)) return "4-2-3-1";
+            if (h.Contains("4-3-3", StringComparison.OrdinalIgnoreCase) || h.Contains("433", StringComparison.OrdinalIgnoreCase)) return "4-3-3";
+            if (h.Contains("3-4-3", StringComparison.OrdinalIgnoreCase) || h.Contains("343", StringComparison.OrdinalIgnoreCase)) return "3-4-3";
+            if (h.Contains("4-4-2", StringComparison.OrdinalIgnoreCase) || h.Contains("442", StringComparison.OrdinalIgnoreCase)) return "4-4-2";
+            if (h.Contains("3-5-2", StringComparison.OrdinalIgnoreCase) || h.Contains("352", StringComparison.OrdinalIgnoreCase)) return "3-5-2";
+            if (h.Contains("5-3-2", StringComparison.OrdinalIgnoreCase) || h.Contains("532", StringComparison.OrdinalIgnoreCase)) return "5-3-2";
+            if (h.Contains("5-2-3", StringComparison.OrdinalIgnoreCase) || h.Contains("523", StringComparison.OrdinalIgnoreCase)) return "5-2-3";
+        }
+        return null;
+    }
+
+    void ReadNextUserFixture(
+        ulong userFirstTeamAddr,
+        Dictionary<ulong, (ClubEntity Club, string CompName)> teamMap,
+        WorldSnapshot snapshot)
+    {
+        if (Build.PlayFixtureManagerRva == 0) return;
+        ulong pfmAddr = Memory.ReadUInt64(Memory.ModuleBase + Build.PlayFixtureManagerRva);
+        if (pfmAddr < 0x1_0000_0000UL || pfmAddr > 0x7FFF_FFFF_FFFFUL) return;
+
+        ulong fixVt = Build.FixtureVtableRva != 0 ? Memory.ModuleBase + Build.FixtureVtableRva : 0UL;
+        int userClubId = teamMap.TryGetValue(userFirstTeamAddr, out var userInfo) ? userInfo.Club.Id : 0;
+        uint[] vecOffs = [0x08u, 0x20u, 0x38u, 0x40u];
+
+        (uint DateKey, int Priority, int OppClubId, bool IsHome)? best = null;
+        var fixBuf = new byte[0x58];
+
+        for (int pIdx = 0; pIdx < vecOffs.Length; pIdx++)
+        {
+            uint off = vecOffs[pIdx];
+            ulong b = Memory.ReadUInt64(pfmAddr + off);
+            ulong e = Memory.ReadUInt64(pfmAddr + off + 8);
+            if (b < 0x1_0000_0000UL || e <= b || (e - b) % 8 != 0 || e - b > 8UL * 50_000UL)
+                continue;
+
+            int cnt = (int)((e - b) / 8UL);
+            byte[] ptrRaw = new byte[cnt * 8];
+            if (!Memory.TryReadBytes(b, ptrRaw)) continue;
+
+            for (int i = 0; i < cnt; i++)
+            {
+                ulong quickPtr = BinaryPrimitives.ReadUInt64LittleEndian(ptrRaw.AsSpan(i * 8, 8));
+                if (quickPtr < 0x1_0000_0000UL || quickPtr > 0x7FFF_FFFF_FFFFUL) continue;
+
+                ulong fp = Memory.ReadUInt64(quickPtr + 8);
+                if (fp < 0x1_0000_0000UL || fp > 0x7FFF_FFFF_FFFFUL || !Memory.TryReadBytes(fp, fixBuf))
+                    continue;
+                if (fixVt != 0 && BinaryPrimitives.ReadUInt64LittleEndian(fixBuf.AsSpan(0, 8)) != fixVt)
+                    continue;
+
+                ulong home = BinaryPrimitives.ReadUInt64LittleEndian(fixBuf.AsSpan(0x08, 8));
+                ulong away = BinaryPrimitives.ReadUInt64LittleEndian(fixBuf.AsSpan(0x10, 8));
+                if (home != userFirstTeamAddr && away != userFirstTeamAddr) continue;
+
+                bool isHome = home == userFirstTeamAddr;
+                ulong oppTeam = isHome ? away : home;
+                if (!teamMap.TryGetValue(oppTeam, out var oppInfo)) continue;
+                if (oppInfo.Club.Id == userClubId) continue;
+
+                uint rawDate = BinaryPrimitives.ReadUInt32LittleEndian(fixBuf.AsSpan(0x4C, 4));
+                uint year = rawDate >> 16;
+                uint dateKey = year is >= 2020 and <= 2100 ? rawDate : uint.MaxValue;
+
+                if (best is null
+                    || dateKey < best.Value.DateKey
+                    || (dateKey == best.Value.DateKey && pIdx < best.Value.Priority))
+                {
+                    best = (dateKey, pIdx, oppInfo.Club.Id, isHome);
+                }
+            }
+        }
+
+        if (best is { } hit)
+        {
+            snapshot.NextOpponentClubId = hit.OppClubId;
+            snapshot.NextMatchIsHome = hit.IsHome;
+        }
     }
 
     void ReadStaffEntry(

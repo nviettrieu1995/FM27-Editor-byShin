@@ -43,7 +43,11 @@ public sealed record Fm27BuildProfile(
     uint NationVtableRva = 0,
     uint CompVtableRva = 0,
     uint StadiumVtableRva = 0,
-    uint ContractVtableRva = 0);
+    uint ContractVtableRva = 0,
+    uint TacticsManagerRva = 0,
+    uint PreparedTacticsVtableRva = 0,
+    uint PlayFixtureManagerRva = 0,
+    uint FixtureVtableRva = 0);
 
 public sealed record Fm27Win64Abi(
     uint GameDateOffset,
@@ -342,7 +346,11 @@ public sealed class Fm27BuildCatalog
                 NationVtableRva: Hex(b["nationVtableRva"]),
                 CompVtableRva: Hex(b["compVtableRva"]),
                 StadiumVtableRva: Hex(b["stadiumVtableRva"]),
-                ContractVtableRva: Hex(b["contractVtableRva"])));
+                ContractVtableRva: Hex(b["contractVtableRva"]),
+                TacticsManagerRva: Hex(b["tacticsManagerRva"]),
+                PreparedTacticsVtableRva: Hex(b["preparedTacticsVtableRva"]),
+                PlayFixtureManagerRva: Hex(b["playFixtureManagerRva"]),
+                FixtureVtableRva: Hex(b["fixtureVtableRva"])));
         }
         return new Fm27BuildCatalog(abi, builds);
     }

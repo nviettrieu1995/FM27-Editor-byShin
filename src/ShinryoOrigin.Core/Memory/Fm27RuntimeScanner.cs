@@ -260,7 +260,7 @@ public static class Fm27AutoCalibrator
 {
     static readonly string[] CalibrationKeywords =
     [
-        "PLAYER", "PERSON", "CLUB", "TEAM", "NATION", "COMP", "STADIUM", "STAFF", "CONTRACT", "FINANCE", "HUMAN", "DATABASE_TABLE"
+        "PLAYER", "PERSON", "CLUB", "TEAM", "NATION", "COMP", "STADIUM", "STAFF", "CONTRACT", "FINANCE", "HUMAN", "DATABASE_TABLE", "TACTIC", "FIXTURE"
     ];
 
     public static CalibrationReport CalibrateFromChannel(IMemoryChannel mem, CalibrationAnchors? anchors = null)
@@ -366,6 +366,10 @@ public static class Fm27AutoCalibrator
         var nationTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VNATION@db@@@db@@");
         var stadiumTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VSTADIUM@db@@@db@@");
         var teamTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VTEAM_BASE@db@@@db@@");
+        var tacticsMgrVt = FindPrimary(".?AVTACTICS_MANAGER@@");
+        var preparedTacticsVt = FindPrimary(".?AVPREPARED_TACTICS_CREATOR_ARRAY@simatch@@");
+        var playFixtureMgrVt = FindPrimary(".?AVPLAY_FIXTURE_MANAGER@@");
+        var fixtureVt = FindPrimary(".?AVFIXTURE@sicomps@@");
 
         var tableVts = new Dictionary<ulong, string>();
         if (personTblVt is not null) tableVts[personTblVt.VtableAddress] = "PERSON";
@@ -374,6 +378,8 @@ public static class Fm27AutoCalibrator
         if (nationTblVt is not null) tableVts[nationTblVt.VtableAddress] = "NATION";
         if (stadiumTblVt is not null) tableVts[stadiumTblVt.VtableAddress] = "STADIUM";
         if (teamTblVt is not null) tableVts[teamTblVt.VtableAddress] = "TEAM";
+        if (tacticsMgrVt is not null) tableVts[tacticsMgrVt.VtableAddress] = "TACTICS_MANAGER";
+        if (playFixtureMgrVt is not null) tableVts[playFixtureMgrVt.VtableAddress] = "PLAY_FIXTURE_MANAGER";
 
         var discoveredTables = DiscoverDatabaseTables(mem, sections, tableVts);
 
@@ -477,6 +483,10 @@ public static class Fm27AutoCalibrator
             ["compVtableRva"] = $"0x{(compVt?.VtableRva ?? 0u):X}",
             ["stadiumVtableRva"] = $"0x{(stadiumVt?.VtableRva ?? 0u):X}",
             ["contractVtableRva"] = $"0x{(contractVt?.VtableRva ?? 0u):X}",
+            ["tacticsManagerRva"] = $"0x{(discoveredTables.TryGetValue("TACTICS_MANAGER", out var tmt) ? tmt.RootRva : 0u):X}",
+            ["preparedTacticsVtableRva"] = $"0x{(preparedTacticsVt?.VtableRva ?? 0u):X}",
+            ["playFixtureManagerRva"] = $"0x{(discoveredTables.TryGetValue("PLAY_FIXTURE_MANAGER", out var pft) ? pft.RootRva : 0u):X}",
+            ["fixtureVtableRva"] = $"0x{(fixtureVt?.VtableRva ?? 0u):X}",
         };
         root["builds"] = new JsonArray { (JsonNode)buildObj };
         return root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });

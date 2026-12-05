@@ -430,6 +430,38 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void ClassifyFormationFromMasksIdentifiesAllKeyFormations()
+    {
+        Assert.Equal("4-2-3-1", Fm27LiveSession.ClassifyFormationFromMasks([0x0001, 0x0004, 0x0010, 0x0010, 0x0008, 0x0080, 0x2000, 0x0080, 0x0800, 0x1000, 0x4000]));
+        Assert.Equal("3-4-3", Fm27LiveSession.ClassifyFormationFromMasks([0x0001, 0x0010, 0x0010, 0x0010, 0x0020, 0x0400, 0x0400, 0x0040, 0x0800, 0x4000, 0x1000]));
+        Assert.Equal("4-3-3", Fm27LiveSession.ClassifyFormationFromMasks([0x0001, 0x0004, 0x0010, 0x0010, 0x0008, 0x0080, 0x0400, 0x0400, 0x0800, 0x1000, 0x4000]));
+        Assert.Equal("4-4-2", Fm27LiveSession.ClassifyFormationFromMasks([0x0001, 0x0004, 0x0010, 0x0010, 0x0008, 0x0100, 0x0400, 0x0400, 0x0200, 0x4000, 0x4000]));
+        Assert.Equal("5-3-2", Fm27LiveSession.ClassifyFormationFromMasks([0x0001, 0x0004, 0x0010, 0x0010, 0x0010, 0x0008, 0x0080, 0x0400, 0x0400, 0x4000, 0x4000]));
+        Assert.Equal("4-1-2-1-2 Narrow", Fm27LiveSession.ClassifyFormationFromMasks([0x0001, 0x0004, 0x0010, 0x0010, 0x0008, 0x0080, 0x0400, 0x0400, 0x2000, 0x4000, 0x4000]));
+    }
+
+    [Fact]
+    public void WorkspaceStateSyncsLiveTacticAndNextOpponent()
+    {
+        var world = SandboxWorldGenerator.Create();
+        var userClub = world.Clubs.First(c => c.IsUserControlled);
+        var nextOpp = world.Clubs.Where(c => c.Id != userClub.Id).OrderBy(c => c.Reputation).First();
+
+        world.UserActiveFormation = "4-2-3-1";
+        world.UserActiveTacticName = "GYR - BEAST 4231 FM27";
+        world.UserActivePresetFourCc = "EGEG";
+        world.UserActiveMentalityIndex = 5;
+        world.NextOpponentClubId = nextOpp.Id;
+        world.NextMatchIsHome = true;
+
+        using var state = new WorkspaceState(world);
+        Assert.Equal("4-2-3-1", state.SelectedFormationName);
+        Assert.Equal(TacticalPresetKind.Gegenpress, state.SelectedPreset);
+        Assert.Equal(TeamMentality.Attacking, state.SelectedMentality);
+        Assert.Equal(nextOpp.Id, state.OpponentClubId);
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

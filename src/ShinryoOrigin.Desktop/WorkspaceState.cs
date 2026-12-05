@@ -17,7 +17,7 @@ public sealed class WorkspaceState : IDisposable
     public ShortlistVault ShortlistVault { get; } = new();
     public UserPreferences Preferences { get; } = UserPreferences.Load();
 
-    public string SelectedFormationName { get; set; } = "3-4-3";
+    public string SelectedFormationName { get; set; } = "4-2-3-1";
     public TacticalPresetKind SelectedPreset { get; set; } = TacticalPresetKind.Balanced;
     public TeamMentality SelectedMentality { get; set; } = TeamMentality.Positive;
     public bool OptimizeRolesPerSlot { get; set; }
@@ -97,16 +97,49 @@ public sealed class WorkspaceState : IDisposable
         ApplyLiveWorld(next, world);
     }
 
+    static TacticalPresetKind? MapPresetFourCc(string? fourCc) => fourCc?.ToUpperInvariant() switch
+    {
+        "TNOC" => TacticalPresetKind.ControlPossession,
+        "EGEG" => TacticalPresetKind.Gegenpress,
+        "IKIT" => TacticalPresetKind.TikiTaka,
+        "TREV" => TacticalPresetKind.VerticalTikiTaka,
+        "GNIW" => TacticalPresetKind.WingPlay,
+        "TUOR" => TacticalPresetKind.RouteOne,
+        "IULF" => TacticalPresetKind.FluidCounterAttack,
+        "ERID" => TacticalPresetKind.DirectCounterAttack,
+        "ETAC" => TacticalPresetKind.Catenaccio,
+        "KRAP" => TacticalPresetKind.ParkTheBus,
+        "LLUN" => TacticalPresetKind.Balanced,
+        _ => null,
+    };
+
     void SelectDefaultClubsFromWorld()
     {
         var userClub = World.Clubs.FirstOrDefault(c => c.IsUserControlled) ?? World.Clubs.FirstOrDefault();
         SelectedClubId = userClub?.Id ?? 0;
-        OpponentClubId = World.Clubs
-            .Where(c => c.Id != SelectedClubId && userClub is not null && !string.IsNullOrWhiteSpace(userClub.CompetitionName)
-                        && string.Equals(c.CompetitionName, userClub.CompetitionName, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(c => c.Reputation)
-            .FirstOrDefault()?.Id
-            ?? World.Clubs.FirstOrDefault(c => c.Id != SelectedClubId)?.Id;
+
+        if (!string.IsNullOrWhiteSpace(World.UserActiveFormation))
+            SelectedFormationName = World.UserActiveFormation!;
+        if (MapPresetFourCc(World.UserActivePresetFourCc) is { } mappedPreset)
+            SelectedPreset = mappedPreset;
+        if (World.UserActiveMentalityIndex is >= 0 and <= 6 && Enum.IsDefined(typeof(TeamMentality), World.UserActiveMentalityIndex.Value))
+            SelectedMentality = (TeamMentality)World.UserActiveMentalityIndex.Value;
+
+        if (World.NextOpponentClubId is { } nextOppId
+            && nextOppId != SelectedClubId
+            && World.Clubs.Any(c => c.Id == nextOppId))
+        {
+            OpponentClubId = nextOppId;
+        }
+        else
+        {
+            OpponentClubId = World.Clubs
+                .Where(c => c.Id != SelectedClubId && userClub is not null && !string.IsNullOrWhiteSpace(userClub.CompetitionName)
+                            && string.Equals(c.CompetitionName, userClub.CompetitionName, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(c => c.Reputation)
+                .FirstOrDefault()?.Id
+                ?? World.Clubs.FirstOrDefault(c => c.Id != SelectedClubId)?.Id;
+        }
     }
 
     public void NotifyTacticsChanged() => TacticsStateChanged?.Invoke();

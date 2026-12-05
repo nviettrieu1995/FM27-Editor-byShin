@@ -224,6 +224,12 @@ public sealed class WorldSnapshot
     public DateOnly GameDate { get; set; } = new(2026, 8, 15);
     public string SourceLabel { get; set; } = "Sandbox";
     public bool IsLiveProcess { get; set; }
+    public string? UserActiveTacticName { get; set; }
+    public string? UserActiveFormation { get; set; }
+    public string? UserActivePresetFourCc { get; set; }
+    public int? UserActiveMentalityIndex { get; set; }
+    public int? NextOpponentClubId { get; set; }
+    public bool? NextMatchIsHome { get; set; }
     public List<PlayerEntity> Players { get; } = [];
     public List<ClubEntity> Clubs { get; } = [];
     public List<StaffEntity> Staff { get; } = [];

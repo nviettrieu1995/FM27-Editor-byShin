@@ -32,6 +32,7 @@ public sealed class TacticsRatingView : UserControl
     readonly ComboBox _oppPresetBox = new() { MinWidth = 106, MaxWidth = 128, Height = 28 };
     readonly ContentControl _myCrestHost = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly ContentControl _oppCrestHost = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly Border _oppPill = OriginTheme.Pill("", OriginTheme.AccentAmber, 10);
 
     readonly TabControl _tabs = new();
     readonly Border _setupBar = new();
@@ -84,6 +85,7 @@ public sealed class TacticsRatingView : UserControl
             _toggleSetupBtn.Content = _optionsStrip.IsVisible ? Loc.T("Hide options", "Ẩn tùy chọn") : Loc.T("Setup", "Thiết lập");
             _vaultToggleBtn.Content = Loc.T("Offline Tactic Vault", "Thư viện chiến thuật nội bộ");
             _exportDossierBtn.Content = Loc.T("Export Dossier (.md)", "Xuất báo cáo (.md)");
+            UpdateOpponentPillText();
         });
 
         _myClubBox.SelectionChanged += (_, _) => { if (!_suppress && _myClubBox.SelectedItem is ClubEntity c) { _state.SelectedClubId = c.Id; _state.PinnedStarters.Clear(); _state.NotifyTacticsChanged(); } };
@@ -92,7 +94,7 @@ public sealed class TacticsRatingView : UserControl
         _myMentalityBox.SelectionChanged += (_, _) => { if (!_suppress && _myMentalityBox.SelectedItem is TeamMentality m) { _state.SelectedMentality = m; _state.NotifyTacticsChanged(); } };
         _optRoleCheck.IsCheckedChanged += (_, _) => { if (!_suppress) { _state.OptimizeRolesPerSlot = _optRoleCheck.IsChecked == true; _state.NotifyTacticsChanged(); } };
 
-        _oppClubBox.SelectionChanged += (_, _) => { if (!_suppress && _oppClubBox.SelectedItem is ClubEntity c) { _state.OpponentClubId = c.Id; RefreshAll(); } };
+        _oppClubBox.SelectionChanged += (_, _) => { if (!_suppress && _oppClubBox.SelectedItem is ClubEntity c) { _state.OpponentClubId = c.Id; UpdateOpponentPillText(); RefreshAll(); } };
         _oppFormationBox.SelectionChanged += (_, _) => { if (!_suppress) RefreshAll(); };
         _oppPresetBox.SelectionChanged += (_, _) => { if (!_suppress) RefreshAll(); };
 
@@ -120,7 +122,7 @@ public sealed class TacticsRatingView : UserControl
             Children =
             {
                 _oppCrestHost,
-                OriginTheme.Pill(Loc.T("OPP", "ĐỐI THỦ"), OriginTheme.AccentAmber, 10),
+                _oppPill,
                 _oppClubBox, _oppFormationBox, _oppPresetBox,
             },
         };
@@ -188,6 +190,17 @@ public sealed class TacticsRatingView : UserControl
         };
     }
 
+    void UpdateOpponentPillText()
+    {
+        if (_oppPill.Child is not TextBlock tb) return;
+        bool isNextMatch = _state.World.NextOpponentClubId is { } nextId && _state.OpponentClubId == nextId;
+        tb.Text = isNextMatch
+            ? (_state.World.NextMatchIsHome == true
+                ? Loc.T("NEXT MATCH (H)", "TRẬN TỚI (SÂN NHÀ)")
+                : Loc.T("NEXT MATCH (A)", "TRẬN TỚI (SÂN KHÁCH)"))
+            : Loc.T("OPP", "ĐỐI THỦ");
+    }
+
     public void RefreshAll()
     {
         bool vi = Loc.IsVi;
@@ -203,8 +216,7 @@ public sealed class TacticsRatingView : UserControl
             _optRoleCheck.IsChecked = _state.OptimizeRolesPerSlot;
 
             _oppClubBox.ItemsSource = pickerClubs;
-            if (_oppClubBox.SelectedItem is null || !pickerClubs.Contains(_oppClubBox.SelectedItem))
-                _oppClubBox.SelectedItem = _state.OpponentClub;
+            _oppClubBox.SelectedItem = _state.OpponentClub;
             if (_oppFormationBox.SelectedItem is null) _oppFormationBox.SelectedItem = "4-2-3-1";
             if (_oppPresetBox.SelectedItem is null) _oppPresetBox.SelectedItem = TacticalPresetKind.Gegenpress;
         }
@@ -212,6 +224,7 @@ public sealed class TacticsRatingView : UserControl
         {
             _suppress = false;
         }
+        UpdateOpponentPillText();
 
         var myClub = _state.TargetClub;
         if (myClub is null)
@@ -264,7 +277,15 @@ public sealed class TacticsRatingView : UserControl
             Children =
             {
                 new TextBlock { Text = myClub.Name, FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = $"{mySum.FormationName} · {TacticalPresets.NameOf(mySum.Preset, vi)}", FontSize = 12.5, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock
+                {
+                    Text = myClub.IsUserControlled && !string.IsNullOrWhiteSpace(_state.World.UserActiveTacticName)
+                        ? $"{mySum.FormationName} · {TacticalPresets.NameOf(mySum.Preset, vi)} · {_state.World.UserActiveTacticName}"
+                        : $"{mySum.FormationName} · {TacticalPresets.NameOf(mySum.Preset, vi)}",
+                    FontSize = 12.5,
+                    Foreground = OriginTheme.TextMuted,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                },
                 new TextBlock
                 {
                     Text = oppClub is null ? $"{TacticalPresets.MentalityName(mySum.Mentality, vi)}" : $"{myClub.ShortName} {mySum.OverallScore:0.0} — {oppSum.OverallScore:0.0} {oppClub.ShortName}",
