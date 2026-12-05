@@ -159,7 +159,9 @@ public static class OriginTheme
         btn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
         btn.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)));
         btn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
-        btn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 6)));
+        btn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 4)));
+        btn.Setters.Add(new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+        btn.Setters.Add(new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center));
         btn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeBody));
         btn.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.Medium));
         styles.Add(btn);
@@ -182,7 +184,9 @@ public static class OriginTheme
         ghostBtn.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)));
         ghostBtn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextSecondary));
         ghostBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
-        ghostBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(10, 6)));
+        ghostBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(10, 3)));
+        ghostBtn.Setters.Add(new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+        ghostBtn.Setters.Add(new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center));
         styles.Add(ghostBtn);
 
         var ghostHover = new Style(x => x.OfType<Button>().Class("ghost").Class(":pointerover"));
@@ -236,6 +240,8 @@ public static class OriginTheme
         navBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         navBtn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextSecondary));
         navBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 8)));
+        navBtn.Setters.Add(new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Left));
+        navBtn.Setters.Add(new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center));
         navBtn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeBody));
         styles.Add(navBtn);
 
@@ -253,7 +259,9 @@ public static class OriginTheme
 
         var chipBtn = new Style(x => x.OfType<Button>().Class("chip"));
         chipBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(14)));
-        chipBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(11, 4)));
+        chipBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(11, 2)));
+        chipBtn.Setters.Add(new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+        chipBtn.Setters.Add(new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center));
         chipBtn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeXs));
         chipBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
         chipBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
@@ -348,7 +356,8 @@ public static class OriginTheme
         textBox.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         textBox.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
         textBox.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
-        textBox.Setters.Add(new Setter(Layoutable.MinHeightProperty, 34.0));
+        textBox.Setters.Add(new Setter(TextBox.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+        textBox.Setters.Add(new Setter(Layoutable.MinHeightProperty, 30.0));
         styles.Add(textBox);
 
         foreach (var sel in new[]
@@ -371,14 +380,14 @@ public static class OriginTheme
         combo.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         combo.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
         combo.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
-        combo.Setters.Add(new Setter(Layoutable.MinHeightProperty, 34.0));
+        combo.Setters.Add(new Setter(Layoutable.MinHeightProperty, 30.0));
         styles.Add(combo);
 
         var nud = new Style(x => x.OfType<NumericUpDown>());
         nud.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         nud.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
         nud.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
-        nud.Setters.Add(new Setter(Layoutable.MinHeightProperty, 34.0));
+        nud.Setters.Add(new Setter(Layoutable.MinHeightProperty, 30.0));
         styles.Add(nud);
     }
 

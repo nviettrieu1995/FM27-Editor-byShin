@@ -127,14 +127,21 @@ public sealed class RegenLabView : UserControl
     {
         GoldenGenScope ggScope = GoldenGenScope.Club;
         var ggScopeWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var clubList = clubs.ToList();
+        if (_state.TargetClub is { } tcClub && clubList.All(c => c.Id != tcClub.Id))
+            clubList.Insert(0, tcClub);
+        var selectedClub = clubList.FirstOrDefault(c => c.Id == _state.TargetClub?.Id) ?? clubList.FirstOrDefault();
+
+        var clubTpl = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
+            new TextBlock { Text = c is null ? "" : $"{c.Name} ({c.NationName})", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         var ggClubCombo = new ComboBox
         {
-            ItemsSource = clubs,
-            SelectedItem = _state.TargetClub ?? clubs.FirstOrDefault(),
+            ItemsSource = clubList,
+            SelectedItem = selectedClub,
             MinWidth = 220,
             Height = 32,
-            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
-                new TextBlock { Text = c is null ? "" : $"{c.Name} ({c.NationName})" }),
+            ItemTemplate = clubTpl,
+            SelectionBoxItemTemplate = clubTpl,
         };
         var ggNationCombo = new ComboBox
         {
@@ -158,14 +165,16 @@ public sealed class RegenLabView : UserControl
             WonderkidTier.B,
             WonderkidTier.C,
         };
+        var tierTpl = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
+            new TextBlock { Text = v is WonderkidTier wt ? WonderkidTierCatalog.Get(wt).LabelVi : v?.ToString() ?? "", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         var ggTierCombo = new ComboBox
         {
             ItemsSource = tierChoices,
             SelectedIndex = 0,
             MinWidth = 170,
             Height = 32,
-            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
-                new TextBlock { Text = v is WonderkidTier wt ? WonderkidTierCatalog.Get(wt).LabelVi : v?.ToString() ?? "" }),
+            ItemTemplate = tierTpl,
+            SelectionBoxItemTemplate = tierTpl,
         };
 
         var ggOptPers = new CheckBox { Content = Loc.T("Pro Personality & Hidden", "Tối ưu Tính cách ẩn"), IsChecked = true };
