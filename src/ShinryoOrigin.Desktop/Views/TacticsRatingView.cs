@@ -232,7 +232,7 @@ public sealed class TacticsRatingView : UserControl
         if (myClub is null) return;
         var oppClub = _oppClubBox.SelectedItem as ClubEntity ?? _state.OpponentClub;
         _myCrestHost.Content = new ClubCrestControl(myClub, 24);
-        _oppCrestHost.Content = oppClub is not null ? new ClubCrestControl(oppClub, 24) : new ClubCrestControl(0, "Benchmark", "AVG", 24);
+        _oppCrestHost.Content = oppClub is not null ? new ClubCrestControl(oppClub, 24) : new ClubCrestControl(0, Loc.T("Benchmark", "Chuẩn giải"), "AVG", 24);
 
         var myForm = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
         var oppForm = FormationCatalog.FindOrDefault(_oppFormationBox.SelectedItem as string);
@@ -345,7 +345,7 @@ public sealed class TacticsRatingView : UserControl
         AddCmpRow(Loc.T("XI Mental", "Tinh thần XI"), mySum.XiMentalAvg, oppSum.XiMentalAvg);
         AddCmpRow(Loc.T("XI Physical", "Thể chất XI"), mySum.XiPhysicalAvg, oppSum.XiPhysicalAvg);
 
-        var cmpCard = OriginTheme.Card($"{myClub.Name} vs {oppClub?.Name ?? "Benchmark"}", cmpStack);
+        var cmpCard = OriginTheme.Card($"{myClub.Name} vs {oppClub?.Name ?? Loc.T("Benchmark", "Chuẩn giải")}", cmpStack);
 
         var pitch = new TacticalPitchControl(325);
         pitch.RenderAssignments(mySum.Picks, -1, null, true);
@@ -456,7 +456,7 @@ public sealed class TacticsRatingView : UserControl
     Control BuildHeadToHeadTab(ClubEntity myClub, ClubEntity? oppClub, TacticalReviewSummary mySum, TacticalReviewSummary oppSum, bool vi)
     {
         double overallDelta = mySum.OverallScore - oppSum.OverallScore;
-        string oppName = oppClub?.Name ?? "League Benchmark";
+        string oppName = oppClub?.Name ?? Loc.T("League Benchmark", "Trung bình giải đấu");
         string oppShort = oppClub?.ShortName ?? "AVG";
 
         var banner = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), ColumnSpacing = 12 };
@@ -955,7 +955,7 @@ public sealed class TacticsRatingView : UserControl
                         Children =
                         {
                             new ClubCrestControl(myClub, 16),
-                            new TextBlock { Text = $"{p.PrimaryPositionCode()} · {p.ClubName} · {p.AgeAt(_state.World.GameDate)}y · CA {p.Ca} / PA {p.Pa}", FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                            new TextBlock { Text = $"{p.PrimaryPositionCode()} · {p.ClubName} · {p.AgeAt(_state.World.GameDate)}{(vi ? "t" : "y")} · CA {p.Ca} / PA {p.Pa}", FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
                         },
                     },
                 },
@@ -1372,7 +1372,7 @@ public sealed class TacticsRatingView : UserControl
 
         void ReloadList() => list.ItemsSource = _state.TacticVault.List();
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<StoredTacticEntry>((t, _) =>
-            t is null ? new TextBlock() : new TextBlock { Text = $"{t.Title} · {t.Formation} · {t.Preset} ({t.Notes.Count} notes)", Foreground = OriginTheme.TextPrimary });
+            t is null ? new TextBlock() : new TextBlock { Text = $"{t.Title} · {t.Formation} · {t.Preset} ({t.Notes.Count} {Loc.T("notes", "ghi chú")})", Foreground = OriginTheme.TextPrimary });
 
         var saveBtn = new Button { Content = Loc.T("Save Current Tactic", "Lưu chiến thuật hiện tại"), Height = 30, Classes = { "accent" } };
         saveBtn.Click += (_, _) =>

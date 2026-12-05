@@ -2,6 +2,24 @@ using ShinryoOrigin.Core.Domain;
 
 namespace ShinryoOrigin.Core.Memory;
 
+/// <summary>Thrown when game_plugin.dll is detected in RAM but no local calibrated profile matches its PE build yet.</summary>
+public sealed class Fm27ProfileMissingException : InvalidOperationException
+{
+    public uint PeTimestamp { get; }
+    public uint ModuleSize { get; }
+    public string SectionSummary { get; }
+    public string UserProfilePath { get; }
+
+    public Fm27ProfileMissingException(uint peTimestamp, uint moduleSize, string sectionSummary, string userProfilePath)
+        : base($"Detected FM27 module (PE 0x{peTimestamp:X8}, Size 0x{moduleSize:X}). No local calibrated profile found at {userProfilePath}.")
+    {
+        PeTimestamp = peTimestamp;
+        ModuleSize = moduleSize;
+        SectionSummary = sectionSummary;
+        UserProfilePath = userProfilePath;
+    }
+}
+
 /// <summary>Clean-room reader & live patcher for FM27 Win64 process memory using <see cref="Fm27BuildCatalog"/>.</summary>
 public sealed class Fm27LiveSession : IDisposable
 {
@@ -26,9 +44,7 @@ public sealed class Fm27LiveSession : IDisposable
         {
             var sections = Fm27RuntimeScanner.ReadPeSections(channel);
             string secList = string.Join(", ", sections.Select(s => $"{s.Name}@0x{s.VirtualAddress:X}"));
-            throw new InvalidOperationException(
-                $"Detected FM27 module (PE 0x{channel.PeTimestamp:X8}, Size 0x{channel.ModuleSize:X}, Sections: [{secList}]). " +
-                $"Because ShinryoFM27-Origin ships zero third-party offset tables, add your measured build profile to: {Fm27RuntimeScanner.UserProfilePath}");
+            throw new Fm27ProfileMissingException(channel.PeTimestamp, channel.ModuleSize, secList, Fm27RuntimeScanner.UserProfilePath);
         }
         return new Fm27LiveSession(channel, catalog, matched);
     }

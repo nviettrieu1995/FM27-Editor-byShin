@@ -209,7 +209,7 @@ public sealed class SquadBuilderView : UserControl
                 Children =
                 {
                     new TextBlock { Text = item.Player.DisplayName, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                    new TextBlock { Text = $"{item.Player.PrimaryPositionCode()} · {item.Player.AgeAt(_state.World.GameDate)}y", FontSize = 11, Foreground = OriginTheme.TextMuted },
+                    new TextBlock { Text = $"{item.Player.PrimaryPositionCode()} · {item.Player.AgeAt(_state.World.GameDate)}{(Loc.IsVi ? "t" : "y")}", FontSize = 11, Foreground = OriginTheme.TextMuted },
                 },
             };
             Grid.SetColumn(infoStack, 1);
@@ -440,7 +440,7 @@ public sealed class SquadBuilderView : UserControl
                 _state.CustomSlotRoles,
                 _state.PinnedStarters);
 
-            _summaryHeader.Text = $"XI: {_currentSummary.OverallScore:0.0} ({_currentSummary.Grade}) · {formation.Name}";
+            _summaryHeader.Text = $"{Loc.T("XI", "Đội hình")}: {_currentSummary.OverallScore:0.0} ({_currentSummary.Grade}) · {formation.Name}";
             foreach (var (fname, fb) in _quickFormationBtns)
             {
                 fb.Classes.Clear();
@@ -497,7 +497,7 @@ public sealed class SquadBuilderView : UserControl
             if (activePick.Starter is { } starter)
             {
                 _slotPortraitHost.Content = new PlayerPortraitControl(starter, OriginTheme.ScoreBrush(activePick.StarterScore), 46, showPositionBadge: true);
-                _slotSubHeader.Text = $"{starter.ClubName} · {starter.AgeAt(_state.World.GameDate)}y · CA {starter.Ca} / PA {starter.Pa}";
+                _slotSubHeader.Text = $"{starter.ClubName} · {starter.AgeAt(_state.World.GameDate)}{(Loc.IsVi ? "t" : "y")} · CA {starter.Ca} / PA {starter.Pa}";
             }
             else
             {
@@ -579,7 +579,7 @@ public sealed class SquadBuilderView : UserControl
                         new PlayerPortraitControl(p, OriginTheme.ScoreBrush(score), 20, showPositionBadge: false),
                         new TextBlock
                         {
-                            Text = $"{p.DisplayName} ({score:0.0} · {age}y)",
+                            Text = $"{p.DisplayName} ({score:0.0} · {age}{(Loc.IsVi ? "t" : "y")})",
                             VerticalAlignment = VerticalAlignment.Center,
                         },
                     },

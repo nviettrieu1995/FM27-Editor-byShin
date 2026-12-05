@@ -37,6 +37,19 @@ public sealed class LiveToolsView : UserControl
         RefreshAll();
         _state.Ledger.Changed += RefreshAll;
         _state.WorldReloaded += RefreshAll;
+        AttachedToVisualTree += (_, _) =>
+        {
+            MediaAssetResolver.AssetsIndexed += RefreshAll;
+            RefreshAll();
+        };
+        DetachedFromVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed -= RefreshAll;
+    }
+
+    public void SetDetectedModuleHint(uint peTimestamp, uint moduleSize, string sectionSummary)
+    {
+        _scanLogBox.Text = Loc.T(
+            $"Detected live FM27 module:\n• PE Timestamp: 0x{peTimestamp:X8}\n• Image Size: 0x{moduleSize:X}\n• Sections: {sectionSummary}\n\nNext step: Enter your current in-game date (YYYY-MM-DD) above and click 'Run Runtime PE/RTTI Scan' to generate a local profile.",
+            $"Đã phát hiện FM27 đang chạy trong RAM:\n• PE Timestamp: 0x{peTimestamp:X8}\n• Kích thước module: 0x{moduleSize:X}\n• Các vùng bộ nhớ: {sectionSummary}\n\nBước tiếp theo: Nhập ngày hiện tại trong save game (VD: 2026-09-12) vào ô phía trên rồi bấm 'Quét PE32+ / MSVC RTTI trực tiếp' để tự động lập hồ sơ cục bộ.");
     }
 
     void BuildUi()
@@ -232,16 +245,17 @@ public sealed class LiveToolsView : UserControl
         _ledgerList.IsVisible = _state.Ledger.PendingCount > 0;
 
         bool isLive = _state.LiveSession is not null;
-        bool hasGfx = !string.IsNullOrWhiteSpace(MediaAssetResolver.CustomDirectory) && Directory.Exists(MediaAssetResolver.CustomDirectory);
+        var gfxRoots = MediaAssetResolver.SearchRoots();
+        bool hasGfx = gfxRoots.Count > 0 || MediaAssetResolver.IndexedFaceCount > 0 || MediaAssetResolver.IndexedLogoCount > 0;
         _kpiStrip.Children.Clear();
         _kpiStrip.Children.Add(OriginTheme.KpiTile(
             Loc.T("Connection Mode", "Trạng thái kết nối"),
-            isLive ? Loc.T("Live RAM", "Live RAM") : "Sandbox Demo",
+            isLive ? Loc.T("Live RAM", "RAM Trực tiếp") : Loc.T("Sandbox Demo", "Dữ liệu Demo"),
             isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
             Loc.T("Target: game_plugin.dll", "Mục tiêu: game_plugin.dll")));
         var kProf = OriginTheme.KpiTile(
             Loc.T("Memory Profile", "Hồ sơ bộ nhớ"),
-            exists ? Loc.T("Custom Loaded", "Đã nạp hồ sơ") : "Clean-Room",
+            exists ? Loc.T("Custom Loaded", "Đã nạp hồ sơ") : Loc.T("Clean-Room", "Sạch bản quyền"),
             exists ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
             exists ? Loc.T("User-calibrated offsets", "Đã hiệu chuẩn cục bộ") : Loc.T("Zero bundled offsets", "Không chứa offset ngoài"));
         Grid.SetColumn(kProf, 1);
@@ -255,9 +269,9 @@ public sealed class LiveToolsView : UserControl
         _kpiStrip.Children.Add(kFrz);
         var kGfx = OriginTheme.KpiTile(
             Loc.T("FM Graphics Pack", "Gói ảnh & Logo FM"),
-            hasGfx ? Loc.T("Linked", "Đã liên kết") : Loc.T("Auto / Vector", "Tự động / Vector"),
+            hasGfx ? Loc.T("FM27 Linked", "Đã nhận Graphics") : Loc.T("Vector Mode", "Chế độ Vector"),
             hasGfx ? OriginTheme.AccentEmerald : OriginTheme.AccentViolet,
-            hasGfx ? MediaAssetResolver.CustomDirectory : Loc.T("Vector studio fallback", "Chân dung studio vector"));
+            MediaAssetResolver.SummaryText(Loc.IsVi));
         Grid.SetColumn(kGfx, 3);
         _kpiStrip.Children.Add(kGfx);
     }
@@ -309,7 +323,7 @@ public sealed class LiveToolsView : UserControl
             p.MatchSharpness = 10000;
             p.Jadedness = 0;
             ulong addr = p.Address >= 0x10000 && abi is not null ? p.Address + abi.PlayerCondition : (ulong)(0x100000 + p.Id);
-            _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, addr, TransactionLedger.Int16Bytes(10000), "Condition=100%"));
+            _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, addr, TransactionLedger.Int16Bytes(10000), Loc.T("Condition 100%", "Thể lực 100%")));
         }
         _freezeStatus.Text = Loc.T($"Frozen {squad.Length} players.", $"Đã thêm {squad.Length} cầu thủ vào Freezer.");
         _state.NotifyToast(Loc.T($"Frozen {squad.Length} squad players at 100% fit.", $"Đã đóng băng {squad.Length} cầu thủ CLB ở mức 100% thể lực."));

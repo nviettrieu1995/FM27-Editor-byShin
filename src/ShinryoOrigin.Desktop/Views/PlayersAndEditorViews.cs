@@ -71,6 +71,8 @@ public sealed class PlayersBrowserView : UserControl
         _posFilter.ItemsSource = new object[] { Loc.T("All Positions", "Mọi vị trí") }
             .Concat(Enum.GetValues<PositionSlot>().Cast<object>())
             .ToArray();
+        _posFilter.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
+            new TextBlock { Text = v is PositionSlot ps ? Loc.PositionLabel(ps) : v?.ToString() ?? "" });
         _posFilter.SelectedIndex = 0;
 
         _massActionBox.ItemsSource = Enum.GetValues<MassEditActionKind>();

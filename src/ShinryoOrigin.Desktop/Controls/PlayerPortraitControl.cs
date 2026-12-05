@@ -72,7 +72,12 @@ public sealed class PlayerPortraitControl : Control
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
         ClipToBounds = true;
+
+        AttachedToVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
+        DetachedFromVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
     }
+
+    void OnAssetsIndexed() => InvalidateVisual();
 
     public override void Render(DrawingContext context)
     {

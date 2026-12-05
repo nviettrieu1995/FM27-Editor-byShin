@@ -46,7 +46,7 @@ public sealed class ClubsAndWorldView : UserControl
                 Children =
                 {
                     new TextBlock { Text = c.Name, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                    new TextBlock { Text = $"{c.CompetitionName} · Rep {c.Reputation}", FontSize = 11, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = $"{c.CompetitionName} · {Loc.T($"Rep {c.Reputation}", $"Danh tiếng {c.Reputation}")}", FontSize = 11, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
                 },
             };
             Grid.SetColumn(sp, 1);
@@ -294,12 +294,12 @@ public sealed class ClubsAndWorldView : UserControl
             compTop3.Children.Clear();
             int ci = 0;
             foreach (var c in _state.World.Competitions.OrderByDescending(x => x.Reputation).Take(3))
-                compTop3.Children.Add(MiniLeaderTile($"#{++ci}", c.Name, $"Rep {c.Reputation}", OriginTheme.AccentCyan));
+                compTop3.Children.Add(MiniLeaderTile($"#{++ci}", c.Name, Loc.T($"Rep {c.Reputation}", $"DT {c.Reputation}"), OriginTheme.AccentCyan));
 
             natTop3.Children.Clear();
             int ni = 0;
             foreach (var n in _state.World.Nations.OrderByDescending(x => x.YouthRating).Take(3))
-                natTop3.Children.Add(MiniLeaderTile($"#{++ni}", n.Name, $"Youth {n.YouthRating}", OriginTheme.AccentEmerald));
+                natTop3.Children.Add(MiniLeaderTile($"#{++ni}", n.Name, Loc.T($"Youth {n.YouthRating}", $"Trẻ {n.YouthRating}"), OriginTheme.AccentEmerald));
 
             stadTop3.Children.Clear();
             int si = 0;
@@ -643,7 +643,9 @@ public sealed class ScoutingHubView : UserControl
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Asking €", "Giá €"), Binding = new Binding("Price"), Width = new DataGridLength(78) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding("Verdict"), Width = new DataGridLength(1.2, DataGridLengthUnitType.Star), MinWidth = 220 });
 
-        var posCombo = new ComboBox { ItemsSource = Enum.GetValues<PositionSlot>(), SelectedItem = PositionSlot.Striker, MinWidth = 135, Height = 30 };
+        var posCombo = new ComboBox { ItemsSource = Enum.GetValues<PositionSlot>(), SelectedItem = PositionSlot.Striker, MinWidth = 155, Height = 30 };
+        posCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
+            new TextBlock { Text = v is PositionSlot ps ? Loc.PositionLabel(ps) : v?.ToString() ?? "" });
         var roleCombo = new ComboBox { ItemsSource = RoleCatalog.ForSlot(PositionSlot.Striker), SelectedIndex = 0, MinWidth = 205, Height = 30 };
         roleCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RoleDefinition>((r, _) => new TextBlock { Text = r?.DisplayName(Loc.IsVi) ?? "" });
         var maxPriceBox = new NumericUpDown

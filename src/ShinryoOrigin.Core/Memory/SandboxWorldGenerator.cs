@@ -34,27 +34,27 @@ public static class SandboxWorldGenerator
 
         var blueprints = new ClubBlueprint[]
         {
-            new(1101, "Milan", "ACM", "Serie A", "Italy", 90, 95_000_000, 62_000_000, 72500, 1899, "San Siro", 75817, IsUser: true),
-            new(1102, "Inter", "INT", "Serie A", "Italy", 89, 88_000_000, 54_000_000, 72800, 1908, "Giuseppe Meazza", 75817),
-            new(1103, "Napoli", "NAP", "Serie A", "Italy", 85, 72_000_000, 48_000_000, 51200, 1926, "Diego Armando Maradona", 54726),
-            new(1104, "Juventus", "JUV", "Serie A", "Italy", 86, 84_000_000, 50_000_000, 40500, 1897, "Allianz Stadium", 41507),
-            new(1105, "Atalanta", "ATA", "Serie A", "Italy", 84, 64_000_000, 38_000_000, 22800, 1907, "Gewiss Stadium", 24950),
-            new(1106, "AS Roma", "ROM", "Serie A", "Italy", 82, 52_000_000, 32_000_000, 62400, 1927, "Stadio Olimpico", 70634),
-            new(1107, "Lazio", "LAZ", "Serie A", "Italy", 80, 41_000_000, 25_000_000, 46200, 1900, "Stadio Olimpico", 70634),
-            new(1108, "Fiorentina", "FIO", "Serie A", "Italy", 79, 46_000_000, 28_000_000, 34200, 1926, "Artemio Franchi", 43147),
-            new(1109, "Bologna", "BOL", "Serie A", "Italy", 77, 36_000_000, 22_000_000, 28400, 1909, "Renato Dall'Ara", 36462),
-            new(1110, "Torino", "TOR", "Serie A", "Italy", 74, 29_000_000, 16_000_000, 23900, 1906, "Olimpico Grande Torino", 28177),
-            new(1111, "Como", "COM", "Serie A", "Italy", 73, 44_000_000, 30_000_000, 13200, 1907, "Giuseppe Sinigaglia", 13602),
-            new(1112, "Udinese", "UDI", "Serie A", "Italy", 71, 24_000_000, 14_000_000, 21500, 1896, "Bluenergy Stadium", 25144),
-            new(1113, "Genoa", "GEN", "Serie A", "Italy", 70, 21_000_000, 12_000_000, 31400, 1893, "Luigi Ferraris", 33205),
-            new(1114, "Sassuolo", "SAS", "Serie A", "Italy", 71, 26_000_000, 15_000_000, 16200, 1920, "Mapei Stadium", 21525),
-            new(1115, "Cagliari", "CAG", "Serie A", "Italy", 68, 17_000_000, 10_000_000, 15900, 1920, "Unipol Domus", 16416),
-            new(1116, "Parma", "PAR", "Serie A", "Italy", 70, 22_000_000, 14_000_000, 19600, 1913, "Ennio Tardini", 22352),
+            new(1099, "Milan", "ACM", "Serie A", "Italy", 90, 95_000_000, 62_000_000, 72500, 1899, "San Siro", 75817, IsUser: true),
+            new(1135, "Inter", "INT", "Serie A", "Italy", 89, 88_000_000, 54_000_000, 72800, 1908, "Giuseppe Meazza", 75817),
+            new(1150, "Napoli", "NAP", "Serie A", "Italy", 85, 72_000_000, 48_000_000, 51200, 1926, "Diego Armando Maradona", 54726),
+            new(1139, "Juventus", "JUV", "Serie A", "Italy", 86, 84_000_000, 50_000_000, 40500, 1897, "Allianz Stadium", 41507),
+            new(91105, "Atalanta", "ATA", "Serie A", "Italy", 84, 64_000_000, 38_000_000, 22800, 1907, "Gewiss Stadium", 24950),
+            new(91106, "AS Roma", "ROM", "Serie A", "Italy", 82, 52_000_000, 32_000_000, 62400, 1927, "Stadio Olimpico", 70634),
+            new(91107, "Lazio", "LAZ", "Serie A", "Italy", 80, 41_000_000, 25_000_000, 46200, 1900, "Stadio Olimpico", 70634),
+            new(91108, "Fiorentina", "FIO", "Serie A", "Italy", 79, 46_000_000, 28_000_000, 34200, 1926, "Artemio Franchi", 43147),
+            new(91109, "Bologna", "BOL", "Serie A", "Italy", 77, 36_000_000, 22_000_000, 28400, 1909, "Renato Dall'Ara", 36462),
+            new(91110, "Torino", "TOR", "Serie A", "Italy", 74, 29_000_000, 16_000_000, 23900, 1906, "Olimpico Grande Torino", 28177),
+            new(91111, "Como", "COM", "Serie A", "Italy", 73, 44_000_000, 30_000_000, 13200, 1907, "Giuseppe Sinigaglia", 13602),
+            new(91112, "Udinese", "UDI", "Serie A", "Italy", 71, 24_000_000, 14_000_000, 21500, 1896, "Bluenergy Stadium", 25144),
+            new(91113, "Genoa", "GEN", "Serie A", "Italy", 70, 21_000_000, 12_000_000, 31400, 1893, "Luigi Ferraris", 33205),
+            new(91114, "Sassuolo", "SAS", "Serie A", "Italy", 71, 26_000_000, 15_000_000, 16200, 1920, "Mapei Stadium", 21525),
+            new(91115, "Cagliari", "CAG", "Serie A", "Italy", 68, 17_000_000, 10_000_000, 15900, 1920, "Unipol Domus", 16416),
+            new(91116, "Parma", "PAR", "Serie A", "Italy", 70, 22_000_000, 14_000_000, 19600, 1913, "Ennio Tardini", 22352),
             // European benchmark clubs
-            new(2101, "Real Madrid", "RMA", "LaLiga", "Spain", 94, 210_000_000, 140_000_000, 79500, 1902, "Santiago Bernabéu", 83186),
-            new(2102, "Man Utd", "MUN", "Premier League", "England", 84, 130_000_000, 82_000_000, 73800, 1878, "Old Trafford", 74310),
-            new(2103, "Arsenal", "ARS", "Premier League", "England", 91, 165_000_000, 110_000_000, 60200, 1886, "Emirates Stadium", 60704),
-            new(2104, "Man City", "MCI", "Premier League", "England", 93, 240_000_000, 155_000_000, 53200, 1880, "Etihad Stadium", 53400),
+            new(1736, "Real Madrid", "RMA", "LaLiga", "Spain", 94, 210_000_000, 140_000_000, 79500, 1902, "Santiago Bernabéu", 83186),
+            new(680, "Man Utd", "MUN", "Premier League", "England", 84, 130_000_000, 82_000_000, 73800, 1878, "Old Trafford", 74310),
+            new(602, "Arsenal", "ARS", "Premier League", "England", 91, 165_000_000, 110_000_000, 60200, 1886, "Emirates Stadium", 60704),
+            new(679, "Man City", "MCI", "Premier League", "England", 93, 240_000_000, 155_000_000, 53200, 1880, "Etihad Stadium", 53400),
         };
 
         var nations = new (int Id, string Name, string Code, short Youth, byte Rank, float Pts)[]
@@ -196,49 +196,49 @@ public static class SandboxWorldGenerator
     {
         var rng = new Random(20260912);
         // AC Milan Core XI
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Christian", "Pulisic", null, new(1998, 9, 18), 1101, "Milan", "Serie A", 11, "United States", PositionSlot.Striker, 174, 178,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Christian", "Pulisic", null, new(1998, 9, 18), 1099, "Milan", "Serie A", 11, "United States", PositionSlot.Striker, 174, 178,
             TraitFlag.RunsWithBallThroughCentre | TraitFlag.GetsIntoOppositionArea | TraitFlag.LikesToBeatOpponentRepeatedly | TraitFlag.PlacesShots, rng,
             overrides: new() { [Attr.Dribbling] = 17, [Attr.Finishing] = 18, [Attr.FirstTouch] = 18, [Attr.Technique] = 17, [Attr.Composure] = 16, [Attr.OffTheBall] = 17, [Attr.Acceleration] = 18, [Attr.Pace] = 17 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Adrien", "Rabiot", null, new(1995, 4, 3), 1101, "Milan", "Serie A", 2, "France", PositionSlot.MidfielderCentral, 172, 176,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Adrien", "Rabiot", null, new(1995, 4, 3), 1099, "Milan", "Serie A", 2, "France", PositionSlot.MidfielderCentral, 172, 176,
             TraitFlag.ArrivesLateInOppositionArea | TraitFlag.DictatesTempo | TraitFlag.PlaysShortSimplePasses, rng,
             overrides: new() { [Attr.Passing] = 17, [Attr.Vision] = 16, [Attr.FirstTouch] = 17, [Attr.Tackling] = 16, [Attr.Decisions] = 17, [Attr.Stamina] = 18, [Attr.WorkRate] = 17, [Attr.Strength] = 16 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Conor", "Gallagher", null, new(2000, 2, 6), 1101, "Milan", "Serie A", 3, "England", PositionSlot.MidfielderCentral, 166, 174,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Conor", "Gallagher", null, new(2000, 2, 6), 1099, "Milan", "Serie A", 3, "England", PositionSlot.MidfielderCentral, 166, 174,
             TraitFlag.GetsForwardWheneverPossible | TraitFlag.ArrivesLateInOppositionArea | TraitFlag.DivesIntoTackles, rng,
             overrides: new() { [Attr.WorkRate] = 19, [Attr.Stamina] = 19, [Attr.Tackling] = 16, [Attr.Passing] = 15, [Attr.Determination] = 18, [Attr.Aggression] = 17, [Attr.Bravery] = 18 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Strahinja", "Pavlović", null, new(2001, 5, 24), 1101, "Milan", "Serie A", 12, "Serbia", PositionSlot.DefenderCentral, 168, 178,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Strahinja", "Pavlović", null, new(2001, 5, 24), 1099, "Milan", "Serie A", 12, "Serbia", PositionSlot.DefenderCentral, 168, 178,
             TraitFlag.MarksOpponentTightly | TraitFlag.BringsBallOutOfDefence | TraitFlag.DivesIntoTackles, rng,
             overrides: new() { [Attr.Tackling] = 17, [Attr.Marking] = 16, [Attr.Heading] = 17, [Attr.JumpingReach] = 18, [Attr.Strength] = 18, [Attr.Bravery] = 18, [Attr.Pace] = 15 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Koni", "De Winter", null, new(2002, 6, 12), 1101, "Milan", "Serie A", 10, "Belgium", PositionSlot.DefenderCentral, 162, 176,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Koni", "De Winter", null, new(2002, 6, 12), 1099, "Milan", "Serie A", 10, "Belgium", PositionSlot.DefenderCentral, 162, 176,
             TraitFlag.PlaysShortSimplePasses | TraitFlag.DoesNotDiveIntoTackles, rng,
             overrides: new() { [Attr.Marking] = 16, [Attr.Tackling] = 16, [Attr.Positioning] = 16, [Attr.Passing] = 15, [Attr.JumpingReach] = 16, [Attr.Composure] = 15 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Mike", "Penders", null, new(2005, 7, 31), 1101, "Milan", "Serie A", 10, "Belgium", PositionSlot.Goalkeeper, 164, 186,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Mike", "Penders", null, new(2005, 7, 31), 1099, "Milan", "Serie A", 10, "Belgium", PositionSlot.Goalkeeper, 164, 186,
             TraitFlag.PlaysShortSimplePasses | TraitFlag.AvoidsUsingWeakerFoot, rng,
             overrides: new() { [Attr.Reflexes] = 18, [Attr.Handling] = 17, [Attr.OneOnOnes] = 17, [Attr.AerialReach] = 18, [Attr.CommandOfArea] = 16, [Attr.Kicking] = 16 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Alphadjo", "Cissé", null, new(2006, 10, 22), 1101, "Milan", "Serie A", 1, "Italy", PositionSlot.AttackingMidLeft, 152, 184,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Alphadjo", "Cissé", null, new(2006, 10, 22), 1099, "Milan", "Serie A", 1, "Italy", PositionSlot.AttackingMidLeft, 152, 184,
             TraitFlag.CutsInsideFromLeftWing | TraitFlag.RunsWithBallOften | TraitFlag.LikesToBeatOpponentRepeatedly, rng,
             overrides: new() { [Attr.Dribbling] = 17, [Attr.Acceleration] = 18, [Attr.Pace] = 17, [Attr.Agility] = 17, [Attr.Flair] = 16, [Attr.Finishing] = 15 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Davide", "Bartesaghi", null, new(2005, 12, 29), 1101, "Milan", "Serie A", 1, "Italy", PositionSlot.WingBackLeft, 154, 180,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Davide", "Bartesaghi", null, new(2005, 12, 29), 1099, "Milan", "Serie A", 1, "Italy", PositionSlot.WingBackLeft, 154, 180,
             TraitFlag.GetsForwardWheneverPossible | TraitFlag.RunsWithBallDownLeft, rng,
             overrides: new() { [Attr.Crossing] = 16, [Attr.Tackling] = 15, [Attr.Stamina] = 16, [Attr.Pace] = 16, [Attr.WorkRate] = 16 }));
 
         // Real Madrid benchmark candidate (Kylian Mbappé) for Comparison showcase
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Kylian", "Mbappé", null, new(1998, 12, 20), 2101, "Real Madrid", "LaLiga", 2, "France", PositionSlot.Striker, 195, 197,
+        world.Players.Add(CreateGeneratedPlayer(85139014, "Kylian", "Mbappé", null, new(1998, 12, 20), 1736, "Real Madrid", "LaLiga", 2, "France", PositionSlot.Striker, 195, 197,
             TraitFlag.RunsWithBallOften | TraitFlag.CutsInsideFromLeftWing | TraitFlag.PlacesShots | TraitFlag.LikesToRoundKeeper | TraitFlag.TriesFirstTimeShots, rng,
             overrides: new() { [Attr.Pace] = 20, [Attr.Acceleration] = 20, [Attr.Finishing] = 19, [Attr.Dribbling] = 19, [Attr.FirstTouch] = 18, [Attr.Technique] = 18, [Attr.Composure] = 18, [Attr.OffTheBall] = 19, [Attr.Flair] = 18 }));
 
         // Man City / Arsenal superstars
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Erling", "Haaland", null, new(2000, 7, 21), 2104, "Man City", "Premier League", 3, "England", PositionSlot.Striker, 194, 196,
+        world.Players.Add(CreateGeneratedPlayer(29179241, "Erling", "Haaland", null, new(2000, 7, 21), 679, "Man City", "Premier League", 3, "England", PositionSlot.Striker, 194, 196,
             TraitFlag.GetsIntoOppositionArea | TraitFlag.ShootsWithPower | TraitFlag.TriesFirstTimeShots | TraitFlag.MovesIntoChannels, rng,
             overrides: new() { [Attr.Finishing] = 20, [Attr.OffTheBall] = 19, [Attr.Strength] = 19, [Attr.Pace] = 19, [Attr.Acceleration] = 18, [Attr.JumpingReach] = 18, [Attr.Composure] = 18, [Attr.Heading] = 17 }));
 
-        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Bukayo", "Saka", null, new(2001, 9, 5), 2103, "Arsenal", "Premier League", 3, "England", PositionSlot.AttackingMidRight, 184, 189,
+        world.Players.Add(CreateGeneratedPlayer(++idSeq, "Bukayo", "Saka", null, new(2001, 9, 5), 602, "Arsenal", "Premier League", 3, "England", PositionSlot.AttackingMidRight, 184, 189,
             TraitFlag.CutsInsideFromRightWing | TraitFlag.PlaysOneTwos | TraitFlag.PlacesShots, rng,
             overrides: new() { [Attr.Dribbling] = 18, [Attr.Crossing] = 17, [Attr.FirstTouch] = 17, [Attr.Technique] = 18, [Attr.Decisions] = 17, [Attr.WorkRate] = 17, [Attr.Acceleration] = 18 }));
     }

@@ -82,6 +82,8 @@ public class DesktopUiTests
             shell.Width = 1480;
             shell.Height = 920;
             shell.Show();
+            if (!string.IsNullOrEmpty(previewDir))
+                MediaAssetResolver.EnsureIndexedSynchronously();
             ForceLayout(shell);
 
             // Verify Tactics & Data Hub tab (default tab 3)
@@ -183,7 +185,8 @@ public class DesktopUiTests
             shell.SelectSection(5);
             ForceLayout(shell);
             var liveTools = shell.GetVisualDescendants().OfType<LiveToolsView>().First();
-            Assert.Contains(liveTools.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Sandbox Demo");
+            Assert.Contains(liveTools.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Dữ liệu Demo");
+            Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => t.Text is { } txt && txt.Contains("cầu thủ"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "06-live-tools.png"));
 
@@ -305,33 +308,59 @@ public class DesktopUiTests
     [Fact]
     public void MediaAssetResolverLoadsLocalFaceAndLogoWhenPresent()
     {
-        string tempGraphics = Path.Combine(Path.GetTempPath(), $"shinryo-gfx-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(Path.Combine(tempGraphics, "faces"));
-        Directory.CreateDirectory(Path.Combine(tempGraphics, "logos"));
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"shinryo-si-{Guid.NewGuid():N}");
+        string fm27Gfx = Path.Combine(tempRoot, "Football Manager 27", "graphics");
+        string df11Dir = Path.Combine(fm27Gfx, "faces", "DF11 Pack");
+        string tcmDir = Path.Combine(fm27Gfx, "Megapack TCM27", "Men", "Europe", "Italy", "Clubs");
+        Directory.CreateDirectory(df11Dir);
+        Directory.CreateDirectory(tcmDir);
         try
         {
+            MediaAssetResolver.AutoDetectSystemRoots = false;
             HeadlessDispatcher.Run(() =>
             {
                 using (var bmp = new RenderTargetBitmap(new PixelSize(16, 16), new Vector(96, 96)))
                 {
-                    bmp.Save(Path.Combine(tempGraphics, "faces", "500123.png"));
-                    bmp.Save(Path.Combine(tempGraphics, "logos", "1234.png"));
+                    bmp.Save(Path.Combine(df11Dir, "500123.png"));
+                    bmp.Save(Path.Combine(df11Dir, "custom_r.png"));
+                    bmp.Save(Path.Combine(tcmDir, "TCM1_1099.png"));
                 }
 
-                MediaAssetResolver.SetCustomDirectory(tempGraphics);
-                var face = MediaAssetResolver.TryLoadFace(500123);
-                var logo = MediaAssetResolver.TryLoadClubLogo(1234);
-                Assert.NotNull(face);
+                File.WriteAllText(Path.Combine(df11Dir, "config.xml"), """
+                    <record>
+                      <list id="maps">
+                        <record from="500123" to="graphics/pictures/person/500123/portrait"/>
+                        <record from="custom_r" to="graphics/pictures/person/r-85139014/portrait"/>
+                      </list>
+                    </record>
+                    """);
+                File.WriteAllText(Path.Combine(tcmDir, "config.xml"), """
+                    <record>
+                      <list id="maps">
+                        <record from="TCM1_1099" to="graphics/pictures/club/1099/logo"/>
+                      </list>
+                    </record>
+                    """);
+
+                MediaAssetResolver.SetCustomDirectory(tempRoot);
+                MediaAssetResolver.EnsureIndexedSynchronously();
+                var faceDirect = MediaAssetResolver.TryLoadFace(500123);
+                var faceRegen = MediaAssetResolver.TryLoadFace(85139014);
+                var logo = MediaAssetResolver.TryLoadClubLogo(1099);
+                Assert.NotNull(faceDirect);
+                Assert.NotNull(faceRegen);
                 Assert.NotNull(logo);
-                Assert.Equal(16, face!.PixelSize.Width);
+                Assert.Equal(16, faceDirect!.PixelSize.Width);
+                Assert.Equal(16, faceRegen!.PixelSize.Width);
                 Assert.Equal(16, logo!.PixelSize.Width);
                 Assert.Null(MediaAssetResolver.TryLoadFace(99999999));
             });
         }
         finally
         {
+            MediaAssetResolver.AutoDetectSystemRoots = true;
             MediaAssetResolver.SetCustomDirectory(null);
-            if (Directory.Exists(tempGraphics)) Directory.Delete(tempGraphics, recursive: true);
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
         }
     }
 

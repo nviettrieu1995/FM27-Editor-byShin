@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Memory;
 using ShinryoOrigin.Core.Storage;
 using ShinryoOrigin.Desktop.Controls;
 using ShinryoOrigin.Desktop.Theme;
@@ -23,9 +24,9 @@ public sealed class MainShellWindow : Window
     readonly Border _playerTabStripHost = new() { IsVisible = false, Padding = new Thickness(12, 6), BorderThickness = new Thickness(0, 0, 0, 1) };
     readonly List<(int Idx, Button Btn, Border Strip)> _navButtons = [];
     readonly ContentControl _sectionHost = new();
-    readonly TextBlock _statusText = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _statusText = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     readonly TextBlock _dirtyBadge = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _toastText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _toastText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 560, TextWrapping = TextWrapping.Wrap };
     readonly Border _toastBanner = new()
     {
         IsVisible = false,
@@ -61,6 +62,7 @@ public sealed class MainShellWindow : Window
         Loc.SetLanguage(state.Preferences.Language);
         OriginTheme.SetMode(state.Preferences.Theme);
         MediaAssetResolver.SetCustomDirectory(state.Preferences.GraphicsDirectory);
+        MediaAssetResolver.EnsureIndexedAsync();
 
         Title = "ShinryoFM27-Origin";
         Width = 1480;
@@ -167,6 +169,13 @@ public sealed class MainShellWindow : Window
             },
         };
 
+        var searchPlaceholder = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = OriginTheme.TextMuted,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
         var searchBtn = new Button
         {
             MinWidth = 280,
@@ -181,14 +190,7 @@ public sealed class MainShellWindow : Window
                 Children =
                 {
                     OriginTheme.NavGlyph("M15.5,14H14.71L14.43,13.73A6.5,6.5 0 1,0 13.73,14.43L14,14.71V15.5L19,20.5L20.5,19L15.5,14M9.5,14A4.5,4.5 0 1,1 14,9.5A4.5,4.5 0 0,1 9.5,14Z", OriginTheme.TextMuted, 14),
-                    SetCol(new TextBlock
-                    {
-                        Text = Loc.T("Quick jump player or club…", "Tìm nhanh cầu thủ hoặc CLB…"),
-                        FontSize = 12,
-                        Foreground = OriginTheme.TextMuted,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                    }, 1),
+                    SetCol(searchPlaceholder, 1),
                     SetCol(new Border
                     {
                         Background = OriginTheme.SurfaceBg,
@@ -204,37 +206,48 @@ public sealed class MainShellWindow : Window
         };
         searchBtn.Click += async (_, _) => await OpenQuickJumpAsync();
 
-        var loadLiveBtn = new Button { Content = Loc.T("Attach Live FM27", "Kết nối FM27 đang chạy"), Height = 30, Classes = { "accent" } };
+        var loadLiveBtn = new Button { Height = 30, Classes = { "accent" } };
         loadLiveBtn.Click += (_, _) =>
         {
             try
             {
                 State.LoadLiveWindows();
-                _statusText.Text = State.World.SourceLabel;
+                RefreshStatusBar();
                 State.NotifyToast(Loc.T("Attached to live FM27 memory.", "Đã kết nối RAM FM27 đang chạy."));
+            }
+            catch (Fm27ProfileMissingException ex)
+            {
+                _liveToolsView?.SetDetectedModuleHint(ex.PeTimestamp, ex.ModuleSize, ex.SectionSummary);
+                SelectSection(5);
+                string shortMsg = Loc.T(
+                    $"FM27 found (PE 0x{ex.PeTimestamp:X8}) — calibrate in Live Tools.",
+                    $"Đã thấy FM27 (PE 0x{ex.PeTimestamp:X8}) — vào Công cụ Live để hiệu chuẩn.");
+                _statusText.Text = shortMsg;
+                State.NotifyToast(shortMsg, isWarning: true);
             }
             catch (Exception ex)
             {
-                _statusText.Text = ex.Message;
-                State.NotifyToast(ex.Message, isWarning: true);
+                string msg = Loc.T($"Cannot attach FM27: {ex.Message}", $"Chưa kết nối được FM27: {ex.Message}");
+                _statusText.Text = msg;
+                State.NotifyToast(msg, isWarning: true);
             }
         };
 
-        var loadSandboxBtn = new Button { Content = Loc.T("Sandbox Demo", "Dữ liệu Demo"), Height = 30 };
+        var loadSandboxBtn = new Button { Height = 30 };
         loadSandboxBtn.Click += (_, _) =>
         {
             State.LoadSandbox();
-            _statusText.Text = State.World.SourceLabel;
-            State.NotifyToast(Loc.T("Loaded Sandbox Demo dataset.", "Đã nạp lại dữ liệu Sandbox Demo."));
+            RefreshStatusBar();
+            State.NotifyToast(Loc.T("Loaded Sandbox Demo dataset.", "Đã nạp lại dữ liệu Demo."));
         };
 
-        _undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
+        _undoBtn = new Button { Height = 30 };
         _undoBtn.Click += (_, _) => State.Ledger.Undo(State.LiveSession?.Memory);
 
-        _redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
+        _redoBtn = new Button { Height = 30 };
         _redoBtn.Click += (_, _) => State.Ledger.Redo(State.LiveSession?.Memory);
 
-        _saveBtn = new Button { Content = Loc.T("Save Edits", "Lưu vào Game"), Height = 30, Classes = { "accent" } };
+        _saveBtn = new Button { Height = 30, Classes = { "accent" } };
         _saveBtn.Click += (_, _) =>
         {
             int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
@@ -243,29 +256,41 @@ public sealed class MainShellWindow : Window
             State.NotifyToast(msg);
         };
 
-        var langBtn = new Button { Content = Loc.IsVi ? "VI" : "EN", Height = 30, MinWidth = 44 };
+        var langBtn = new Button { Height = 30, MinWidth = 44 };
+        var themeBtn = new Button { Height = 30, MinWidth = 56 };
+        var graphicsBtn = new Button { Height = 30 };
+
         langBtn.Click += (_, _) =>
         {
             var next = Loc.IsVi ? UiLanguage.English : UiLanguage.Vietnamese;
             Loc.SetLanguage(next);
-            langBtn.Content = Loc.IsVi ? "VI" : "EN";
             State.Preferences.Language = next;
             State.Preferences.Save();
             RebuildWorkspaceTabs();
+            RefreshStatusBar();
         };
 
-        var themeBtn = new Button { Content = OriginTheme.IsDark ? "Dark" : "Light", Height = 30, MinWidth = 56 };
         themeBtn.Click += (_, _) =>
         {
             var next = OriginTheme.IsDark ? UiThemeMode.Light : UiThemeMode.Dark;
             OriginTheme.SetMode(next);
-            themeBtn.Content = OriginTheme.IsDark ? "Dark" : "Light";
+            themeBtn.Content = OriginTheme.IsDark ? Loc.T("Dark", "Tối") : Loc.T("Light", "Sáng");
             State.Preferences.Theme = next;
             State.Preferences.Save();
             RebuildWorkspaceTabs();
         };
 
-        var graphicsBtn = new Button { Content = Loc.T("Faces/Logos…", "Ảnh/Logo…"), Height = 30 };
+        Loc.Bind(() =>
+        {
+            searchPlaceholder.Text = Loc.T("Quick jump player or club…", "Tìm nhanh cầu thủ hoặc CLB…");
+            loadLiveBtn.Content = Loc.T("Attach Live FM27", "Kết nối FM27 đang chạy");
+            loadSandboxBtn.Content = Loc.T("Sandbox Demo", "Dữ liệu Demo");
+            _undoBtn.Content = Loc.T("Undo", "Hoàn tác");
+            _redoBtn.Content = Loc.T("Redo", "Làm lại");
+            langBtn.Content = Loc.IsVi ? "VI" : "EN";
+            themeBtn.Content = OriginTheme.IsDark ? Loc.T("Dark", "Tối") : Loc.T("Light", "Sáng");
+            graphicsBtn.Content = Loc.T("Faces/Logos…", "Ảnh/Logo…");
+        });
         graphicsBtn.Click += async (_, _) =>
         {
             if (StorageProvider is null) return;
@@ -281,7 +306,9 @@ public sealed class MainShellWindow : Window
             State.Preferences.Save();
             MediaAssetResolver.SetCustomDirectory(path);
             RebuildWorkspaceTabs();
-            State.NotifyToast(Loc.T("Graphics folder linked.", "Đã liên kết thư mục Ảnh/Logo FM."));
+            State.NotifyToast(Loc.T(
+                $"Graphics folder linked ({MediaAssetResolver.SummaryText(false)}).",
+                $"Đã liên kết thư mục Ảnh/Logo FM ({MediaAssetResolver.SummaryText(true)})."));
         };
 
         var helpBtn = new Button { Content = "?", Height = 30, Width = 32, Padding = new Thickness(0) };
@@ -339,12 +366,12 @@ public sealed class MainShellWindow : Window
 
         var shortcutHint = new TextBlock
         {
-            Text = Loc.T("Ctrl+K: Search · Ctrl+S: Save · Ctrl+Z/Y: Undo/Redo · Ctrl+1–6: Nav", "Ctrl+K: Tìm · Ctrl+S: Lưu · Ctrl+Z/Y: Hoàn/Làm lại · Ctrl+1–6: Chuyển mục"),
             FontSize = 11,
             Foreground = OriginTheme.TextMuted,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 14, 0),
         };
+        Loc.Bind(() => shortcutHint.Text = Loc.T("Ctrl+K: Search · Ctrl+S: Save · Ctrl+Z/Y: Undo/Redo · Ctrl+1–6: Nav", "Ctrl+K: Tìm · Ctrl+S: Lưu · Ctrl+Z/Y: Hoàn/Làm lại · Ctrl+1–6: Chuyển mục"));
 
         var statusBar = new Border
         {
@@ -355,6 +382,7 @@ public sealed class MainShellWindow : Window
             Child = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+                ColumnSpacing = 12,
                 Children = { _statusText, SetCol(shortcutHint, 1), SetCol(_dirtyBadge, 2) },
             },
         };
@@ -585,13 +613,13 @@ public sealed class MainShellWindow : Window
                 .Where(c => string.IsNullOrWhiteSpace(q) || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || c.CompetitionName.Contains(q, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(c => c.Reputation)
                 .Take(6)
-                .Select(c => new QuickJumpEntry(true, Loc.T("CLUB", "CLB"), c.Name, c.CompetitionName, $"Rep {c.Reputation}", null, c));
+                .Select(c => new QuickJumpEntry(true, Loc.T("CLUB", "CLB"), c.Name, c.CompetitionName, Loc.T($"Rep {c.Reputation}", $"Danh tiếng {c.Reputation}"), null, c));
 
             var players = State.World.Players
                 .Where(p => string.IsNullOrWhiteSpace(q) || p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) || p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(p => p.Ca)
                 .Take(22)
-                .Select(p => new QuickJumpEntry(false, p.PrimaryPositionCode(), p.DisplayName, $"{p.ClubName} · {p.AgeAt(State.World.GameDate)}y", $"CA {p.Ca}/PA {p.Pa}", p, null));
+                .Select(p => new QuickJumpEntry(false, p.PrimaryPositionCode(), p.DisplayName, $"{p.ClubName} · {p.AgeAt(State.World.GameDate)}{(Loc.IsVi ? "t" : "y")}", $"CA {p.Ca}/PA {p.Pa}", p, null));
 
             list.ItemsSource = clubs.Concat(players).ToArray();
             if (list.ItemCount > 0) list.SelectedIndex = 0;
@@ -666,10 +694,9 @@ public sealed class MainShellWindow : Window
             rows.Children.Add(r);
         }
 
-        var gfxCount = MediaAssetResolver.SearchRoots().Count;
         string gfxInfo = !string.IsNullOrWhiteSpace(MediaAssetResolver.CustomDirectory)
-            ? MediaAssetResolver.CustomDirectory!
-            : (gfxCount > 0 ? Loc.T($"Auto-detected {gfxCount} FM graphics folder(s)", $"Tự nhận diện {gfxCount} thư mục ảnh FM") : Loc.T("Built-in Studio Vector Portraits & Crests", "Đang dùng chân dung & crest studio vector nội bộ"));
+            ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
+            : MediaAssetResolver.SummaryText(Loc.IsVi);
 
         var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v2.2", new StackPanel
         {
@@ -727,7 +754,10 @@ public sealed class MainShellWindow : Window
 
     void RefreshStatusBar()
     {
-        _statusText.Text = $"{State.World.SourceLabel} · {State.World.GameDate:dd-MM-yyyy} · {State.World.Players.Count:N0} players · {State.World.Clubs.Count} clubs";
+        string source = State.World.IsLiveProcess
+            ? State.World.SourceLabel
+            : Loc.T("Sandbox Mode (Serie A & Europe Demo)", "Chế độ Demo (Serie A & Châu Âu)");
+        _statusText.Text = $"{source} · {State.World.GameDate:dd-MM-yyyy} · {State.World.Players.Count:N0} {Loc.T("players", "cầu thủ")} · {State.World.Clubs.Count} {Loc.T("clubs", "CLB")}";
         int pending = State.Ledger.PendingCount;
         _dirtyBadge.Text = pending > 0 ? Loc.T($"{pending} unsaved patch(es)", $"{pending} thay đổi chưa lưu") : Loc.T("Ready", "Sẵn sàng");
         if (_undoBtn is not null) _undoBtn.IsEnabled = State.Ledger.CanUndo;

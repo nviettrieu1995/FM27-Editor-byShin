@@ -35,7 +35,12 @@ public sealed class ClubCrestControl : Control
         Height = size;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
+
+        AttachedToVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
+        DetachedFromVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
     }
+
+    void OnAssetsIndexed() => InvalidateVisual();
 
     static string BuildMonogram(string clubName, string shortName)
     {

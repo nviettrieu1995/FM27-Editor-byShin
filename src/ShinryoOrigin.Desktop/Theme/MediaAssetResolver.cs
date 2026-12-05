@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Desktop.Theme;
@@ -18,14 +21,28 @@ public enum CrestPattern
 public sealed record ClubKitPalette(Color Primary, Color Secondary, Color Trim, CrestPattern Pattern);
 
 /// <summary>
-/// Clean-room local media resolver for optional user-supplied FM27/FM26/FM24 facepacks and logopacks,
-/// plus deterministic club color palettes for illustrated fallback portraits and crests.
+/// Clean-room local media resolver for optional user-supplied FM27/FM26/FM24 facepacks and logopacks
+/// (including Football Manager 27, OneDrive\Documents\Sports Interactive, junction deduplication, and
+/// zero-stat streaming FM config.xml portrait/logo indexing), plus deterministic club kit fallbacks.
 /// </summary>
 public static class MediaAssetResolver
 {
     static readonly ConcurrentDictionary<int, Bitmap?> FaceCache = new();
     static readonly ConcurrentDictionary<int, Bitmap?> LogoCache = new();
-    static string? _customDirectory;
+    static readonly ConcurrentDictionary<int, string> IndexedFaces = new();
+    static readonly ConcurrentDictionary<int, (string Path, int Priority)> IndexedLogos = new();
+    static readonly ConcurrentDictionary<int, string> IndexedCompLogos = new();
+    static readonly object IndexLock = new();
+
+    static readonly string[] FmFolderNames =
+    [
+        "Football Manager 27",
+        "Football Manager 2027",
+        "Football Manager 26",
+        "Football Manager 2026",
+        "Football Manager 24",
+        "Football Manager 2024",
+    ];
 
     static readonly ClubKitPalette[] FallbackPalettes =
     [
@@ -37,7 +54,22 @@ public static class MediaAssetResolver
         new(Color.Parse("#B91C1C"), Color.Parse("#FACC15"), Color.Parse("#F8FAFC"), CrestPattern.Quarters),
     ];
 
+    static IReadOnlyList<string> _directFaceDirs = [];
+    static IReadOnlyList<string> _directLogoDirs = [];
+    static string? _customDirectory;
+    static string _indexedSignature = "";
+    static int _indexedConfigCount;
+    static int _indexingFlag;
+
+    public static bool AutoDetectSystemRoots { get; set; } = true;
     public static string? CustomDirectory => _customDirectory;
+    public static int IndexedFaceCount => IndexedFaces.Count;
+    public static int IndexedLogoCount => IndexedLogos.Count;
+    public static int IndexedConfigCount => _indexedConfigCount;
+    public static bool IsIndexing => Volatile.Read(ref _indexingFlag) == 1;
+
+    /// <summary>Raised on the UI thread (when available) after background config.xml indexing finishes.</summary>
+    public static event Action? AssetsIndexed;
 
     public static void SetCustomDirectory(string? directory)
     {
@@ -45,7 +77,7 @@ public static class MediaAssetResolver
         if (string.Equals(_customDirectory, normalized, StringComparison.OrdinalIgnoreCase))
             return;
         _customDirectory = normalized;
-        ClearCache();
+        InvalidateIndexAndKickoff();
     }
 
     public static void ClearCache()
@@ -54,35 +86,357 @@ public static class MediaAssetResolver
         LogoCache.Clear();
     }
 
+    static void InvalidateIndexAndKickoff()
+    {
+        lock (IndexLock)
+        {
+            _indexedSignature = "";
+            _indexedConfigCount = 0;
+            _directFaceDirs = [];
+            _directLogoDirs = [];
+            IndexedFaces.Clear();
+            IndexedLogos.Clear();
+            IndexedCompLogos.Clear();
+            ClearCache();
+        }
+        EnsureIndexedAsync();
+    }
+
+    static string CanonicalizeDirectory(string path)
+    {
+        string full = Path.GetFullPath(path.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.IsNullOrEmpty(full)) return path;
+
+        // Walk ancestors so Windows reparse points / junctions inside a parent path resolve cleanly.
+        var suffixSegments = new Stack<string>();
+        string? probe = full;
+        while (!string.IsNullOrEmpty(probe))
+        {
+            try
+            {
+                var info = new DirectoryInfo(probe);
+                if (info.Exists && info.LinkTarget is not null)
+                {
+                    var resolved = info.ResolveLinkTarget(returnFinalTarget: true);
+                    if (resolved is not null)
+                    {
+                        string target = Path.GetFullPath(resolved.FullName).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        while (suffixSegments.Count > 0)
+                            target = Path.Combine(target, suffixSegments.Pop());
+                        return target;
+                    }
+                }
+            }
+            catch
+            {
+                // fall back to lexical path
+            }
+
+            string? parent = Path.GetDirectoryName(probe);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, probe, StringComparison.OrdinalIgnoreCase))
+                break;
+            suffixSegments.Push(Path.GetFileName(probe));
+            probe = parent;
+        }
+
+        return full;
+    }
+
     public static IReadOnlyList<string> SearchRoots()
     {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var roots = new List<string>();
-        if (!string.IsNullOrWhiteSpace(_customDirectory) && Directory.Exists(_customDirectory))
-            roots.Add(_customDirectory);
 
-        string localGraphics = OriginPaths.Directory("graphics");
-        if (Directory.Exists(localGraphics))
-            roots.Add(localGraphics);
+        void TryAddRoot(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            try
+            {
+                string canonical = CanonicalizeDirectory(dir);
+                if (Directory.Exists(canonical) && seen.Add(canonical))
+                    roots.Add(canonical);
+            }
+            catch
+            {
+                // ignore invalid path characters
+            }
+        }
+
+        void TryAddSiBase(string? siBase)
+        {
+            if (string.IsNullOrWhiteSpace(siBase) || !Directory.Exists(siBase)) return;
+            foreach (string fmVer in FmFolderNames)
+                TryAddRoot(Path.Combine(siBase, fmVer, "graphics"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(_customDirectory))
+        {
+            string custom = _customDirectory.Trim();
+            TryAddRoot(custom);
+            TryAddRoot(Path.Combine(custom, "graphics"));
+            TryAddSiBase(custom);
+        }
+
+        if (!AutoDetectSystemRoots)
+            return roots;
+
+        TryAddRoot(OriginPaths.Directory("graphics"));
 
         string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         if (!string.IsNullOrWhiteSpace(docs))
+            TryAddSiBase(Path.Combine(docs, "Sports Interactive"));
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
         {
-            foreach (string fmVer in new[] { "Football Manager 2027", "Football Manager 2026", "Football Manager 2024" })
+            TryAddSiBase(Path.Combine(userProfile, "OneDrive", "Documents", "Sports Interactive"));
+            TryAddSiBase(Path.Combine(userProfile, "Documents", "Sports Interactive"));
+        }
+
+        TryAddSiBase(@"C:\Sports Interactive");
+        TryAddSiBase(@"D:\Sports Interactive");
+
+        return roots;
+    }
+
+    /// <summary>Triggers non-blocking background config.xml indexing if the active search roots haven't been indexed yet.</summary>
+    public static void EnsureIndexedAsync()
+    {
+        var roots = SearchRoots();
+        if (roots.Count == 0) return;
+        string sig = string.Join("|", roots);
+        if (string.Equals(_indexedSignature, sig, StringComparison.OrdinalIgnoreCase)) return;
+        if (Interlocked.CompareExchange(ref _indexingFlag, 1, 0) != 0) return;
+
+        Task.Run(() =>
+        {
+            try
             {
-                string candidate = Path.Combine(docs, "Sports Interactive", fmVer, "graphics");
-                if (Directory.Exists(candidate))
-                    roots.Add(candidate);
+                RunIndexCore(roots, sig);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _indexingFlag, 0);
+            }
+            ClearCache();
+            if (Dispatcher.UIThread.CheckAccess())
+                AssetsIndexed?.Invoke();
+            else
+                Dispatcher.UIThread.Post(() => AssetsIndexed?.Invoke());
+        });
+    }
+
+    /// <summary>Synchronously builds the local face/logo index (used by deterministic tests and explicit refreshes).</summary>
+    public static void EnsureIndexedSynchronously()
+    {
+        var roots = SearchRoots();
+        string sig = string.Join("|", roots);
+        if (roots.Count == 0)
+        {
+            _indexedSignature = sig;
+            return;
+        }
+        RunIndexCore(roots, sig);
+        ClearCache();
+        AssetsIndexed?.Invoke();
+    }
+
+    static void RunIndexCore(IReadOnlyList<string> roots, string sig)
+    {
+        var faces = new Dictionary<int, string>();
+        var logos = new Dictionary<int, (string Path, int Priority)>();
+        var compLogos = new Dictionary<int, string>();
+        var faceDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var logoDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int cfgCount = 0;
+
+        foreach (string root in roots)
+        {
+            try
+            {
+                foreach (string cfg in Directory.EnumerateFiles(root, "config.xml", SearchOption.AllDirectories))
+                {
+                    cfgCount++;
+                    ParseConfigXml(cfg, faces, logos, compLogos);
+                }
+
+                // Collect directory paths only (depth <= 1) — never enumerate 350k PNG files up front.
+                foreach (string subName in new[] { "faces", "zz_Shinr_Faces", "NG_Regens", "logos" })
+                {
+                    string sub = Path.Combine(root, subName);
+                    if (!Directory.Exists(sub)) continue;
+                    var targetSet = subName.Equals("logos", StringComparison.OrdinalIgnoreCase) ? logoDirs : faceDirs;
+                    targetSet.Add(sub);
+                    foreach (string childDir in Directory.EnumerateDirectories(sub))
+                        targetSet.Add(childDir);
+                }
+            }
+            catch
+            {
+                // skip unreadable junction/permission folders
             }
         }
-        return roots;
+
+        lock (IndexLock)
+        {
+            IndexedFaces.Clear();
+            foreach (var kv in faces) IndexedFaces[kv.Key] = kv.Value;
+
+            IndexedLogos.Clear();
+            foreach (var kv in logos) IndexedLogos[kv.Key] = kv.Value;
+
+            IndexedCompLogos.Clear();
+            foreach (var kv in compLogos) IndexedCompLogos[kv.Key] = kv.Value;
+
+            _directFaceDirs = faceDirs.ToArray();
+            _directLogoDirs = logoDirs.ToArray();
+            _indexedConfigCount = cfgCount;
+            _indexedSignature = sig;
+        }
+    }
+
+    static void ParseConfigXml(
+        string cfgPath,
+        Dictionary<int, string> faces,
+        Dictionary<int, (string Path, int Priority)> logos,
+        Dictionary<int, string> compLogos)
+    {
+        string? baseDir = Path.GetDirectoryName(cfgPath);
+        if (string.IsNullOrEmpty(baseDir)) return;
+
+        int dirPriority = ComputeLogoPriority(baseDir);
+
+        try
+        {
+            using var reader = new StreamReader(cfgPath);
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                int toIdx = line.IndexOf("graphics/pictures/", StringComparison.OrdinalIgnoreCase);
+                if (toIdx < 0) continue;
+
+                string? fromVal = ExtractXmlAttr(line, "from");
+                string? toVal = ExtractXmlAttr(line, "to");
+                if (string.IsNullOrWhiteSpace(fromVal) || string.IsNullOrWhiteSpace(toVal))
+                    continue;
+
+                if (!TryParsePictureTarget(toVal, out string kind, out int id) || id <= 0)
+                    continue;
+
+                // Store joined base path without stat/File.Exists so 450k records parse in <150ms.
+                string rel = fromVal.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+                string imgBaseOrPath = Path.Combine(baseDir, rel);
+
+                switch (kind)
+                {
+                    case "person":
+                        faces.TryAdd(id, imgBaseOrPath);
+                        break;
+                    case "club":
+                        AddLogoEntry(logos, id, imgBaseOrPath, dirPriority);
+                        break;
+                    case "comp":
+                        compLogos.TryAdd(id, imgBaseOrPath);
+                        break;
+                }
+            }
+        }
+        catch
+        {
+            // skip malformed config.xml
+        }
+    }
+
+    static string? ExtractXmlAttr(string line, string attrName)
+    {
+        int keyIdx = line.IndexOf($"{attrName}=", StringComparison.OrdinalIgnoreCase);
+        if (keyIdx < 0) return null;
+        int qStart = keyIdx + attrName.Length + 1;
+        if (qStart >= line.Length) return null;
+        char quote = line[qStart];
+        if (quote != '"' && quote != '\'') return null;
+        int qEnd = line.IndexOf(quote, qStart + 1);
+        return qEnd > qStart ? line[(qStart + 1)..qEnd] : null;
+    }
+
+    static bool TryParsePictureTarget(string toVal, out string kind, out int id)
+    {
+        kind = "";
+        id = 0;
+        const string prefix = "graphics/pictures/";
+        int pIdx = toVal.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        if (pIdx < 0) return false;
+
+        ReadOnlySpan<char> rest = toVal.AsSpan(pIdx + prefix.Length);
+        int slash1 = rest.IndexOf('/');
+        if (slash1 <= 0) return false;
+        ReadOnlySpan<char> kindSpan = rest[..slash1];
+        rest = rest[(slash1 + 1)..];
+        int slash2 = rest.IndexOf('/');
+        ReadOnlySpan<char> idSpan = slash2 >= 0 ? rest[..slash2] : rest;
+        if (idSpan.StartsWith("r-", StringComparison.OrdinalIgnoreCase))
+            idSpan = idSpan[2..];
+
+        if (!int.TryParse(idSpan, out id)) return false;
+        if (kindSpan.Equals("person", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = "person";
+            return rest.Contains("portrait", StringComparison.OrdinalIgnoreCase) || slash2 < 0;
+        }
+        if (kindSpan.Equals("club", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = "club";
+            return rest.Contains("logo", StringComparison.OrdinalIgnoreCase) || slash2 < 0;
+        }
+        if (kindSpan.Equals("comp", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = "comp";
+            return rest.Contains("logo", StringComparison.OrdinalIgnoreCase) || slash2 < 0;
+        }
+        return false;
+    }
+
+    static int ComputeLogoPriority(string path)
+    {
+        if (path.Contains("icon", StringComparison.OrdinalIgnoreCase) || path.Contains("small", StringComparison.OrdinalIgnoreCase))
+            return 1;
+        if (path.Contains("normal", StringComparison.OrdinalIgnoreCase))
+            return 3;
+        return 2;
+    }
+
+    static void AddLogoEntry(Dictionary<int, (string Path, int Priority)> logos, int id, string path, int priority)
+    {
+        if (!logos.TryGetValue(id, out var existing) || priority > existing.Priority)
+            logos[id] = (path, priority);
+    }
+
+    static Bitmap? TryOpenByBaseOrPath(string baseOrFullPath)
+    {
+        if (Path.HasExtension(baseOrFullPath))
+            return TryOpenBitmap(baseOrFullPath);
+
+        return TryOpenBitmap(baseOrFullPath + ".png")
+            ?? TryOpenBitmap(baseOrFullPath + ".jpg")
+            ?? TryOpenBitmap(baseOrFullPath + ".jpeg");
     }
 
     public static Bitmap? TryLoadFace(int playerId)
     {
         if (playerId <= 0) return null;
+        EnsureIndexedAsync();
         return FaceCache.GetOrAdd(playerId, id =>
         {
+            if (IndexedFaces.TryGetValue(id, out string? indexedPath) && TryOpenByBaseOrPath(indexedPath) is { } indexedBmp)
+                return indexedBmp;
+
             string s = id.ToString();
+            foreach (string dir in _directFaceDirs)
+            {
+                if (TryOpenByBaseOrPath(Path.Combine(dir, s)) is { } directBmp)
+                    return directBmp;
+            }
+
             foreach (string root in SearchRoots())
             {
                 foreach (string rel in new[]
@@ -90,6 +444,8 @@ public static class MediaAssetResolver
                     Path.Combine("faces", $"{s}.png"),
                     Path.Combine("faces", $"{s}.jpg"),
                     Path.Combine("faces", $"{s}.jpeg"),
+                    Path.Combine("zz_Shinr_Faces", $"{s}.png"),
+                    Path.Combine("NG_Regens", $"{s}.png"),
                     Path.Combine("pictures", "players", $"{s}.png"),
                     Path.Combine("pictures", "players", "normal", $"{s}.png"),
                     $"{s}.png",
@@ -106,9 +462,19 @@ public static class MediaAssetResolver
     public static Bitmap? TryLoadClubLogo(int clubId)
     {
         if (clubId <= 0) return null;
+        EnsureIndexedAsync();
         return LogoCache.GetOrAdd(clubId, id =>
         {
+            if (IndexedLogos.TryGetValue(id, out var indexedEntry) && TryOpenByBaseOrPath(indexedEntry.Path) is { } indexedBmp)
+                return indexedBmp;
+
             string s = id.ToString();
+            foreach (string dir in _directLogoDirs)
+            {
+                if (TryOpenByBaseOrPath(Path.Combine(dir, s)) is { } directBmp)
+                    return directBmp;
+            }
+
             foreach (string root in SearchRoots())
             {
                 foreach (string rel in new[]
@@ -127,6 +493,24 @@ public static class MediaAssetResolver
             }
             return null;
         });
+    }
+
+    public static string SummaryText(bool isVi)
+    {
+        var roots = SearchRoots();
+        if (roots.Count == 0 && IndexedFaceCount == 0 && IndexedLogoCount == 0)
+            return isVi ? "Chưa tìm thấy thư mục Graphics FM · Đang dùng vector nội bộ" : "No FM Graphics folder detected · Using Studio Vector";
+
+        if (IndexedFaceCount > 0 || IndexedLogoCount > 0)
+        {
+            return isVi
+                ? $"{roots.Count} thư mục · {IndexedFaceCount:N0} ảnh mặt · {IndexedLogoCount:N0} logo ({IndexedConfigCount} config.xml)"
+                : $"{roots.Count} folder(s) · {IndexedFaceCount:N0} faces · {IndexedLogoCount:N0} logos ({IndexedConfigCount} configs)";
+        }
+
+        return isVi
+            ? $"Đã nhận {roots.Count} thư mục FM · đang lập chỉ mục ảnh…"
+            : $"Linked {roots.Count} FM folder(s) · indexing graphics…";
     }
 
     static Bitmap? TryOpenBitmap(string path)
