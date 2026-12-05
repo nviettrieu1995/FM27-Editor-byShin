@@ -227,6 +227,10 @@ public sealed class PlayerEntity
 public sealed class ClubEntity
 {
     public ulong Address { get; set; }
+    public ulong FinanceAddress { get; set; }
+    public ulong DetailsAddress { get; set; }
+    public ulong AttendanceAddress { get; set; }
+    public ulong StadiumAddress { get; set; }
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public string ShortName { get; set; } = "";
@@ -237,18 +241,29 @@ public sealed class ClubEntity
     public short Reputation { get; set; }
     public long BalanceEur { get; set; }
     public long TransferBudgetEur { get; set; }
+    public long SeasonTransferBudgetEur { get; set; }
+    public long NextSeasonTransferBudgetEur { get; set; }
+    public byte TransferRevenueRetainedPct { get; set; } = 100;
     public long WageBudgetWeeklyEur { get; set; }
     public long WageUsedWeeklyEur { get; set; }
+    public long CommittedWageWeeklyEur { get; set; }
+    public float MatchdayTicketPriceEur { get; set; }
+    public float SeasonTicketPriceEur { get; set; }
+    public int AverageAttendance { get; set; }
+    public int SeasonTicketHolders { get; set; }
     public byte TrainingFacilities { get; set; }
     public byte YouthFacilities { get; set; }
     public byte JuniorCoaching { get; set; }
     public byte YouthRecruitment { get; set; }
     public byte CorporateFacilities { get; set; }
-    public int AverageAttendance { get; set; }
+    public byte YouthImportance { get; set; } = 12;
+    public byte ClubStatusCode { get; set; } = 1;
     public short YearFounded { get; set; } = 1900;
     public byte Morale { get; set; } = 15;
     public int StadiumId { get; set; }
     public string StadiumName { get; set; } = "";
+    public int StadiumCapacity { get; set; }
+    public int StadiumSeating { get; set; }
     public bool IsUserControlled { get; set; }
 }
 

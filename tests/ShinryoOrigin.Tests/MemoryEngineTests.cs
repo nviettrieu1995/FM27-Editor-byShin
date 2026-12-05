@@ -476,4 +476,80 @@ public class MemoryEngineTests
         Assert.Equal((byte)10, ram.ReadByte(contractAddr + catalog.Abi.ContractSquadNumber));
         Assert.Equal(12_500, ram.ReadInt32(clauseAddr));
     }
+
+    [Fact]
+    public void LiveSessionClubFinanceAndFacilityWritersCommitToMemory()
+    {
+        var catalog = Fm27BuildCatalog.Parse(SyntheticProfileJson);
+        using var ram = new SyntheticMemoryChannel(0x7FF7_0000_0000UL, 0x200000, 0x5A5A1234u);
+        ulong clubAddr = 0x2300_0000UL;
+        ulong finAddr = 0x2400_0000UL;
+        ulong detAddr = 0x2500_0000UL;
+        ulong attAddr = 0x2600_0000UL;
+        ulong stadAddr = 0x2700_0000UL;
+        ram.AllocateRegion(clubAddr, 0x200);
+        ram.AllocateRegion(finAddr, 0x840);
+        ram.AllocateRegion(detAddr, 0x160);
+        ram.AllocateRegion(attAddr, 0x80);
+        ram.AllocateRegion(stadAddr, 0x80);
+
+        var club = new ClubEntity
+        {
+            Address = clubAddr,
+            FinanceAddress = finAddr,
+            DetailsAddress = detAddr,
+            AttendanceAddress = attAddr,
+            StadiumAddress = stadAddr,
+            Id = 1099,
+            Name = "Milan",
+            Reputation = 8650,
+            Morale = 16,
+            BalanceEur = 50_000_000,
+            TransferBudgetEur = 12_000_000,
+            SeasonTransferBudgetEur = 20_000_000,
+            WageBudgetWeeklyEur = 2_000_000,
+            TransferRevenueRetainedPct = 80,
+            TrainingFacilities = 16,
+            YouthFacilities = 16,
+            JuniorCoaching = 15,
+            YouthRecruitment = 17,
+            CorporateFacilities = 16,
+            YouthImportance = 12,
+            YearFounded = 1899,
+            AverageAttendance = 70_000,
+            SeasonTicketHolders = 45_000,
+            StadiumCapacity = 75_817,
+        };
+
+        using var session = new Fm27LiveSession(ram, catalog, catalog.Builds[0]);
+        var ledger = new TransactionLedger();
+
+        session.WriteClubFinances(club, ledger,
+            balanceEur: 250_000_000,
+            transferBudgetEur: 150_000_000,
+            wageBudgetWeeklyEur: 4_500_000,
+            transferRevenuePct: 100,
+            matchdayTicketEur: 42.5f);
+        session.WriteClubFacilitiesAndProfile(club, ledger,
+            reputation: 9600,
+            training: 20,
+            youthFacilities: 20,
+            juniorCoaching: 20,
+            youthRecruitment: 20,
+            avgAttendance: 80_000,
+            stadiumCapacity: 90_000);
+
+        Assert.Equal(11, ledger.PendingCount);
+        ledger.CommitAll(ram);
+
+        Assert.Equal(250_000_000, ram.ReadInt32(finAddr + catalog.Abi.ClubBalance));
+        Assert.Equal(150_000_000, ram.ReadInt32(finAddr + catalog.Abi.ClubTransferBudget));
+        Assert.Equal(4_500_000, ram.ReadInt32(finAddr + catalog.Abi.ClubWageBudget));
+        Assert.Equal(100, ram.ReadInt32(finAddr + 0x7D0u));
+        Assert.Equal((short)9600, ram.ReadInt16(clubAddr + 0x168u));
+        Assert.Equal((byte)20, ram.ReadByte(detAddr + 0x120u));
+        Assert.Equal((byte)20, ram.ReadByte(detAddr + 0x12Bu));
+        Assert.Equal(80_000, ram.ReadInt32(attAddr + 0x68u));
+        Assert.Equal(90_000, ram.ReadInt32(stadAddr + catalog.Abi.StadiumCapacity));
+    }
 }

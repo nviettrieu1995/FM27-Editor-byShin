@@ -263,8 +263,18 @@ public class DesktopUiTests
             ForceLayout(shell);
             var clubsView = shell.GetVisualDescendants().OfType<ClubsAndWorldView>().First();
             Assert.NotEmpty(clubsView.GetVisualDescendants().OfType<ClubCrestControl>());
+            var clubViewTexts = clubsView.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+            Assert.Contains(clubViewTexts, t => t.Contains("Ngân sách & Quỹ lương") || t.Contains("Budgets & Wage Payroll"));
+            Assert.Contains(clubViewTexts, t => t.Contains("Giá vé, Khán giả & Sân vận động") || t.Contains("Tickets, Fans & Stadium"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "10-clubs-world.png"));
+
+            var innerClubTabs = clubsView.GetVisualDescendants().OfType<TabControl>().ElementAt(1);
+            innerClubTabs.SelectedIndex = 1;
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "24-clubs-facilities.png"));
+            innerClubTabs.SelectedIndex = 0;
 
             var clubTabs = clubsView.GetVisualDescendants().OfType<TabControl>().First();
             clubTabs.SelectedIndex = 1;

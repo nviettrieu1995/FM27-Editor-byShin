@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ShinryoOrigin.Analytics.Roles;
@@ -19,6 +20,7 @@ public sealed class ClubsAndWorldView : UserControl
     readonly TextBox _clubSearchBox = new() { Height = 30 };
     readonly ListBox _clubsList = new() { MinHeight = 340, MaxHeight = 500 };
     readonly ContentControl _clubDetail = new();
+    int _clubSubTabIndex;
 
     public ClubsAndWorldView(WorkspaceState state, Action<PlayerEntity>? openPlayer = null)
     {
@@ -388,37 +390,551 @@ public sealed class ClubsAndWorldView : UserControl
 
     void ShowClub(ClubEntity club)
     {
-        var balBox = new NumericUpDown { Value = club.BalanceEur, Increment = 5_000_000, FormatString = "N0", Width = 195, ShowButtonSpinner = false };
-        var budBox = new NumericUpDown { Value = club.TransferBudgetEur, Increment = 2_000_000, FormatString = "N0", Width = 195, ShowButtonSpinner = false };
-        var trnBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.TrainingFacilities, FormatString = "0", Width = 60, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        var ythBox = new NumericUpDown { Minimum = 1, Maximum = 20, Value = club.YouthFacilities, FormatString = "0", Width = 60, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        bool vi = Loc.IsVi;
+        var squad = _state.SquadOf(club);
+        long squadWageSum = squad.Sum(p => (long)p.WageWeeklyEur);
+        long effectiveUsedWage = club.WageUsedWeeklyEur > 0 ? club.WageUsedWeeklyEur : squadWageSum;
 
-        balBox.ValueChanged += (_, _) => { if (balBox.Value is decimal d) club.BalanceEur = (long)d; };
-        budBox.ValueChanged += (_, _) => { if (budBox.Value is decimal d) club.TransferBudgetEur = (long)d; };
-        trnBox.ValueChanged += (_, _) => { if (trnBox.Value is decimal d) club.TrainingFacilities = (byte)d; };
-        ythBox.ValueChanged += (_, _) => { if (ythBox.Value is decimal d) club.YouthFacilities = (byte)d; };
-
-        var boostBtn = new Button { Content = Loc.T("Maximize Facilities (20) & +€50M Budget", "Tối đa cơ sở (20) & +50M €"), Height = 30, Classes = { "accent" } };
-        boostBtn.Click += (_, _) =>
+        // Helper builders wired cleanly to live RAM TransactionLedger
+        void WriteFin(
+            long? bal = null, long? tb = null, long? stb = null,
+            long? wb = null, byte? pct = null, float? mt = null, float? st = null)
         {
-            club.TrainingFacilities = 20;
-            club.YouthFacilities = 20;
-            club.JuniorCoaching = 20;
-            club.YouthRecruitment = 20;
-            club.TransferBudgetEur += 50_000_000;
+            if (_state.LiveSession is not null)
+                _state.LiveSession.WriteClubFinances(club, _state.Ledger, bal, tb, stb, wb, pct, mt, st);
+            else
+            {
+                if (bal is long b) club.BalanceEur = b;
+                if (tb is long t) club.TransferBudgetEur = t;
+                if (stb is long s) club.SeasonTransferBudgetEur = s;
+                if (wb is long w) club.WageBudgetWeeklyEur = w;
+                if (pct is byte p) club.TransferRevenueRetainedPct = p;
+                if (mt is float m) club.MatchdayTicketPriceEur = m;
+                if (st is float sT) club.SeasonTicketPriceEur = sT;
+            }
+        }
+
+        void WriteFac(
+            short? rep = null, byte? morale = null,
+            byte? trn = null, byte? yth = null, byte? jCoach = null,
+            byte? yRec = null, byte? corp = null, byte? yImp = null,
+            short? yr = null, int? att = null, int? holders = null, int? cap = null)
+        {
+            if (_state.LiveSession is not null)
+                _state.LiveSession.WriteClubFacilitiesAndProfile(
+                    club, _state.Ledger, rep, morale, trn, yth, jCoach, yRec, corp, yImp, yr, att, holders, cap);
+            else
+            {
+                if (rep is short r) club.Reputation = r;
+                if (morale is byte mo) club.Morale = mo;
+                if (trn is byte t) club.TrainingFacilities = t;
+                if (yth is byte y) club.YouthFacilities = y;
+                if (jCoach is byte jc) club.JuniorCoaching = jc;
+                if (yRec is byte yrc) club.YouthRecruitment = yrc;
+                if (corp is byte co) club.CorporateFacilities = co;
+                if (yImp is byte yi) club.YouthImportance = yi;
+                if (yr is short yf) club.YearFounded = yf;
+                if (att is int a) club.AverageAttendance = a;
+                if (holders is int h) club.SeasonTicketHolders = h;
+                if (cap is int cp) club.StadiumCapacity = cp;
+            }
+        }
+
+        // KPI live hosts
+        var kpiBalHost = new ContentControl();
+        var kpiTbHost = new ContentControl();
+        var kpiWageHost = new ContentControl();
+        var kpiFacHost = new ContentControl();
+        var wageBarHost = new ContentControl();
+        var fillBarHost = new ContentControl();
+        var annualWageSummary = new TextBlock { FontSize = 12, Foreground = OriginTheme.AccentCyan, VerticalAlignment = VerticalAlignment.Center };
+
+        void RefreshClubIndicators()
+        {
+            double balM = club.BalanceEur / 1_000_000.0;
+            kpiBalHost.Content = OriginTheme.KpiTile(
+                Loc.T("Club Balance", "Số dư quỹ"),
+                $"€{balM:0.0}M",
+                club.BalanceEur >= 0 ? OriginTheme.AccentEmerald : OriginTheme.AccentRed);
+
+            double tbM = club.TransferBudgetEur / 1_000_000.0;
+            kpiTbHost.Content = OriginTheme.KpiTile(
+                Loc.T("Transfer Budget", "Ngân sách CN"),
+                $"€{tbM:0.0}M",
+                OriginTheme.AccentCyan);
+
+            double wbM = club.WageBudgetWeeklyEur / 1_000_000.0;
+            double ratio = club.WageBudgetWeeklyEur > 0 ? (double)effectiveUsedWage / club.WageBudgetWeeklyEur : 0;
+            IBrush wageBrush = ratio > 1.0 ? OriginTheme.AccentRed : (ratio > 0.85 ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald);
+            kpiWageHost.Content = OriginTheme.KpiTile(
+                Loc.T("Wage Budget / wk", "Quỹ lương / tuần"),
+                $"€{wbM:0.00}M",
+                wageBrush);
+
+            double facAvg = (club.TrainingFacilities + club.YouthFacilities + club.JuniorCoaching + club.YouthRecruitment + club.CorporateFacilities) / 5.0;
+            kpiFacHost.Content = OriginTheme.KpiTile(
+                Loc.T("Facilities Avg", "Cơ sở TB"),
+                $"{facAvg:0.0}/20",
+                OriginTheme.ScoreBrush(facAvg * 5.0));
+
+            annualWageSummary.Text = Loc.T(
+                $"Annual Cap ≈ €{club.WageBudgetWeeklyEur * 52.0 / 1_000_000.0:0.00}M / yr",
+                $"Trần lương năm ≈ €{club.WageBudgetWeeklyEur * 52.0 / 1_000_000.0:0.00}M / năm");
+
+            double wageMax = Math.Max(Math.Max(club.WageBudgetWeeklyEur, effectiveUsedWage), 1);
+            long headroom = club.WageBudgetWeeklyEur - effectiveUsedWage;
+            string wageTxt = headroom >= 0
+                ? Loc.T($"€{effectiveUsedWage / 1_000_000.0:0.00}M / €{wbM:0.00}M (+€{headroom / 1000.0:N0}k free)", $"€{effectiveUsedWage / 1_000_000.0:0.00}M / €{wbM:0.00}M (dư €{headroom / 1000.0:N0}k)")
+                : Loc.T($"€{effectiveUsedWage / 1_000_000.0:0.00}M / €{wbM:0.00}M (OVER €{-headroom / 1000.0:N0}k)", $"€{effectiveUsedWage / 1_000_000.0:0.00}M / €{wbM:0.00}M (VƯỢT €{-headroom / 1000.0:N0}k)");
+            wageBarHost.Content = MetricBar.Row(Loc.T("Wage Usage", "Mức dùng quỹ lương"), effectiveUsedWage, wageTxt, wageMax, wageBrush, 145);
+
+            int capEff = Math.Max(club.StadiumCapacity, Math.Max(club.AverageAttendance, 1));
+            double fillPct = club.StadiumCapacity > 0 ? Math.Min(100.0, club.AverageAttendance * 100.0 / club.StadiumCapacity) : 0;
+            fillBarHost.Content = MetricBar.Row(
+                Loc.T("Stadium Fill", "Tỉ lệ lấp đầy SVĐ"),
+                fillPct,
+                club.StadiumCapacity > 0 ? $"{fillPct:0.0}% ({club.AverageAttendance:N0} / {club.StadiumCapacity:N0})" : $"{club.AverageAttendance:N0}",
+                100.0,
+                OriginTheme.ScoreBrush(fillPct),
+                145);
+        }
+        RefreshClubIndicators();
+
+        // Hero action buttons
+        var maxFacBtn = new Button { Content = Loc.T("Max Facilities (20)", "Tối đa cơ sở (20)"), Height = 29, Classes = { "accent" } };
+        maxFacBtn.Click += (_, _) =>
+        {
+            WriteFac(trn: 20, yth: 20, jCoach: 20, yRec: 20, corp: 20, yImp: 20);
+            _state.NotifyToast(Loc.T($"Maximized all facilities (20/20) for {club.Name}.", $"Đã nâng tối đa toàn bộ cơ sở vật chất (20/20) cho {club.Name}."));
             ShowClub(club);
         };
 
-        var kpiRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
-        kpiRow.Children.Add(OriginTheme.KpiTile(Loc.T("Club Balance", "Số dư quỹ"), $"€{club.BalanceEur / 1_000_000.0:0.0}M", OriginTheme.AccentEmerald));
-        var kpiB = OriginTheme.KpiTile(Loc.T("Transfer Budget", "Ngân sách CN"), $"€{club.TransferBudgetEur / 1_000_000.0:0.0}M", OriginTheme.AccentCyan);
-        Grid.SetColumn(kpiB, 1); kpiRow.Children.Add(kpiB);
-        var kpiT = OriginTheme.KpiTile(Loc.T("Training", "Sân tập"), $"{club.TrainingFacilities}/20", OriginTheme.ScoreBrush(club.TrainingFacilities * 5.0));
-        Grid.SetColumn(kpiT, 2); kpiRow.Children.Add(kpiT);
-        var kpiY = OriginTheme.KpiTile(Loc.T("Youth Setup", "Đào tạo trẻ"), $"{club.YouthFacilities}/20", OriginTheme.ScoreBrush(club.YouthFacilities * 5.0));
-        Grid.SetColumn(kpiY, 3); kpiRow.Children.Add(kpiY);
+        var addBudgetBtn = new Button { Content = Loc.T("+€100M Finance", "+100M € Tài chính"), Height = 29, Classes = { "chip" } };
+        addBudgetBtn.Click += (_, _) =>
+        {
+            WriteFin(
+                bal: Math.Max(club.BalanceEur, 0) + 100_000_000L,
+                tb: club.TransferBudgetEur + 100_000_000L,
+                stb: Math.Max(club.SeasonTransferBudgetEur, club.TransferBudgetEur) + 100_000_000L,
+                pct: 100);
+            _state.NotifyToast(Loc.T($"Added +€100M to {club.Name} balance & budget.", $"Đã bơm +€100M vào quỹ và ngân sách CN cho {club.Name}."));
+            ShowClub(club);
+        };
 
-        var risks = ScoutingAnalytics.AuditClubSquad(_state.SquadOf(club), _state.World.GameDate);
+        void HealWholeSquad()
+        {
+            MassEditEngine.ApplyBatch(squad, MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyToast(Loc.T($"Restored 100% fitness for {squad.Count} players.", $"Đã hồi phục 100% thể lực cho {squad.Count} cầu thủ."));
+            ShowClub(club);
+        }
+
+        var healHeroBtn = new Button { Content = Loc.T("Heal Whole Squad", "Hồi 100% cả đội"), Height = 29, Classes = { "chip" } };
+        healHeroBtn.Click += (_, _) => HealWholeSquad();
+
+        string ClubStatusLabel() => club.ClubStatusCode switch
+        {
+            1 => Loc.T("Professional", "Chuyên nghiệp"),
+            2 => Loc.T("Semi-Pro", "Bán chuyên"),
+            3 => Loc.T("Amateur", "Nghiệp dư"),
+            _ => Loc.T("Academy / Club", "CLB"),
+        };
+
+        var clubHeroBody = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        clubHeroBody.Children.Add(new ClubCrestControl(club, 48));
+        var clubTitleStack = new StackPanel
+        {
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        new TextBlock { Text = $"{club.Name} ({club.ShortName})", FontSize = 18.5, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                        OriginTheme.Pill(ClubStatusLabel(), OriginTheme.AccentEmerald, 10.5),
+                    },
+                },
+                new WrapPanel
+                {
+                    ItemSpacing = 6,
+                    LineSpacing = 4,
+                    Children =
+                    {
+                        OriginTheme.Pill(string.IsNullOrWhiteSpace(club.NationName) ? club.CompetitionName : $"{club.CompetitionName} · {club.NationName}", OriginTheme.AccentCyan, 10.5),
+                        OriginTheme.Pill(club.StadiumCapacity > 0 ? $"{Loc.T("Stadium", "SVĐ")}: {club.StadiumName} ({club.StadiumCapacity:N0})" : $"{Loc.T("Stadium", "SVĐ")}: {club.StadiumName}", OriginTheme.TextSecondary, 10.5),
+                        OriginTheme.Pill($"{Loc.T("Est.", "Thành lập")} {club.YearFounded}", OriginTheme.TextSecondary, 10.5),
+                        OriginTheme.Pill($"Rep {club.Reputation:N0}", OriginTheme.AccentAmber, 10.5),
+                    },
+                },
+            },
+        };
+        Grid.SetColumn(clubTitleStack, 1);
+        clubHeroBody.Children.Add(clubTitleStack);
+
+        var heroBtnsWrap = new WrapPanel { MaxWidth = 310, ItemSpacing = 6, LineSpacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Children = { maxFacBtn, addBudgetBtn, healHeroBtn } };
+        Grid.SetColumn(heroBtnsWrap, 2);
+        clubHeroBody.Children.Add(heroBtnsWrap);
+
+        var kpiRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
+        kpiRow.Children.Add(kpiBalHost);
+        Grid.SetColumn(kpiTbHost, 1); kpiRow.Children.Add(kpiTbHost);
+        Grid.SetColumn(kpiWageHost, 2); kpiRow.Children.Add(kpiWageHost);
+        Grid.SetColumn(kpiFacHost, 3); kpiRow.Children.Add(kpiFacHost);
+
+        // --- TAB 1: FINANCES & TICKETS ---
+        NumericUpDown MoneyNud(long initVal, long min, long max, long inc, Action<long> commit)
+        {
+            var n = new NumericUpDown
+            {
+                Minimum = min, Maximum = max, Increment = inc, Value = Math.Clamp(initVal, min, max),
+                FormatString = "N0", HorizontalAlignment = HorizontalAlignment.Stretch, Height = 32, ShowButtonSpinner = false,
+            };
+            n.ValueChanged += (_, _) =>
+            {
+                if (n.Value is decimal d)
+                {
+                    commit((long)d);
+                    RefreshClubIndicators();
+                }
+            };
+            return n;
+        }
+
+        var balBox = MoneyNud(club.BalanceEur, -1_500_000_000L, 2_000_000_000L, 5_000_000L, v => WriteFin(bal: v));
+        var tbBox = MoneyNud(club.TransferBudgetEur, 0L, 2_000_000_000L, 2_000_000L, v => WriteFin(tb: v));
+        var stbBox = MoneyNud(club.SeasonTransferBudgetEur, 0L, 2_000_000_000L, 2_000_000L, v => WriteFin(stb: v));
+        var wbBox = MoneyNud(club.WageBudgetWeeklyEur, 0L, 500_000_000L, 100_000L, v => WriteFin(wb: v));
+        var pctBox = MoneyNud(club.TransferRevenueRetainedPct, 0L, 100L, 5L, v => WriteFin(pct: (byte)v));
+
+        var finFieldsGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+            ColumnSpacing = 10,
+            RowSpacing = 8,
+        };
+        finFieldsGrid.Children.Add(Labeled(Loc.T("Overall Balance (€)", "Số dư quỹ tổng (€)"), balBox));
+        var cTb = Labeled(Loc.T("Transfer Budget Remaining (€)", "Ngân sách chuyển nhượng (€)"), tbBox);
+        Grid.SetColumn(cTb, 1); finFieldsGrid.Children.Add(cTb);
+
+        var cStb = Labeled(Loc.T("Season Initial Transfer Budget (€)", "Ngân sách CN ban đầu mùa (€)"), stbBox);
+        Grid.SetRow(cStb, 1); finFieldsGrid.Children.Add(cStb);
+        var cWb = Labeled(Loc.T("Weekly Wage Budget (€/wk)", "Quỹ lương tuần (€/tuần)"), wbBox);
+        Grid.SetRow(cWb, 1); Grid.SetColumn(cWb, 1); finFieldsGrid.Children.Add(cWb);
+
+        var cPct = Labeled(Loc.T("% Transfer Revenue Retained", "% Doanh thu bán giữ lại (0–100%)"), pctBox);
+        Grid.SetRow(cPct, 2); finFieldsGrid.Children.Add(cPct);
+        var cAnnual = new Border
+        {
+            Background = OriginTheme.SurfaceBg, BorderBrush = OriginTheme.BorderSubtle, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6), Height = 32, Padding = new Thickness(10, 0),
+            Child = annualWageSummary,
+        };
+        var cAnnualBox = Labeled(Loc.T("Annual Wage Cap Summary", "Tổng trần lương năm"), cAnnual);
+        Grid.SetRow(cAnnualBox, 2); Grid.SetColumn(cAnnualBox, 1); finFieldsGrid.Children.Add(cAnnualBox);
+
+        var qPlus50BalBtn = new Button { Content = Loc.T("+€50M Balance", "+50M € Số dư"), Classes = { "chip" }, Height = 26 };
+        qPlus50BalBtn.Click += (_, _) => { WriteFin(bal: club.BalanceEur + 50_000_000L); ShowClub(club); };
+        var qPlus100TbBtn = new Button { Content = Loc.T("+€100M Transfer", "+100M € Chuyển nhượng"), Classes = { "chip" }, Height = 26 };
+        qPlus100TbBtn.Click += (_, _) => { WriteFin(tb: club.TransferBudgetEur + 100_000_000L, stb: club.SeasonTransferBudgetEur + 100_000_000L); ShowClub(club); };
+        var qPlus500WageBtn = new Button { Content = Loc.T("+€500K/w Wage", "+500K €/tuần Lương"), Classes = { "chip" }, Height = 26 };
+        qPlus500WageBtn.Click += (_, _) => { WriteFin(wb: club.WageBudgetWeeklyEur + 500_000L); ShowClub(club); };
+        var q100PctBtn = new Button { Content = Loc.T("100% Sales Retained", "Giữ 100% tiền bán"), Classes = { "chip" }, Height = 26 };
+        q100PctBtn.Click += (_, _) => { WriteFin(pct: 100); ShowClub(club); };
+        var qWipeDebtBtn = new Button { Content = Loc.T("Wipe Debt & Set €250M", "Xóa nợ & Quỹ 250M €"), Classes = { "chip" }, Height = 26 };
+        qWipeDebtBtn.Click += (_, _) =>
+        {
+            WriteFin(bal: Math.Max(250_000_000L, club.BalanceEur), tb: Math.Max(150_000_000L, club.TransferBudgetEur), pct: 100);
+            ShowClub(club);
+        };
+
+        var finLeftBody = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                finFieldsGrid,
+                OriginTheme.SectionDivider(),
+                wageBarHost,
+                new TextBlock
+                {
+                    Text = Loc.T(
+                        $"Squad Payroll (players read): €{squadWageSum / 1_000_000.0:0.00}M/wk · Total Committed (incl. bonuses/staff): €{club.CommittedWageWeeklyEur / 1_000_000.0:0.00}M/wk",
+                        $"Lương cầu thủ đang đọc: €{squadWageSum / 1_000_000.0:0.00}M/tuần · Tổng cam kết CLB: €{club.CommittedWageWeeklyEur / 1_000_000.0:0.00}M/tuần"),
+                    FontSize = 11,
+                    Foreground = OriginTheme.TextMuted,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                OriginTheme.SectionDivider(),
+                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { qPlus50BalBtn, qPlus100TbBtn, qPlus500WageBtn, q100PctBtn, qWipeDebtBtn } },
+            },
+        };
+
+        // Right Card: Tickets, Attendance & Stadium
+        NumericUpDown FloatNud(float initVal, float max, Action<float> commit)
+        {
+            var n = new NumericUpDown
+            {
+                Minimum = 0, Maximum = (decimal)max, Increment = 5, Value = (decimal)Math.Clamp(initVal, 0, max),
+                FormatString = "0.00", HorizontalAlignment = HorizontalAlignment.Stretch, Height = 32, ShowButtonSpinner = false,
+            };
+            n.ValueChanged += (_, _) =>
+            {
+                if (n.Value is decimal d) { commit((float)d); RefreshClubIndicators(); }
+            };
+            return n;
+        }
+
+        var mtBox = FloatNud(club.MatchdayTicketPriceEur, 500f, v => WriteFin(mt: v));
+        var stPriceBox = FloatNud(club.SeasonTicketPriceEur, 5000f, v => WriteFin(st: v));
+        var attBox = MoneyNud(club.AverageAttendance, 0L, 250_000L, 1000L, v => WriteFac(att: (int)v));
+        var stHoldersBox = MoneyNud(club.SeasonTicketHolders, 0L, 200_000L, 1000L, v => WriteFac(holders: (int)v));
+        var stadCapBox = MoneyNud(club.StadiumCapacity, 0L, 250_000L, 2000L, v => WriteFac(cap: (int)v));
+
+        var ticketGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+            ColumnSpacing = 10,
+            RowSpacing = 8,
+        };
+        ticketGrid.Children.Add(Labeled(Loc.T("Matchday Ticket (€)", "Giá vé trận đấu TB (€)"), mtBox));
+        var cStP = Labeled(Loc.T("Season Ticket (€)", "Giá vé mùa TB (€)"), stPriceBox);
+        Grid.SetColumn(cStP, 1); ticketGrid.Children.Add(cStP);
+
+        var cAtt = Labeled(Loc.T("Average Attendance", "Khán giả TB / trận"), attBox);
+        Grid.SetRow(cAtt, 1); ticketGrid.Children.Add(cAtt);
+        var cHolders = Labeled(Loc.T("Season Ticket Holders", "Số người mua vé mùa"), stHoldersBox);
+        Grid.SetRow(cHolders, 1); Grid.SetColumn(cHolders, 1); ticketGrid.Children.Add(cHolders);
+
+        var cStadCap = Labeled(Loc.T($"Stadium Capacity ({club.StadiumName})", $"Sức chứa SVĐ ({club.StadiumName})"), stadCapBox);
+        Grid.SetRow(cStadCap, 2); Grid.SetColumnSpan(cStadCap, 2); ticketGrid.Children.Add(cStadCap);
+
+        var expandStadBtn = new Button { Content = Loc.T("+10,000 Capacity", "+10,000 chỗ SVĐ"), Classes = { "chip" }, Height = 26 };
+        expandStadBtn.Click += (_, _) => { WriteFac(cap: Math.Min(250_000, Math.Max(club.StadiumCapacity, 1000) + 10_000)); ShowClub(club); };
+        var fillOutBtn = new Button { Content = Loc.T("Sell Out Attendance", "Khán giả kín sân 98%"), Classes = { "chip" }, Height = 26 };
+        fillOutBtn.Click += (_, _) =>
+        {
+            int targetAtt = club.StadiumCapacity > 0 ? (int)(club.StadiumCapacity * 0.98) : 65000;
+            WriteFac(att: targetAtt, holders: (int)(targetAtt * 0.72));
+            ShowClub(club);
+        };
+
+        var finRightBody = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                ticketGrid,
+                OriginTheme.SectionDivider(),
+                fillBarHost,
+                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { expandStadBtn, fillOutBtn } },
+            },
+        };
+
+        var finSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.18*,0.85*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        finSplit.Children.Add(OriginTheme.Card(Loc.T("Budgets & Wage Payroll", "Ngân sách & Quỹ lương"), finLeftBody));
+        var finRightCard = OriginTheme.Card(Loc.T("Tickets, Fans & Stadium", "Giá vé, Khán giả & Sân vận động"), finRightBody);
+        Grid.SetColumn(finRightCard, 1);
+        finSplit.Children.Add(finRightCard);
+
+        // --- TAB 2: FACILITIES (1-20), REPUTATION & PROFILE ---
+        Control BuildFacilityRow(string title, byte initVal, int rowIdx, Action<byte> commit)
+        {
+            int latestVal = Math.Clamp((int)initVal, 1, 20);
+            var st = OriginTheme.AttrStyle(latestVal, false);
+            var barHost = new ContentControl { Content = new MetricBar(latestVal, 20, st.Text) { Width = 44, Height = 4 }, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var numBox = new TextBox
+            {
+                Text = latestVal.ToString(), MinHeight = 0, MinWidth = 0, Height = 22, MaxLength = 2,
+                Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                FontSize = 12.5, FontWeight = st.Weight, Foreground = st.Text, Classes = { "attr-num" },
+            };
+            var numBadge = new Border
+            {
+                Width = 40, Height = 24, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1),
+                Background = st.Fill, BorderBrush = st.Border, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
+                Child = numBox,
+            };
+
+            void CommitVal(byte v)
+            {
+                byte clamped = Math.Clamp(v, (byte)1, (byte)20);
+                latestVal = clamped;
+                var nextSt = OriginTheme.AttrStyle(clamped, false);
+                numBox.Text = clamped.ToString();
+                numBox.Foreground = nextSt.Text;
+                numBox.FontWeight = nextSt.Weight;
+                numBadge.Background = nextSt.Fill;
+                numBadge.BorderBrush = nextSt.Border;
+                barHost.Content = new MetricBar(clamped, 20, nextSt.Text) { Width = 44, Height = 4 };
+                commit(clamped);
+                RefreshClubIndicators();
+            }
+
+            void ParseText()
+            {
+                if (int.TryParse(numBox.Text?.Trim(), out int p)) CommitVal((byte)Math.Clamp(p, 1, 20));
+                else numBox.Text = latestVal.ToString();
+            }
+
+            numBox.LostFocus += (_, _) => ParseText();
+            numBox.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter) { ParseText(); e.Handled = true; }
+                else if (e.Key == Key.Up) { CommitVal((byte)Math.Min(20, latestVal + 1)); e.Handled = true; }
+                else if (e.Key == Key.Down) { CommitVal((byte)Math.Max(1, latestVal - 1)); e.Handled = true; }
+            };
+
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,46,44"),
+                ColumnSpacing = 8,
+                Children = { new TextBlock { Text = title, FontSize = 12.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center } },
+            };
+            Grid.SetColumn(barHost, 1); row.Children.Add(barHost);
+            Grid.SetColumn(numBadge, 2); row.Children.Add(numBadge);
+            return new Border
+            {
+                Height = 31, CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 2),
+                Background = rowIdx % 2 == 1 ? new SolidColorBrush(OriginTheme.IsDark ? Colors.White : Color.Parse("#0F172A"), OriginTheme.IsDark ? 0.025 : 0.03) : Brushes.Transparent,
+                Child = row,
+            };
+        }
+
+        var facRowsStack = new StackPanel
+        {
+            Spacing = 3,
+            Children =
+            {
+                BuildFacilityRow(Loc.T("Training Facilities", "Sân tập đội 1"), club.TrainingFacilities, 0, v => WriteFac(trn: v)),
+                BuildFacilityRow(Loc.T("Youth Facilities", "Cơ sở đào tạo trẻ"), club.YouthFacilities, 1, v => WriteFac(yth: v)),
+                BuildFacilityRow(Loc.T("Junior Coaching", "Chất lượng huấn luyện trẻ"), club.JuniorCoaching, 2, v => WriteFac(jCoach: v)),
+                BuildFacilityRow(Loc.T("Youth Recruitment", "Mạng lưới tuyển trạch trẻ"), club.YouthRecruitment, 3, v => WriteFac(yRec: v)),
+                BuildFacilityRow(Loc.T("Corporate Facilities", "Cơ sở thương mại & VIP"), club.CorporateFacilities, 4, v => WriteFac(corp: v)),
+                BuildFacilityRow(Loc.T("Youth Importance", "Độ ưu tiên đào tạo trẻ"), club.YouthImportance, 5, v => WriteFac(yImp: v)),
+            },
+        };
+
+        var maxAllFacBtn = new Button { Content = Loc.T("Maximize All Facilities (20/20)", "Tối đa toàn bộ cơ sở (20/20)"), Classes = { "accent" }, Height = 28 };
+        maxAllFacBtn.Click += (_, _) => { WriteFac(trn: 20, yth: 20, jCoach: 20, yRec: 20, corp: 20, yImp: 20); ShowClub(club); };
+        var maxAcademyBtn = new Button { Content = Loc.T("Max Academy Setup (20/20)", "Tối đa Học viện trẻ (20/20)"), Classes = { "chip" }, Height = 28 };
+        maxAcademyBtn.Click += (_, _) => { WriteFac(yth: 20, jCoach: 20, yRec: 20, yImp: 20); ShowClub(club); };
+
+        var facLeftCard = OriginTheme.Card(Loc.T("Facilities & Academy (1–20)", "Cơ sở vật chất & Học viện (1–20)"), new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                facRowsStack,
+                OriginTheme.SectionDivider(),
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { maxAllFacBtn, maxAcademyBtn } },
+            },
+        });
+
+        var repBarHost = new ContentControl();
+        var clubMoraleBarHost = new ContentControl();
+        void RefreshRepMoraleBars()
+        {
+            repBarHost.Content = MetricBar.Row(Loc.T("Reputation", "Danh tiếng CLB"), club.Reputation, $"{club.Reputation:N0} / 10,000", 10000, OriginTheme.ScoreBrush(club.Reputation / 100.0), 130);
+            clubMoraleBarHost.Content = MetricBar.Row(Loc.T("Club Morale", "Tinh thần CLB"), club.Morale, $"{club.Morale} / 20", 20, OriginTheme.AttrBrush(club.Morale), 130);
+        }
+        RefreshRepMoraleBars();
+
+        var repNud = MoneyNud(club.Reputation, 1, 10000, 250, v => { WriteFac(rep: (short)v); RefreshRepMoraleBars(); });
+        var clubMoraleNud = MoneyNud(club.Morale, 1, 20, 1, v => { WriteFac(morale: (byte)v); RefreshRepMoraleBars(); });
+        var yearFoundedNud = MoneyNud(club.YearFounded, 1840, 2035, 1, v => WriteFac(yr: (short)v));
+
+        var rep9500Btn = new Button { Content = Loc.T("Elite Rep (9,500)", "Danh tiếng 9,500"), Classes = { "chip" }, Height = 26 };
+        rep9500Btn.Click += (_, _) => { WriteFac(rep: 9500); ShowClub(club); };
+        var repMaxBtn = new Button { Content = Loc.T("Max Rep (10,000)", "Danh tiếng 10,000"), Classes = { "chip" }, Height = 26 };
+        repMaxBtn.Click += (_, _) => { WriteFac(rep: 10000); ShowClub(club); };
+        var moraleMaxBtn = new Button { Content = Loc.T("Peak Morale (20)", "Tinh thần 20/20"), Classes = { "chip" }, Height = 26 };
+        moraleMaxBtn.Click += (_, _) => { WriteFac(morale: 20); ShowClub(club); };
+
+        var facRightCard = OriginTheme.Card(Loc.T("Reputation, Morale & Identity", "Danh tiếng, Tinh thần & Bản sắc"), new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                repBarHost,
+                clubMoraleBarHost,
+                OriginTheme.SectionDivider(),
+                new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+                    ColumnSpacing = 10,
+                    Children =
+                    {
+                        Labeled(Loc.T("Reputation (1–10k)", "Danh tiếng"), repNud),
+                        SetCol(Labeled(Loc.T("Morale (1–20)", "Tinh thần CLB"), clubMoraleNud), 1),
+                        SetCol(Labeled(Loc.T("Year Founded", "Năm thành lập"), yearFoundedNud), 2),
+                    },
+                },
+                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { rep9500Btn, repMaxBtn, moraleMaxBtn } },
+                OriginTheme.SectionDivider(),
+                new TextBlock
+                {
+                    Text = Loc.T(
+                        $"League: {club.CompetitionName} · Nation: {club.NationName} · Squad Read: {squad.Count} players · Avg CA: {(squad.Count > 0 ? squad.Average(p => p.Ca) : 0):0.0}",
+                        $"Giải đấu: {club.CompetitionName} · Quốc gia: {club.NationName} · Đội hình đọc được: {squad.Count} cầu thủ · CA TB: {(squad.Count > 0 ? squad.Average(p => p.Ca) : 0):0.0}"),
+                    FontSize = 11.5,
+                    Foreground = OriginTheme.TextMuted,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            },
+        });
+
+        var facSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.05*,0.95*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        facSplit.Children.Add(facLeftCard);
+        Grid.SetColumn(facRightCard, 1);
+        facSplit.Children.Add(facRightCard);
+
+        // --- TAB 3: SQUAD RISKS, MASS ACTIONS & TOP STARS ---
+        var massMaxMoraleSquadBtn = new Button { Content = Loc.T("Max Morale Squad (20)", "Tinh thần 20/20 cả đội"), Classes = { "chip" }, Height = 28 };
+        massMaxMoraleSquadBtn.Click += (_, _) =>
+        {
+            MassEditEngine.ApplyBatch(squad, MassEditActionKind.MaxMoraleAndFreshness, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyToast(Loc.T($"Maximized morale & freshness for {squad.Count} players.", $"Đã đặt tinh thần 20/20 cho {squad.Count} cầu thủ."));
+            ShowClub(club);
+        };
+
+        var expiringCount = squad.Count(p => p.ContractExpiry <= _state.World.GameDate.AddMonths(12));
+        var massExtendExpiringBtn = new Button
+        {
+            Content = Loc.T($"Extend {expiringCount} Expiring (+2y)", $"Gia hạn +2 năm ({expiringCount} sắp hết HĐ)"),
+            Classes = { "chip" },
+            Height = 28,
+            IsEnabled = expiringCount > 0,
+        };
+        massExtendExpiringBtn.Click += (_, _) =>
+        {
+            int count = 0;
+            foreach (var p in squad.Where(p => p.ContractExpiry <= _state.World.GameDate.AddMonths(12)))
+            {
+                var next = p.ContractExpiry.AddYears(2);
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(p, _state.Ledger, expiryDate: next);
+                else p.ContractExpiry = next;
+                count++;
+            }
+            _state.NotifyToast(Loc.T($"Extended {count} expiring contracts by +2 years.", $"Đã gia hạn +2 năm cho {count} cầu thủ sắp hết hợp đồng."));
+            ShowClub(club);
+        };
+
+        var massU21CaBtn = new Button { Content = Loc.T("Match CA = PA (U21)", "Đẩy CA = PA lứa U21"), Classes = { "chip" }, Height = 28 };
+        massU21CaBtn.Click += (_, _) =>
+        {
+            var u21 = squad.Where(p => p.AgeAt(_state.World.GameDate) <= 21).ToArray();
+            MassEditEngine.ApplyBatch(u21, MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyToast(Loc.T($"Matched CA=PA for {u21.Length} U21 players.", $"Đã đẩy CA = PA cho {u21.Length} cầu thủ U21."));
+            ShowClub(club);
+        };
+
+        var risks = ScoutingAnalytics.AuditClubSquad(squad, _state.World.GameDate);
         var riskStack = new StackPanel { Spacing = 6 };
         foreach (var r in risks)
         {
@@ -428,7 +944,7 @@ public sealed class ClubsAndWorldView : UserControl
             row.Children.Add(OriginTheme.Pill(sevTag, sevColor, 10));
             row.Children.Add(SetCol(new TextBlock
             {
-                Text = $"{(Loc.IsVi ? r.TitleVi : r.TitleEn)}: {(Loc.IsVi ? r.DetailVi : r.DetailEn)}",
+                Text = $"{(vi ? r.TitleVi : r.TitleEn)}: {(vi ? r.DetailVi : r.DetailEn)}",
                 FontSize = 12,
                 Foreground = OriginTheme.TextPrimary,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -438,7 +954,7 @@ public sealed class ClubsAndWorldView : UserControl
         }
 
         var starsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        foreach (var star in _state.SquadOf(club).OrderByDescending(p => p.Ca).Take(5))
+        foreach (var star in squad.OrderByDescending(p => p.Ca).Take(12))
         {
             var sb = new Button
             {
@@ -451,8 +967,9 @@ public sealed class ClubsAndWorldView : UserControl
                         new PlayerPortraitControl(star, OriginTheme.ScoreBrush(star.Ca / 2.0), 22, showPositionBadge: false),
                         new TextBlock
                         {
-                            Text = $"{star.DisplayName} · {star.PrimaryPositionCode()} ({star.Ca}/{star.Pa})",
+                            Text = $"{star.DisplayName} · {star.PrimaryPositionCode()} ({star.Ca}/{star.Pa}) · {Loc.T("Exp", "HĐ")} {star.ContractExpiry.Year}",
                             VerticalAlignment = VerticalAlignment.Center,
+                            FontSize = 12,
                         },
                     },
                 },
@@ -465,54 +982,42 @@ public sealed class ClubsAndWorldView : UserControl
             starsWrap.Children.Add(sb);
         }
 
-        var clubHeroBody = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
-        clubHeroBody.Children.Add(new ClubCrestControl(club, 46));
-        var clubTitleStack = new StackPanel
+        var massHealSquadTabBtn = new Button { Content = Loc.T("Heal & 100% Fit Squad", "Hồi 100% thể lực cả đội"), Classes = { "chip" }, Height = 28 };
+        massHealSquadTabBtn.Click += (_, _) => HealWholeSquad();
+
+        var squadTabBody = new StackPanel
         {
-            Spacing = 4,
-            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 12,
+            Margin = new Thickness(0, 8, 0, 0),
             Children =
             {
-                new TextBlock { Text = $"{club.Name} ({club.ShortName})", FontSize = 18, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary },
-                new WrapPanel
-                {
-                    ItemSpacing = 8,
-                    LineSpacing = 4,
-                    Children =
-                    {
-                        OriginTheme.Pill(club.CompetitionName, OriginTheme.AccentCyan, 11),
-                        OriginTheme.Pill($"{Loc.T("Stadium", "SVĐ")}: {club.StadiumName}", OriginTheme.TextSecondary, 11),
-                        OriginTheme.Pill($"Rep {club.Reputation}", OriginTheme.AccentAmber, 11),
-                    },
-                },
+                OriginTheme.Card(Loc.T("Club-Wide Squad Mass Actions", "Tác vụ hàng loạt toàn CLB"), new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { massHealSquadTabBtn, massMaxMoraleSquadBtn, massExtendExpiringBtn, massU21CaBtn } }),
+                OriginTheme.Card(Loc.T("Squad Risk Audit", "Cảnh báo rủi ro đội hình"), riskStack),
+                OriginTheme.Card(Loc.T("Top 12 Club Stars (click to edit)", "Top 12 Ngôi sao CLB (bấm để mở hồ sơ)"), starsWrap),
             },
         };
-        Grid.SetColumn(clubTitleStack, 1);
-        clubHeroBody.Children.Add(clubTitleStack);
-        boostBtn.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(boostBtn, 2);
-        clubHeroBody.Children.Add(boostBtn);
 
-        _clubDetail.Content = new StackPanel
+        var clubSubTabs = new TabControl();
+        clubSubTabs.Items.Add(new TabItem { Header = Loc.T("Finances & Budgets", "Tài chính & Ngân sách"), Content = finSplit });
+        clubSubTabs.Items.Add(new TabItem { Header = Loc.T("Facilities & Reputation", "Cơ sở vật chất & Danh tiếng"), Content = facSplit });
+        clubSubTabs.Items.Add(new TabItem { Header = Loc.T("Squad & Mass Actions", "Đội hình & Tác vụ hàng loạt"), Content = squadTabBody });
+        clubSubTabs.SelectedIndex = Math.Clamp(_clubSubTabIndex, 0, 2);
+        clubSubTabs.SelectionChanged += (_, _) =>
         {
-            Spacing = 10,
-            Children =
+            if (clubSubTabs.SelectedIndex >= 0) _clubSubTabIndex = clubSubTabs.SelectedIndex;
+        };
+
+        _clubDetail.Content = new ScrollViewer
+        {
+            Content = new StackPanel
             {
-                OriginTheme.HeroCard(Loc.T("Club Overview & Facilities", "Hồ sơ CLB & Cơ sở vật chất"), clubHeroBody, OriginTheme.AccentCyan),
-                kpiRow,
-                OriginTheme.Card(Loc.T("Finance & Facilities Quick Editor", "Chỉnh nhanh Tài chính & Cơ sở"), new WrapPanel
+                Spacing = 10,
+                Children =
                 {
-                    ItemSpacing = 12, LineSpacing = 8,
-                    Children =
-                    {
-                        Labeled(Loc.T("Balance (€)", "Số dư (€)"), balBox),
-                        Labeled(Loc.T("Transfer Budget (€)", "Ngân sách CN (€)"), budBox),
-                        Labeled(Loc.T("Training (1-20)", "Tập luyện"), trnBox),
-                        Labeled(Loc.T("Youth Fac (1-20)", "Đào tạo trẻ"), ythBox),
-                    },
-                }),
-                OriginTheme.Card(Loc.T("Squad Risk Audit", "Cảnh báo rủi ro đội hình"), riskStack),
-                OriginTheme.Card(Loc.T("Top 5 Squad Stars (click to edit)", "Top 5 Ngôi sao CLB (bấm để mở hồ sơ)"), starsWrap),
+                    OriginTheme.HeroCard(Loc.T("Club Profile, Finances & Facilities", "Hồ sơ CLB, Tài chính & Cơ sở vật chất"), clubHeroBody, OriginTheme.AccentCyan),
+                    kpiRow,
+                    clubSubTabs,
+                },
             },
         };
     }

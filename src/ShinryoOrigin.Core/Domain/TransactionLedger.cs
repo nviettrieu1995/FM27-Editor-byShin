@@ -137,6 +137,13 @@ public sealed class TransactionLedger
         BinaryPrimitives.WriteUInt64LittleEndian(b, val);
         return b;
     }
+
+    public static byte[] SingleBytes(float val)
+    {
+        var b = new byte[4];
+        BinaryPrimitives.WriteSingleLittleEndian(b, val);
+        return b;
+    }
 }
 
 public sealed class FreezeRegistry
