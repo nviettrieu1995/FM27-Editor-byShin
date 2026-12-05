@@ -54,6 +54,12 @@ public sealed class ScoutingHubView : UserControl
         _state.TacticsStateChanged += RefreshAll;
     }
 
+    public void Detach()
+    {
+        _state.WorldReloaded -= RefreshAll;
+        _state.TacticsStateChanged -= RefreshAll;
+    }
+
     void BuildShell()
     {
         var masterDetail = new Grid
@@ -178,7 +184,8 @@ public sealed class ScoutingHubView : UserControl
         var formation = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
 
         _plannerSlots = ScoutingWorkbenchEngine.BuildSquadPlanner(squad, formation, refDate);
-        _currentReports = ScoutingWorkbenchEngine.Search(_state.World.Players, _spec, club, squad, formation, refDate);
+        if (_compareA is not null && _state.World.Players.All(p => p.Id != _compareA.Id)) _compareA = null;
+        if (_compareB is not null && _state.World.Players.All(p => p.Id != _compareB.Id)) _compareB = null;
 
         // ============================================================
         // TAB 0: MULTI-CONDITION SCOUT FILTER & RECRUITMENT FOCUS
@@ -294,14 +301,14 @@ public sealed class ScoutingHubView : UserControl
             IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true,
             RowHeight = 36, MinHeight = 290, BorderThickness = new Thickness(0),
         };
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), Width = new DataGridLength(64) });
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(ScoutRowVm.PlayerText)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 122 });
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(ScoutRowVm.Age), 62));
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(ScoutRowVm.Club)), Width = new DataGridLength(78) });
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(144) });
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 76));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 108));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Hidden (3)", "Ẩn (3)"), nameof(ScoutRowVm.HiddenText), 78));
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), Width = new DataGridLength(68) });
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(ScoutRowVm.PlayerText)), Width = new DataGridLength(1.3, DataGridLengthUnitType.Star), MinWidth = 145 });
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(ScoutRowVm.Age), 58));
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(ScoutRowVm.Club)), Width = new DataGridLength(92) });
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(112) });
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 78));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 112));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Hidden (3)", "Ẩn (3)"), nameof(ScoutRowVm.HiddenText), 76));
 
         var scatterChart = new PlayerScoutScatterChart();
         Action? refreshScatterView = null;
@@ -419,7 +426,7 @@ public sealed class ScoutingHubView : UserControl
                 $"{r.Player.DisplayName} · {EnumCatalog.ShortPosCode(r.BestSlot)}",
                 r.Player.AgeAt(refDate),
                 r.Player.ClubName,
-                $"{ScoutingWorkbenchEngine.FormatStars(r.CurrentStars)} {r.Player.Ca}/{r.Player.Pa}",
+                $"{r.CurrentStars:0.0}★ · {r.Player.Ca}/{r.Player.Pa}",
                 $"{r.CurrentRatingPct:0}% / {r.PotentialRatingPct:0}%",
                 r.Player.ClubId == 0 ? Loc.T("Free 0€", "Tự do 0€") : $"{r.PriceLabel} · {r.Player.ContractExpiry:MM/yy}",
                 $"{r.Player.GetAttr(Attr.Consistency)}/{r.Player.GetAttr(Attr.ImportantMatches)}/{r.Player.GetAttr(Attr.InjuryProneness)}")).ToArray();
@@ -531,26 +538,48 @@ public sealed class ScoutingHubView : UserControl
                 LabeledInline(Loc.T("Age", "Tuổi"), minAgeBox, maxAgeBox),
                 LabeledOne("CA ≥", minCaBox),
                 LabeledOne("PA ≥", minPaBox),
-                contractCombo,
-                LabeledOne(Loc.T("€M ≤", "Giá≤M"), maxPriceBox),
-                footCombo,
-                excludeClubCheck,
+                sortCombo,
+                scoutCountPill,
             },
         };
         var row2Controls = new WrapPanel
         {
             ItemSpacing = 6, LineSpacing = 6,
+            IsVisible = _spec.MaxPriceEur.HasValue || _spec.ContractMode != ContractFilterMode.Any || _spec.FootMode != FootPreferenceMode.Any
+                        || _spec.MinConsistency > 0 || _spec.MinImportantMatches > 0 || _spec.MaxInjuryProneness < 20
+                        || _spec.MinProfessionalism > 0 || _spec.AttrRules.Count > 0 || _spec.RequiredTraits != TraitFlag.None,
             Children =
             {
+                contractCombo,
+                LabeledOne(Loc.T("€M ≤", "Giá≤M"), maxPriceBox),
+                footCombo,
+                excludeClubCheck,
                 LabeledOne(Loc.T("Con ≥", "ỔĐ ≥"), minConsBox),
                 LabeledOne(Loc.T("Big ≥", "TrL ≥"), minImpBox),
                 LabeledOne(Loc.T("Inj ≤", "CT ≤"), maxInjBox),
                 LabeledOne(Loc.T("Pro ≥", "CN ≥"), minProBox),
                 attrPicker, attrValBox, addAttrRuleBtn,
                 traitPicker, addTraitBtn,
-                sortCombo, scoutCountPill,
             },
         };
+        var toggleAdvBtn = new Button
+        {
+            Content = row2Controls.IsVisible
+                ? Loc.T("▾ Hide Advanced Filters (Hidden / Traits / Price)", "▾ Ẩn lọc nâng cao (Chỉ số ẩn / 63 Traits / Giá)")
+                : Loc.T("▸ Advanced Filters (Hidden / 63 Traits / Contract / Price)", "▸ Bộ lọc nâng cao (Chỉ số ẩn / 63 Traits / HĐ / Giá)"),
+            Classes = { "chip" },
+            Height = 26,
+            FontSize = 11,
+            Foreground = OriginTheme.AccentCyan,
+        };
+        toggleAdvBtn.Click += (_, _) =>
+        {
+            row2Controls.IsVisible = !row2Controls.IsVisible;
+            toggleAdvBtn.Content = row2Controls.IsVisible
+                ? Loc.T("▾ Hide Advanced Filters (Hidden / Traits / Price)", "▾ Ẩn lọc nâng cao (Chỉ số ẩn / 63 Traits / Giá)")
+                : Loc.T("▸ Advanced Filters (Hidden / 63 Traits / Contract / Price)", "▸ Bộ lọc nâng cao (Chỉ số ẩn / 63 Traits / Giá)");
+        };
+        row1Controls.Children.Add(toggleAdvBtn);
 
         var filterCard = new Border
         {
@@ -631,9 +660,10 @@ public sealed class ScoutingHubView : UserControl
                             },
                             new TextBlock
                             {
-                                Text = $"{tag} · {pl.AgeAt(refDate)}t · CA {pl.Ca}/PA {pl.Pa}",
+                                Text = $"{tag} · {pl.AgeAt(refDate)}{(vi ? "t" : "y")} · {pl.Ca}/{pl.Pa}",
                                 FontSize = 10.5,
                                 Foreground = OriginTheme.TextSecondary,
+                                TextTrimming = TextTrimming.CharacterEllipsis,
                             },
                         },
                     },

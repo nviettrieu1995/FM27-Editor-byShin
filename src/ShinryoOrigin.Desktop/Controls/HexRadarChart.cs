@@ -31,8 +31,9 @@ public sealed class HexRadarChart : Control
 
         double w = Bounds.Width;
         double h = Bounds.Height;
-        var center = new Point(w / 2.0, h / 2.0 + 2);
-        double radius = Math.Max(30, Math.Min(w, h) * 0.31);
+        bool hasLegend = !string.IsNullOrWhiteSpace(PrimaryLegend);
+        var center = new Point(w / 2.0, h / 2.0 + (hasLegend ? 10 : 2));
+        double radius = Math.Max(30, Math.Min(w, h - (hasLegend ? 18 : 0)) * 0.305);
 
         var gridPen = new Pen(OriginTheme.BorderSubtle, 1);
         var spokePen = new Pen(new SolidColorBrush(Color.FromArgb(90, 148, 163, 184)), 1);

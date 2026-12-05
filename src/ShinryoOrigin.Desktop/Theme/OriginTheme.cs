@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -718,4 +719,57 @@ public static class OriginTheme
         Data = Geometry.Parse(pathData),
         VerticalAlignment = VerticalAlignment.Center,
     };
+
+    /// <summary>
+    /// Option A Soft Focus Spotlight: all columns start crisp at 100%; hovering or focusing inside a column
+    /// gently dims sibling columns to 0.74 (no blur) while highlighting the active column border.
+    /// </summary>
+    public static void WireSoftFocusColumns(params Control[] columns)
+    {
+        if (columns.Length < 2) return;
+        int hoveredIdx = -1;
+        int focusedIdx = -1;
+        var baseBorders = columns.Select(c => c is Border b ? b.BorderBrush : null).ToArray();
+        var activeBrush = new SolidColorBrush(AccentCyan.Color, 0.48);
+
+        foreach (var col in columns)
+        {
+            col.Transitions ??= [];
+            col.Transitions.Add(new DoubleTransition
+            {
+                Property = Visual.OpacityProperty,
+                Duration = TimeSpan.FromMilliseconds(160),
+            });
+        }
+
+        void Update()
+        {
+            int active = focusedIdx >= 0 ? focusedIdx : hoveredIdx;
+            for (int i = 0; i < columns.Length; i++)
+            {
+                var c = columns[i];
+                bool isSel = i == active;
+                c.Opacity = active < 0 || isSel ? 1.0 : 0.74;
+                if (c is Border b && baseBorders[i] is not null)
+                    b.BorderBrush = isSel ? activeBrush : baseBorders[i];
+            }
+        }
+
+        for (int i = 0; i < columns.Length; i++)
+        {
+            int idx = i;
+            var col = columns[i];
+            col.PointerEntered += (_, _) => { hoveredIdx = idx; Update(); };
+            col.PointerExited += (_, _) => { if (hoveredIdx == idx) hoveredIdx = -1; Update(); };
+            col.GotFocus += (_, _) => { focusedIdx = idx; Update(); };
+            col.LostFocus += (_, _) =>
+            {
+                if (focusedIdx == idx && !col.IsKeyboardFocusWithin)
+                {
+                    focusedIdx = -1;
+                    Update();
+                }
+            };
+        }
+    }
 }

@@ -21,6 +21,7 @@ public sealed class ClubsAndWorldView : UserControl
     readonly TextBox _clubSearchBox = new() { Height = 30 };
     readonly ListBox _clubsList = new() { MinHeight = 340, MaxHeight = 500 };
     readonly ContentControl _clubDetail = new();
+    Action? _bindWorldTablesHandler;
     int _clubSubTabIndex;
 
     public ClubsAndWorldView(WorkspaceState state, Action<PlayerEntity>? openPlayer = null)
@@ -30,6 +31,13 @@ public sealed class ClubsAndWorldView : UserControl
         BuildUi();
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
+    }
+
+    public void Detach()
+    {
+        _state.WorldReloaded -= RefreshAll;
+        if (_bindWorldTablesHandler is not null)
+            _state.WorldReloaded -= _bindWorldTablesHandler;
     }
 
     void BuildUi()
@@ -312,7 +320,8 @@ public sealed class ClubsAndWorldView : UserControl
         natSearch.TextChanged += (_, _) => BindNat();
         stadSearch.TextChanged += (_, _) => BindStad();
         BindWorldTables();
-        _state.WorldReloaded += BindWorldTables;
+        _bindWorldTablesHandler = BindWorldTables;
+        _state.WorldReloaded += _bindWorldTablesHandler;
 
         var staffTabBody = new StackPanel { Spacing = 8, Children = { staffSearchBox, staffGrid } };
         var staffSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,296"), ColumnSpacing = 12 };
@@ -737,10 +746,12 @@ public sealed class ClubsAndWorldView : UserControl
         };
 
         var finSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.18*,0.85*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
-        finSplit.Children.Add(OriginTheme.Card(Loc.T("Budgets & Wage Payroll", "Ngân sách & Quỹ lương"), finLeftBody));
+        var finLeftCard = OriginTheme.Card(Loc.T("Budgets & Wage Payroll", "Ngân sách & Quỹ lương"), finLeftBody);
+        finSplit.Children.Add(finLeftCard);
         var finRightCard = OriginTheme.Card(Loc.T("Tickets, Fans & Stadium", "Giá vé, Khán giả & Sân vận động"), finRightBody);
         Grid.SetColumn(finRightCard, 1);
         finSplit.Children.Add(finRightCard);
+        OriginTheme.WireSoftFocusColumns(finLeftCard, finRightCard);
 
         // --- TAB 2: FACILITIES (1-20), REPUTATION & PROFILE ---
         Control BuildFacilityRow(string title, byte initVal, int rowIdx, Action<byte> commit)
@@ -863,6 +874,7 @@ public sealed class ClubsAndWorldView : UserControl
         var repNud = MoneyNud(club.Reputation, 1, 10000, 250, v => { WriteFac(rep: (short)v); RefreshRepMoraleBars(); });
         var clubMoraleNud = MoneyNud(club.Morale, 1, 20, 1, v => { WriteFac(morale: (byte)v); RefreshRepMoraleBars(); });
         var yearFoundedNud = MoneyNud(club.YearFounded, 1840, 2035, 1, v => WriteFac(yr: (short)v));
+        yearFoundedNud.FormatString = "0";
 
         var rep9500Btn = new Button { Content = Loc.T("Elite Rep (9,500)", "Danh tiếng 9,500"), Classes = { "chip" }, Height = 26 };
         rep9500Btn.Click += (_, _) => { WriteFac(rep: 9500); ShowClub(club); };
@@ -908,6 +920,7 @@ public sealed class ClubsAndWorldView : UserControl
         facSplit.Children.Add(facLeftCard);
         Grid.SetColumn(facRightCard, 1);
         facSplit.Children.Add(facRightCard);
+        OriginTheme.WireSoftFocusColumns(facLeftCard, facRightCard);
 
         // --- TAB 3: SQUAD RISKS, MASS ACTIONS & TOP STARS ---
         var massMaxMoraleSquadBtn = new Button { Content = Loc.T("Max Morale Squad (20)", "Tinh thần 20/20 cả đội"), Classes = { "chip" }, Height = 28 };

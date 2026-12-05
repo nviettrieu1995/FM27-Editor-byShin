@@ -59,11 +59,21 @@ public static class LeagueDataHubEngine
         TacticalPresetKind preset)
     {
         string leagueName = string.IsNullOrWhiteSpace(targetClub.CompetitionName) ? "League" : targetClub.CompetitionName;
-        var leagueClubs = world.Clubs
-            .Where(c => !string.IsNullOrWhiteSpace(targetClub.CompetitionName) && c.CompetitionName == targetClub.CompetitionName)
-            .OrderByDescending(c => c.Reputation)
-            .Take(24)
-            .ToList();
+        var leagueClubs = targetClub.CompetitionId > 0
+            ? world.Clubs
+                .Where(c => c.CompetitionId == targetClub.CompetitionId)
+                .OrderByDescending(c => c.Reputation)
+                .Take(24)
+                .ToList()
+            : [];
+        if (leagueClubs.Count < 2 && !string.IsNullOrWhiteSpace(targetClub.CompetitionName))
+        {
+            leagueClubs = world.Clubs
+                .Where(c => string.Equals(c.CompetitionName, targetClub.CompetitionName, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(c => c.Reputation)
+                .Take(24)
+                .ToList();
+        }
         if (leagueClubs.Count == 0)
             leagueClubs = world.Clubs.OrderByDescending(c => c.Reputation).Take(20).ToList();
         if (!leagueClubs.Any(c => c.Id == targetClub.Id))

@@ -59,6 +59,12 @@ public sealed class TacticsRatingView : UserControl
         _state.TacticsStateChanged += RefreshAll;
     }
 
+    public void Detach()
+    {
+        _state.WorldReloaded -= RefreshAll;
+        _state.TacticsStateChanged -= RefreshAll;
+    }
+
     void BuildChrome()
     {
         _myClubBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) => new TextBlock { Text = c?.Name ?? "" });
@@ -454,9 +460,10 @@ public sealed class TacticsRatingView : UserControl
         };
 
         var leagueRankStack = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        int myRank = Math.Max(1, hub.ScatterClubs.ToList().FindIndex(c => c.ClubId == myClub.Id) + 1);
+        int myRankIdx = hub.ScatterClubs.ToList().FindIndex(c => c.ClubId == myClub.Id);
+        string rankText = myRankIdx >= 0 ? $"{myRankIdx + 1}/{hub.ClubCount}" : "—";
         leagueRankStack.Children.Add(new TextBlock { Text = $"{hub.LeagueName} · {hub.ClubCount} {Loc.T("clubs", "CLB")}", FontSize = 12.5, Foreground = OriginTheme.TextMuted });
-        leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Overall Rank", "Hạng tổng thể"), mySum.OverallScore, $"{myRank}/{hub.ClubCount}", 100, OriginTheme.AccentEmerald, 145));
+        leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Overall Rank", "Hạng tổng thể"), mySum.OverallScore, rankText, 100, OriginTheme.AccentEmerald, 145));
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Attack vs Avg", "Tấn công vs TB"), mySum.AttackScore, $"{mySum.AttackScore:0.0} / {hub.AvgAttackScore:0.0}", 100, OriginTheme.AccentCyan, 145));
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Defence vs Avg", "Phòng ngự vs TB"), mySum.DefenceScore, $"{mySum.DefenceScore:0.0} / {hub.AvgDefenceScore:0.0}", 100, OriginTheme.AccentEmerald, 145));
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Style Cohesion", "Độ hợp lối đá"), mySum.StyleFitScore, $"{mySum.StyleFitScore:0.0}", 100, OriginTheme.AccentViolet, 145));

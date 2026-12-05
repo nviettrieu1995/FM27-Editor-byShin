@@ -14,6 +14,7 @@ public sealed class LiveToolsView : UserControl
 {
     readonly WorkspaceState _state;
     readonly DispatcherTimer _freezeTimer;
+    readonly Action _assetsIndexedHandler;
     readonly TextBox _dateAnchorBox = new() { Watermark = "2026-09-12", Width = 140, Height = 30 };
     readonly TextBox _scanLogBox = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxHeight = 140, FontSize = 12 };
     readonly ListBox _freezeList = new() { MinHeight = 140, MaxHeight = 200 };
@@ -34,16 +35,25 @@ public sealed class LiveToolsView : UserControl
         _freezeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _freezeTimer.Tick += (_, _) => EnforceFreezes();
 
+        _assetsIndexedHandler = RefreshAll;
         BuildUi();
         RefreshAll();
         _state.Ledger.Changed += RefreshAll;
         _state.WorldReloaded += RefreshAll;
         AttachedToVisualTree += (_, _) =>
         {
-            MediaAssetResolver.AssetsIndexed += RefreshAll;
+            MediaAssetResolver.AssetsIndexed += _assetsIndexedHandler;
             RefreshAll();
         };
-        DetachedFromVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed -= RefreshAll;
+        DetachedFromVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed -= _assetsIndexedHandler;
+    }
+
+    public void Detach()
+    {
+        _freezeTimer.Stop();
+        _state.Ledger.Changed -= RefreshAll;
+        _state.WorldReloaded -= RefreshAll;
+        MediaAssetResolver.AssetsIndexed -= _assetsIndexedHandler;
     }
 
     public void SetDetectedModuleHint(uint peTimestamp, uint moduleSize, string sectionSummary)

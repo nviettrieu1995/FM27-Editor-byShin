@@ -351,7 +351,10 @@ public static class ScoutingWorkbenchEngine
         double potStars = ComputeStarRating(Math.Max(player.Ca, player.Pa), benchmarkCa);
 
         PositionSlot bestSlot = focusSlot ?? Enum.GetValues<PositionSlot>().OrderByDescending(sl => player.GetPos(sl)).FirstOrDefault();
-        RoleDefinition bestRole = focusRole ?? RoleEvaluator.TopRoles(player, 1).FirstOrDefault()?.Role ?? RoleCatalog.DefaultForSlot(bestSlot);
+        RoleDefinition bestRole = focusRole
+            ?? (focusSlot.HasValue
+                ? RoleEvaluator.BestRoleForSlot(player, bestSlot)
+                : RoleEvaluator.TopRoles(player, 1).FirstOrDefault()?.Role ?? RoleCatalog.DefaultForSlot(bestSlot));
         double roleScore = RoleEvaluator.ScoreForSlot(player, bestSlot, bestRole);
 
         int age = player.AgeAt(refDate);
@@ -632,12 +635,18 @@ public static class ScoutingWorkbenchEngine
             int starterAge = pick.Starter is { } s ? s.AgeAt(refDate) : 0;
             int starterMonths = pick.Starter is { } st ? ScoutingAnalytics.MonthsRemaining(st.ContractExpiry, refDate) : 0;
 
+            int minPos = pick.Slot.Position == PositionSlot.Goalkeeper ? 14 : 12;
             PlayerEntity? backup = pick.Backup;
             double backupScore = pick.BackupScore;
+            if (backup is not null && backup.GetPos(pick.Slot.Position) < minPos)
+            {
+                backup = null;
+                backupScore = 0;
+            }
             if (backup is null)
             {
                 var alt = clubSquad
-                    .Where(p => !starterIds.Contains(p.Id) && p.GetPos(pick.Slot.Position) >= 13)
+                    .Where(p => !starterIds.Contains(p.Id) && p.GetPos(pick.Slot.Position) >= minPos)
                     .Select(p => (Player: p, Score: RoleEvaluator.ScoreForSlot(p, pick.Slot.Position, pick.Role)))
                     .OrderByDescending(x => x.Score)
                     .FirstOrDefault();
@@ -652,7 +661,7 @@ public static class ScoutingWorkbenchEngine
                 .Where(p => p.Id != pick.Starter?.Id
                             && p.Id != backup?.Id
                             && p.AgeAt(refDate) <= 21
-                            && p.GetPos(pick.Slot.Position) >= 12)
+                            && p.GetPos(pick.Slot.Position) >= minPos)
                 .OrderByDescending(p => p.Pa)
                 .ThenByDescending(p => p.Ca)
                 .FirstOrDefault();

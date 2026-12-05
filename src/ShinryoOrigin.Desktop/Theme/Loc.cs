@@ -5,7 +5,7 @@ namespace ShinryoOrigin.Desktop.Theme;
 
 public static class Loc
 {
-    static readonly List<WeakReference<Action>> Listeners = [];
+    static readonly List<Action> Listeners = [];
     public static UiLanguage Language { get; private set; } = UiLanguage.Vietnamese;
     public static bool IsVi => Language == UiLanguage.Vietnamese;
 
@@ -37,28 +37,31 @@ public static class Loc
         _ => slot.ToString(),
     };
 
-    public static void Bind(Action apply)
+    public static IDisposable Bind(Action apply)
     {
         apply();
         lock (Listeners)
         {
-            Listeners.Add(new WeakReference<Action>(apply));
+            Listeners.Add(apply);
         }
+        return new Unsub(apply);
     }
 
     static void NotifyAll()
     {
-        List<Action> live = [];
+        Action[] live;
         lock (Listeners)
         {
-            for (int i = Listeners.Count - 1; i >= 0; i--)
-            {
-                if (Listeners[i].TryGetTarget(out var act))
-                    live.Add(act);
-                else
-                    Listeners.RemoveAt(i);
-            }
+            live = [.. Listeners];
         }
         foreach (var act in live) act();
+    }
+
+    sealed class Unsub(Action act) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (Listeners) Listeners.Remove(act);
+        }
     }
 }

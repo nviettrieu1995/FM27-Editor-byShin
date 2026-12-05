@@ -181,16 +181,18 @@ public static class TacticsEngine
             }
         }
 
-        // Pass 3: find best bench backup outside Starting XI for every slot
+        // Pass 3: find best bench backup outside Starting XI for every slot (enforce positional fit)
         var backupUsed = new HashSet<int>();
         for (int i = 0; i < picks.Length; i++)
         {
             var pick = picks[i];
+            int minPos = pick.Slot.Position == PositionSlot.Goalkeeper ? 14 : 12;
             PlayerEntity? bkp = null;
             double bkpScore = 0;
             foreach (var p in squad)
             {
                 if (usedIds.Contains(p.Id) || backupUsed.Contains(p.Id)) continue;
+                if (p.GetPos(pick.Slot.Position) < minPos) continue;
                 double s = RoleEvaluator.ScoreForSlot(p, pick.Slot.Position, pick.Role);
                 if (s > bkpScore) { bkpScore = s; bkp = p; }
             }
@@ -202,10 +204,9 @@ public static class TacticsEngine
         double atk = LineAvg(picks, PitchLine.Attack);
         double mid = LineAvg(picks, PitchLine.Midfield);
         double def = LineAvg(picks, PitchLine.Defence, includeGk: true);
-        double bench = Math.Round(picks.Average(x => x.BackupScore > 0 ? x.BackupScore : Math.Max(40, x.StarterScore - 18)), 1);
-
         var xi = picks.Where(x => x.Starter is not null).Select(x => x.Starter!).ToArray();
-        double styleFit = xi.Length == 0 ? 50 : Math.Round(xi.Average(p => TacticalPresets.ScorePlayerForPreset(p, preset)), 1);
+        double bench = xi.Length == 0 ? 0 : Math.Round(picks.Average(x => x.BackupScore > 0 ? x.BackupScore : Math.Max(40, x.StarterScore - 18)), 1);
+        double styleFit = xi.Length == 0 ? 0 : Math.Round(xi.Average(p => TacticalPresets.ScorePlayerForPreset(p, preset)), 1);
 
         double techAvg = xi.Length == 0 ? 10 : Math.Round(xi.Average(p => (p.GetAttr(Attr.Passing) + p.GetAttr(Attr.FirstTouch) + p.GetAttr(Attr.Technique) + p.GetAttr(Attr.Dribbling)) / 4.0), 1);
         double mentalAvg = xi.Length == 0 ? 10 : Math.Round(xi.Average(p => (p.GetAttr(Attr.Decisions) + p.GetAttr(Attr.Composure) + p.GetAttr(Attr.Anticipation) + p.GetAttr(Attr.WorkRate)) / 4.0), 1);

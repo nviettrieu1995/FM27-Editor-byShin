@@ -105,6 +105,7 @@ public sealed class MainShellWindow : Window
         };
 
         State.WorldReloaded += RefreshStatusBar;
+        State.WorldReloaded += RebindPlayerTabsForWorld;
         State.Ledger.Changed += RefreshStatusBar;
         State.TacticsStateChanged += RefreshSidebarFooter;
         State.WorldReloaded += RefreshSidebarFooter;
@@ -193,7 +194,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.5.9", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.6.0", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -412,14 +413,31 @@ public sealed class MainShellWindow : Window
 
     void RebuildWorkspaceTabs()
     {
+        _playersView?.Detach();
+        _clubsView?.Detach();
+        _squadBuilderView?.Detach();
+        _tacticsView?.Detach();
+        _scoutingView?.Detach();
+        _liveToolsView?.Detach();
+        _regenLabView?.Detach();
+
         _playersView = new PlayersBrowserView(State, OpenPlayerProfile);
         _clubsView = new ClubsAndWorldView(State, OpenPlayerProfile);
         _squadBuilderView = new SquadBuilderView(State, OpenPlayerProfile, () => SelectSection(3));
         _tacticsView = new TacticsRatingView(State, OpenPlayerProfile);
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
         _liveToolsView = new LiveToolsView(State);
-        _regenLabView?.Detach();
         _regenLabView = new RegenLabView(State, OpenPlayerProfile);
+
+        // Refresh open player tabs so theme/language toggles update cleanly
+        foreach (int tabPid in _playerTabs.Keys.ToArray())
+        {
+            var p = State.World.Players.FirstOrDefault(x => x.Id == tabPid);
+            if (p is not null)
+                _playerTabs[tabPid] = (_playerTabs[tabPid].TabBtn, new PlayerProfileEditorView(State, p));
+            else
+                _playerTabs.Remove(tabPid);
+        }
 
         _railPanel.Children.Clear();
         _navButtons.Clear();
@@ -485,7 +503,10 @@ public sealed class MainShellWindow : Window
         AddNav("Live Tools", "Công cụ Live", 5, "M7,2V13H10V22L17,10H13L17,2H7Z");
 
         if (_activePlayerId is { } pid && _playerTabs.TryGetValue(pid, out var pEntry))
+        {
             _sectionHost.Content = pEntry.View;
+            UpdateSidebarHighlight();
+        }
         else
             SelectSection(_activeSectionIdx);
 
@@ -1013,6 +1034,26 @@ public sealed class MainShellWindow : Window
         };
     }
 
+    void RebindPlayerTabsForWorld()
+    {
+        var byId = State.World.Players.ToDictionary(p => p.Id);
+        foreach (int pid in _playerTabs.Keys.ToArray())
+        {
+            if (byId.TryGetValue(pid, out var fresh))
+                _playerTabs[pid] = (_playerTabs[pid].TabBtn, new PlayerProfileEditorView(State, fresh));
+            else
+                _playerTabs.Remove(pid);
+        }
+        if (_activePlayerId is { } activePid)
+        {
+            if (_playerTabs.TryGetValue(activePid, out var activeEntry))
+                _sectionHost.Content = activeEntry.View;
+            else
+                _activePlayerId = null;
+        }
+        RebuildPlayerTabStrip();
+    }
+
     public void OpenPlayerProfile(PlayerEntity player)
     {
         if (!_playerTabs.TryGetValue(player.Id, out var entry))
@@ -1024,7 +1065,26 @@ public sealed class MainShellWindow : Window
         }
         _activePlayerId = player.Id;
         _sectionHost.Content = entry.View;
+        UpdateSidebarHighlight();
         RebuildPlayerTabStrip();
+    }
+
+    void UpdateSidebarHighlight()
+    {
+        bool hasData = State.World.Players.Count > 0;
+        bool showWaitingView = !hasData && _activeSectionIdx != 5;
+        bool onPlayerTab = _activePlayerId.HasValue;
+        foreach (var (idx, btn, strip) in _navButtons)
+        {
+            btn.Classes.Clear();
+            btn.Classes.Add("nav-btn");
+            bool unlocked = hasData || idx == 5;
+            btn.IsEnabled = unlocked;
+            btn.Opacity = unlocked ? 1.0 : 0.35;
+            bool isActive = !onPlayerTab && !showWaitingView && idx == _activeSectionIdx;
+            if (isActive) btn.Classes.Add("nav-active");
+            strip.Background = isActive ? OriginTheme.AccentCyan : Brushes.Transparent;
+        }
     }
 
     void RebuildPlayerTabStrip()
@@ -1061,6 +1121,7 @@ public sealed class MainShellWindow : Window
             {
                 _activePlayerId = pid;
                 _sectionHost.Content = view;
+                UpdateSidebarHighlight();
                 RebuildPlayerTabStrip();
             };
             var closeBtn = new Button { Content = "×", Width = 24, Height = 26, Padding = new Thickness(0), Classes = { "chip" } };
@@ -1171,7 +1232,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.5.8", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.6.0", new StackPanel
         {
             Spacing = 6,
             Children =

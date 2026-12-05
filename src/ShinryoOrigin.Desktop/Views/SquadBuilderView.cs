@@ -19,7 +19,7 @@ public sealed class SquadBuilderView : UserControl
     readonly Action _navigateToTactics;
 
     int _selectedSlotIndex = 10; // default striker
-    bool _poolOnlyClub = false;
+    bool _poolOnlyClub = true;
     string _searchNeedle = "";
     TacticalReviewSummary _currentSummary = null!;
 
@@ -63,6 +63,12 @@ public sealed class SquadBuilderView : UserControl
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
         _state.TacticsStateChanged += RefreshAll;
+    }
+
+    public void Detach()
+    {
+        _state.WorldReloaded -= RefreshAll;
+        _state.TacticsStateChanged -= RefreshAll;
     }
 
     void BuildUi()
@@ -198,41 +204,38 @@ public sealed class SquadBuilderView : UserControl
             },
         };
 
+        _poolMyClubCheck.IsChecked = _poolOnlyClub;
         _candidatesList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<CandidateRankItem>((item, _) =>
         {
             if (item is null) return new TextBlock();
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,80,46,42,36,34"), ColumnSpacing = 6 };
-            row.Children.Add(new PlayerPortraitControl(item.Player, OriginTheme.ScoreBrush(item.Score), 30, showPositionBadge: false));
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("30,*,46,42,34,28"), ColumnSpacing = 5 };
+            row.Children.Add(new PlayerPortraitControl(item.Player, OriginTheme.ScoreBrush(item.Score), 28, showPositionBadge: false));
             var infoStack = new StackPanel
             {
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new TextBlock { Text = item.Player.DisplayName, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                    new TextBlock { Text = $"{item.Player.PrimaryPositionCode()} · {item.Player.AgeAt(_state.World.GameDate)}{(Loc.IsVi ? "t" : "y")}", FontSize = 11, Foreground = OriginTheme.TextMuted },
+                    new TextBlock { Text = item.Player.DisplayName, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = $"{item.Player.ClubName} · {item.Player.PrimaryPositionCode()} · {item.Player.AgeAt(_state.World.GameDate)}{(Loc.IsVi ? "t" : "y")}", FontSize = 10.5, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
                 },
             };
             Grid.SetColumn(infoStack, 1);
             row.Children.Add(infoStack);
 
-            var clubTxt = new TextBlock { Text = item.Player.ClubName, FontSize = 11.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            Grid.SetColumn(clubTxt, 2);
-            row.Children.Add(clubTxt);
-
-            var fitTxt = new TextBlock { Text = $"{item.Score:0.0}", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = OriginTheme.ScoreBrush(item.Score), VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
-            Grid.SetColumn(fitTxt, 3);
+            var fitTxt = new TextBlock { Text = $"{item.Score:0.0}", FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.ScoreBrush(item.Score), VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
+            Grid.SetColumn(fitTxt, 2);
             row.Children.Add(fitTxt);
 
-            var deltaTxt = new TextBlock { Text = $"{(item.DeltaVsStarter >= 0 ? "+" : "")}{item.DeltaVsStarter:0.0}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = item.DeltaVsStarter >= 0 ? OriginTheme.AccentEmerald : OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
-            Grid.SetColumn(deltaTxt, 4);
+            var deltaTxt = new TextBlock { Text = $"{(item.DeltaVsStarter >= 0 ? "+" : "")}{item.DeltaVsStarter:0.0}", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = item.DeltaVsStarter >= 0 ? OriginTheme.AccentEmerald : OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
+            Grid.SetColumn(deltaTxt, 3);
             row.Children.Add(deltaTxt);
 
-            var caTxt = new TextBlock { Text = $"{item.Player.Ca}", FontSize = 11.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
-            Grid.SetColumn(caTxt, 5);
+            var caTxt = new TextBlock { Text = $"{item.Player.Ca}", FontSize = 11, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
+            Grid.SetColumn(caTxt, 4);
             row.Children.Add(caTxt);
 
-            var gr = OriginTheme.GradeBadge(item.Grade, 11);
-            Grid.SetColumn(gr, 6);
+            var gr = OriginTheme.GradeBadge(item.Grade, 10.5);
+            Grid.SetColumn(gr, 5);
             row.Children.Add(gr);
             return row;
         });
@@ -297,20 +300,19 @@ public sealed class SquadBuilderView : UserControl
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(1, 1, 1, 0),
             CornerRadius = new CornerRadius(6, 6, 0, 0),
-            Padding = new Thickness(12, 5, 22, 5),
+            Padding = new Thickness(12, 5, 16, 5),
             Child = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("34,*,80,46,42,36,34"),
-                ColumnSpacing = 6,
+                ColumnDefinitions = new ColumnDefinitions("30,*,46,42,34,28"),
+                ColumnSpacing = 5,
                 Children =
                 {
                     new Border(),
                     SetColSimple(new TextBlock { Text = Loc.T("Candidate", "Ứng viên"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 1),
-                    SetColSimple(new TextBlock { Text = Loc.T("Club", "CLB"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 2),
-                    SetColSimple(new TextBlock { Text = Loc.T("Fit", "Điểm"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Right }, 3),
-                    SetColSimple(new TextBlock { Text = "+/-", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Right }, 4),
-                    SetColSimple(new TextBlock { Text = "CA", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Center }, 5),
-                    SetColSimple(new TextBlock { Text = Loc.T("Grd", "Hạng"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted }, 6),
+                    SetColSimple(new TextBlock { Text = Loc.T("Fit", "Điểm"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Right }, 2),
+                    SetColSimple(new TextBlock { Text = "+/-", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Right }, 3),
+                    SetColSimple(new TextBlock { Text = "CA", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Center }, 4),
+                    SetColSimple(new TextBlock { Text = Loc.T("Grd", "Hạng"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, TextAlignment = TextAlignment.Center }, 5),
                 },
             },
         };
@@ -596,15 +598,10 @@ public sealed class SquadBuilderView : UserControl
 
         foreach (var pick in _currentSummary.Picks)
         {
+            int minPos = pick.Slot.Position == PositionSlot.Goalkeeper ? 14 : 12;
             var alternatives = TacticsEngine.RankCandidatesForSlot(
-                    squad.Where(p => p.Id != pick.Starter?.Id && !usedStarterIds.Contains(p.Id)),
+                    squad.Where(p => !usedStarterIds.Contains(p.Id) && p.GetPos(pick.Slot.Position) >= minPos),
                     pick.Slot, pick.Role, pick.StarterScore, 2)
-                .Concat(TacticsEngine.RankCandidatesForSlot(
-                    squad.Where(p => p.Id != pick.Starter?.Id && usedStarterIds.Contains(p.Id)),
-                    pick.Slot, pick.Role, pick.StarterScore, 1))
-                .DistinctBy(x => x.Player.Id)
-                .OrderByDescending(x => x.Score)
-                .Take(2)
                 .ToArray();
 
             var second = alternatives.ElementAtOrDefault(0);
@@ -684,6 +681,8 @@ public sealed class SquadBuilderView : UserControl
             await dlg.ShowDialog(owner);
         if (dlg.Accepted)
         {
+            foreach (var dupSlot in _state.PinnedStarters.Where(kv => kv.Value.Id == candidate.Id).Select(kv => kv.Key).ToArray())
+                _state.PinnedStarters.Remove(dupSlot);
             _state.PinnedStarters[_selectedSlotIndex] = candidate;
             _state.NotifyTacticsChanged();
         }

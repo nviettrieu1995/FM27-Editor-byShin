@@ -64,6 +64,8 @@ public sealed class PlayersBrowserView : UserControl
         _state.WorldReloaded += RefreshFiltersAndGrid;
     }
 
+    public void Detach() => _state.WorldReloaded -= RefreshFiltersAndGrid;
+
     void BuildUi()
     {
         Loc.Bind(() =>
@@ -128,12 +130,27 @@ public sealed class PlayersBrowserView : UserControl
             ApplyFilter();
         };
 
-        var applyMassBtn = new Button { Content = Loc.T("Apply to Selected / Filtered", "Áp dụng"), Height = 30, Classes = { "accent" } };
+        var applyMassBtn = new Button { Content = Loc.T("Apply to Selected", "Áp dụng"), Height = 30, Classes = { "accent" } };
         applyMassBtn.Click += (_, _) =>
         {
             if (_massActionBox.SelectedItem is not MassEditActionKind action) return;
             var targets = _grid.SelectedItems.OfType<PlayerRowVm>().Select(x => x.Player).ToArray();
-            if (targets.Length == 0) targets = _filtered.ToArray();
+            if (targets.Length == 0)
+            {
+                if (_filtered.Count is > 0 and <= 50)
+                {
+                    targets = _filtered.ToArray();
+                }
+                else
+                {
+                    _state.NotifyToast(
+                        Loc.T(
+                            "Select player rows in the table first (or narrow your filter to ≤ 50 players) before running Mass Edit.",
+                            "Hãy chọn cầu thủ trong bảng trước (hoặc thu hẹp bộ lọc xuống ≤ 50 cầu thủ) rồi mới Sửa hàng loạt."),
+                        isWarning: true);
+                    return;
+                }
+            }
             int param = action == MassEditActionKind.SetPotentialAbility ? 195 : 2;
             int count = MassEditEngine.ApplyBatch(targets, action, param, _state.LiveSession?.Abi, _state.Ledger);
             ApplyFilter();
@@ -394,6 +411,7 @@ public sealed class PlayerProfileEditorView : UserControl
         healBtn.Click += (_, _) =>
         {
             MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            BuildUi();
             _statusLabel.Text = Loc.T("Player condition & sharpness set to 100%.", "Đã hồi 100% thể lực & cảm giác bóng.");
         };
 
@@ -2215,6 +2233,27 @@ public sealed class PlayerProfileEditorView : UserControl
             }
         }
 
+        bool hasClauses = _player.ContractClauses.Count > 0;
+        clausesList.IsVisible = false;
+        var toggleClausesBtn = new Button
+        {
+            Content = hasClauses
+                ? Loc.T($"▸ {_player.ContractClauses.Count} clauses · Show", $"▸ {_player.ContractClauses.Count} điều khoản · Xem")
+                : Loc.T("No clauses", "Chưa có điều khoản"),
+            Classes = { "chip" },
+            Height = 24,
+            FontSize = 10.5,
+            IsEnabled = hasClauses,
+            Foreground = hasClauses ? OriginTheme.AccentCyan : OriginTheme.TextMuted,
+        };
+        toggleClausesBtn.Click += (_, _) =>
+        {
+            clausesList.IsVisible = !clausesList.IsVisible;
+            toggleClausesBtn.Content = clausesList.IsVisible
+                ? Loc.T($"▾ {_player.ContractClauses.Count} clauses · Hide", $"▾ {_player.ContractClauses.Count} điều khoản · Ẩn")
+                : Loc.T($"▸ {_player.ContractClauses.Count} clauses · Show", $"▸ {_player.ContractClauses.Count} điều khoản · Xem");
+        };
+
         var clauseHeaderRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         clauseHeaderRow.Children.Add(new TextBlock
         {
@@ -2225,12 +2264,8 @@ public sealed class PlayerProfileEditorView : UserControl
             Foreground = OriginTheme.AccentEmerald,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        var clauseCntPill = OriginTheme.Pill(
-            Loc.T($"{_player.ContractClauses.Count} clauses", $"{_player.ContractClauses.Count} điều khoản"),
-            _player.ContractClauses.Count > 0 ? OriginTheme.AccentCyan : OriginTheme.TextMuted,
-            10.5);
-        Grid.SetColumn(clauseCntPill, 1);
-        clauseHeaderRow.Children.Add(clauseCntPill);
+        Grid.SetColumn(toggleClausesBtn, 1);
+        clauseHeaderRow.Children.Add(toggleClausesBtn);
 
         var contractCardBody = new StackPanel
         {
@@ -2483,9 +2518,28 @@ public sealed class PlayerProfileEditorView : UserControl
             BuildUi();
         };
 
-        var presetSelectorRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        presetGuideCard.IsVisible = false;
+        var toggleGuideBtn = new Button
+        {
+            Content = Loc.T("▸ In-Game Effects", "▸ Xem tác dụng"),
+            Classes = { "chip" },
+            Height = 24,
+            FontSize = 10.5,
+            Foreground = OriginTheme.AccentCyan,
+        };
+        toggleGuideBtn.Click += (_, _) =>
+        {
+            presetGuideCard.IsVisible = !presetGuideCard.IsVisible;
+            toggleGuideBtn.Content = presetGuideCard.IsVisible
+                ? Loc.T("▾ Hide Effects", "▾ Ẩn tác dụng")
+                : Loc.T("▸ In-Game Effects", "▸ Xem tác dụng");
+        };
+
+        var presetSelectorRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
         presetSelectorRow.Children.Add(presetCombo);
-        Grid.SetColumn(applyPresetBtn, 1);
+        Grid.SetColumn(toggleGuideBtn, 1);
+        presetSelectorRow.Children.Add(toggleGuideBtn);
+        Grid.SetColumn(applyPresetBtn, 2);
         presetSelectorRow.Children.Add(applyPresetBtn);
 
         var presetContainer = new StackPanel
@@ -2495,7 +2549,7 @@ public sealed class PlayerProfileEditorView : UserControl
             {
                 new TextBlock
                 {
-                    Text = Loc.T("QUICK PERSONALITY PRESET (SELECT TO INSPECT IN-GAME EFFECTS)", "CHỌN MẪU TÍNH CÁCH NHANH (CHỌN ĐỂ XEM TÁC DỤNG CHI TIẾT)"),
+                    Text = Loc.T("QUICK PERSONALITY PRESET", "CHỌN MẪU TÍNH CÁCH NHANH"),
                     FontSize = 10,
                     FontWeight = FontWeight.Bold,
                     LetterSpacing = 0.6,
@@ -2508,11 +2562,21 @@ public sealed class PlayerProfileEditorView : UserControl
         };
         persPanel.Children.Insert(1, presetContainer);
 
+        var bioLeftHost = new Border
+        {
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(1),
+            Child = bioLeftColumn,
+        };
         var bioGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("1.18*,0.95*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
-        bioGrid.Children.Add(bioLeftColumn);
+        bioGrid.Children.Add(bioLeftHost);
         var persCard = OriginTheme.Card(Loc.T("Hidden Personality & Leadership (10)", "Tính cách ẩn & Lãnh đạo (10 chỉ số)"), persPanel, persCardHeaderHost);
         Grid.SetColumn(persCard, 1);
         bioGrid.Children.Add(persCard);
+        OriginTheme.WireSoftFocusColumns(bioLeftHost, persCard);
 
         double techAvg = (isGk
             ? EnumCatalog.GoalkeeperAttrs

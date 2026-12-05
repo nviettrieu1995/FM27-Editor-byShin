@@ -26,7 +26,7 @@ public sealed class LeagueScatterChart : Control
         double h = Bounds.Height;
         if (w < 140 || h < 140) return;
 
-        var plot = new Rect(38, 16, w - 56, h - 42);
+        var plot = new Rect(38, 22, w - 56, h - 48);
         context.DrawRectangle(OriginTheme.SurfaceBg, new Pen(OriginTheme.BorderSubtle, 1), plot, 6, 6);
 
         if (Clubs.Count == 0) return;
@@ -66,7 +66,7 @@ public sealed class LeagueScatterChart : Control
         var atkLabel = new FormattedText(Loc.T($"Attack ({minX:0}-{maxX:0}) ->", $"Tấn công ({minX:0}-{maxX:0}) ->"), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, OriginTheme.TextMuted);
         var defLabel = new FormattedText(Loc.T($"Def ({maxY:0})", $"Thủ ({maxY:0})"), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, axisTf, 10.5, OriginTheme.TextMuted);
         context.DrawText(atkLabel, new Point(plot.Right - atkLabel.Width, plot.Bottom + 6));
-        context.DrawText(defLabel, new Point(4, plot.Top));
+        context.DrawText(defLabel, new Point(plot.Left, Math.Max(2, plot.Top - 16)));
 
         // Draw ordinary clubs first, then opponent, then target club so highlights stay crisp on top
         var ordered = Clubs.OrderByDescending(x => x.OverallScore).ToArray();

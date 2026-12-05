@@ -259,7 +259,10 @@ public sealed class ScoutReportCard : Border
         }
 
         var prosBox = BuildBulletBox(vi ? "ƯU ĐIỂM NỔI BẬT (PROS)" : "SCOUT PROS", report.Pros, OriginTheme.AccentEmerald, "✓");
-        var consBox = BuildBulletBox(vi ? "CẢNH BÁO & RỦI RO (CONS)" : "SCOUT CONS / RISKS", report.Cons, OriginTheme.AccentRed, "✕");
+        bool hasRealCons = report.Cons.Any(c => c.IsMajor || (!c.TextEn.StartsWith("No major", StringComparison.OrdinalIgnoreCase) && !c.TextVi.StartsWith("Không có", StringComparison.OrdinalIgnoreCase)));
+        var consBox = hasRealCons
+            ? BuildBulletBox(vi ? "CẢNH BÁO & RỦI RO (CONS)" : "SCOUT CONS / RISKS", report.Cons, OriginTheme.AccentRed, "✕")
+            : BuildBulletBox(vi ? "ĐÁNH GIÁ RỦI RO" : "RISK CHECK", report.Cons, OriginTheme.AccentEmerald, "✓");
 
         string traitsLine = p.OwnedTraits().Count > 0
             ? $"{p.OwnedTraits().Count} {Loc.T("traits", "tuyệt kỹ")}: " + string.Join(" · ", p.OwnedTraits().Take(3).Select(t => vi ? EnumCatalog.TraitName(t).Vi : EnumCatalog.TraitName(t).En))

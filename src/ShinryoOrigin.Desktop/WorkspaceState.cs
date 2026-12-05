@@ -86,6 +86,7 @@ public sealed class WorkspaceState : IDisposable
         LiveSession?.Dispose();
         LiveSession = next;
         Ledger.Clear();
+        Freezes.Clear();
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
         World = world;

@@ -14,6 +14,8 @@ public sealed class TransactionLedger
     readonly Stack<MemoryPatch> _undoStack = [];
     readonly Stack<MemoryPatch> _redoStack = [];
     readonly object _gate = new();
+    int _batchDepth;
+    bool _batchDirty;
 
     public event Action? Changed;
 
@@ -21,6 +23,39 @@ public sealed class TransactionLedger
     public bool CanUndo { get { lock (_gate) return _undoStack.Count > 0; } }
     public bool CanRedo { get { lock (_gate) return _redoStack.Count > 0; } }
     public IReadOnlyList<MemoryPatch> PendingPatches { get { lock (_gate) return _pending.ToArray(); } }
+
+    public void BeginBatch()
+    {
+        lock (_gate) _batchDepth++;
+    }
+
+    public void EndBatch()
+    {
+        bool fire = false;
+        lock (_gate)
+        {
+            if (_batchDepth > 0) _batchDepth--;
+            if (_batchDepth == 0 && _batchDirty)
+            {
+                _batchDirty = false;
+                fire = true;
+            }
+        }
+        if (fire) Changed?.Invoke();
+    }
+
+    void NotifyChanged()
+    {
+        lock (_gate)
+        {
+            if (_batchDepth > 0)
+            {
+                _batchDirty = true;
+                return;
+            }
+        }
+        Changed?.Invoke();
+    }
 
     public void Record(ulong address, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, string summary)
     {
@@ -32,7 +67,7 @@ public sealed class TransactionLedger
             _undoStack.Push(patch);
             _redoStack.Clear();
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     public int CommitAll(IMemoryChannel? liveChannel)
@@ -84,11 +119,12 @@ public sealed class TransactionLedger
             if (_redoStack.Count == 0) return null;
             patch = _redoStack.Pop();
             _undoStack.Push(patch);
-            _pending.Add(patch);
+            if (liveChannel is null)
+                _pending.Add(patch);
         }
         if (liveChannel is not null && patch.Address >= 0x10000)
             liveChannel.TryWriteBytes(patch.Address, patch.After);
-        Changed?.Invoke();
+        NotifyChanged();
         return patch;
     }
 
@@ -167,6 +203,11 @@ public sealed class FreezeRegistry
         lock (_gate) _entries.RemoveAll(e => e.PlayerId == playerId);
     }
 
+    public void Clear()
+    {
+        lock (_gate) _entries.Clear();
+    }
+
     public int Enforce(IMemoryChannel? channel)
     {
         if (channel is null) return 0;
@@ -202,10 +243,13 @@ public static class MassEditEngine
         TransactionLedger? ledger = null)
     {
         int modified = 0;
-        foreach (var p in players)
+        ledger?.BeginBatch();
+        try
         {
-            switch (action)
+            foreach (var p in players)
             {
+                switch (action)
+                {
                 case MassEditActionKind.HealAndPeakCondition:
                     p.InjuryName = null;
                     p.InjuryDays = 0;
@@ -269,10 +313,24 @@ public static class MassEditEngine
                     break;
 
                 case MassEditActionKind.ExtendContractsTwoYears:
-                    p.ContractExpiry = p.ContractExpiry.AddYears(2);
+                    DateOnly nextExp = p.ContractExpiry.AddYears(2);
+                    if (abi is not null && ledger is not null && p.ContractAddress >= 0x10000 && abi.ContractExpiryDate > 0)
+                    {
+                        ledger.Record(
+                            p.ContractAddress + abi.ContractExpiryDate,
+                            TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(p.ContractExpiry)),
+                            TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(nextExp)),
+                            $"{p.DisplayName}: Contract -> {nextExp:dd/MM/yyyy}");
+                    }
+                    p.ContractExpiry = nextExp;
                     modified++;
                     break;
             }
+        }
+        }
+        finally
+        {
+            ledger?.EndBatch();
         }
         return modified;
     }

@@ -5,6 +5,8 @@ using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using ShinryoOrigin.Analytics.Regen;
+using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Analytics.Tactics;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
@@ -670,6 +672,48 @@ public class DesktopUiTests
             shell.Close();
             HeadlessDispatcher.Pump();
         });
+    }
+
+    [Fact]
+    public void AuditedP0AndP1FixesBehaveSafely()
+    {
+        // P0-1: ApplyLiveWorld must clear stale Freezes
+        var world1 = SandboxWorldGenerator.Create();
+        using var state = new WorkspaceState(world1);
+        state.Freezes.AddOrReplace(new FreezeEntry(1, "Test Player", 0x123456, TransactionLedger.Int16Bytes(10000), "Fitness"));
+        Assert.NotEmpty(state.Freezes.Entries);
+        state.ApplyLiveWorld(null, SandboxWorldGenerator.Create());
+        Assert.Empty(state.Freezes.Entries);
+
+        // P0-2: ExtendContractsTwoYears records RAM patch when ContractAddress + Abi.ContractExpiryDate are valid
+        var p = world1.Players[0];
+        p.ContractAddress = 0x200000;
+        p.ContractExpiry = new DateOnly(2028, 6, 30);
+        var abi = Fm27BuildCatalog.LoadDefault().Abi with { ContractExpiryDate = 0x48 };
+        var ledger = new TransactionLedger();
+        int changedCount = 0;
+        ledger.Changed += () => changedCount++;
+        MassEditEngine.ApplyBatch([p], MassEditActionKind.ExtendContractsTwoYears, 2, abi, ledger);
+        Assert.Equal(new DateOnly(2030, 6, 30), p.ContractExpiry);
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.Equal(1, changedCount);
+
+        // P0-3: WonderkidForge.ApplyToPlayer handles player.Ca > target tier Pa without ArgumentException
+        var anomalous = new PlayerEntity { Id = 999, FirstName = "Edge", LastName = "Case", Ca = 185, Pa = 150, DateOfBirth = new DateOnly(2005, 5, 1) };
+        anomalous.Positions[(int)PositionSlot.Striker] = 20;
+        var wkRes = WonderkidForge.ApplyToPlayer(anomalous, new MakeWonderkidOptions(Tier: WonderkidTier.C), null, null, new Random(42));
+        Assert.True(wkRes.PaAfter >= wkRes.CaAfter);
+
+        // P1: Squad Planner must never assign an outfield player as Backup Goalkeeper
+        var gkOnly = new PlayerEntity { Id = 1, FirstName = "Lone", LastName = "Keeper", Ca = 150, Pa = 160, DateOfBirth = new DateOnly(2002, 1, 1) };
+        gkOnly.Positions[(int)PositionSlot.Goalkeeper] = 20;
+        gkOnly.SetAttr(Attr.Reflexes, 16);
+        var mid = new PlayerEntity { Id = 2, FirstName = "Mid", LastName = "Fielder", Ca = 165, Pa = 170, DateOfBirth = new DateOnly(2000, 1, 1) };
+        mid.Positions[(int)PositionSlot.MidfielderCentral] = 20;
+        mid.Positions[(int)PositionSlot.Goalkeeper] = 1;
+        var planner = ScoutingWorkbenchEngine.BuildSquadPlanner([gkOnly, mid], FormationCatalog.FindOrDefault("4-2-3-1"), world1.GameDate);
+        var gkSlot = planner.First(s => s.Slot.Position == PositionSlot.Goalkeeper);
+        Assert.Null(gkSlot.Backup);
     }
 
     static void ForceLayout(Window win)

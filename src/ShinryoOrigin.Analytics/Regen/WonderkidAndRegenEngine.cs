@@ -98,11 +98,14 @@ public static class WonderkidForge
         short newPa = (short)Math.Clamp(rng.Next(spec.PaMin, spec.PaMax + 1), 1, 200);
         if (player.Pa > newPa && player.Pa <= 200)
             newPa = (short)Math.Max(player.Pa, spec.PaMin);
+        if (player.Ca > newPa)
+            newPa = (short)Math.Clamp(Math.Max((int)player.Ca, spec.PaMin), 1, 200);
 
         short minCa = options.ImmediateStarterCa ? spec.StarterCaMin : spec.YouthCaMin;
         short maxCa = options.ImmediateStarterCa ? spec.StarterCaMax : spec.YouthCaMax;
-        short targetCa = (short)Math.Clamp(rng.Next(minCa, maxCa + 1), player.Ca, newPa);
-        targetCa = Math.Min(newPa, Math.Max(player.Ca, targetCa));
+        short minBound = Math.Clamp(Math.Min(player.Ca, newPa), (short)1, newPa);
+        short rawCa = (short)rng.Next(minCa, maxCa + 1);
+        short targetCa = (short)Math.Clamp(rawCa, minBound, newPa);
 
         WriteAbilities(player, targetCa, newPa, liveSession, ledger);
 
@@ -676,6 +679,8 @@ public static class NewgenDatabaseGenerator
 
         // Populate positions & baseline attributes + apply WonderkidForge with optional Legend DNA
         var tempPlayer = entry.ToPlayerEntity();
+        for (int i = 0; i < tempPlayer.Positions.Length; i++)
+            tempPlayer.Positions[i] = 1;
         tempPlayer.Positions[(int)primaryPos] = 20;
         if (legend is not null)
         {
@@ -692,6 +697,15 @@ public static class NewgenDatabaseGenerator
                     tempPlayer.SetAttr(a, (byte)rng.Next(10, 14));
             }
         }
+        tempPlayer.SetAttr(Attr.RightFoot, (byte)rng.Next(15, 21));
+        tempPlayer.SetAttr(Attr.LeftFoot, (byte)rng.Next(8, 15));
+        tempPlayer.SetAttr(Attr.Versatility, (byte)rng.Next(10, 16));
+        tempPlayer.SetAttr(Attr.Dirtiness, (byte)rng.Next(4, 11));
+        for (int i = 0; i < tempPlayer.Personality.Length; i++)
+        {
+            if (tempPlayer.Personality[i] == 0)
+                tempPlayer.Personality[i] = (byte)rng.Next(9, 15);
+        }
 
         WonderkidForge.ApplyToPlayer(
             tempPlayer,
@@ -704,6 +718,26 @@ public static class NewgenDatabaseGenerator
                 TwoFooted: false,
                 ImmediateStarterCa: false),
             null, null, rng);
+
+        short ageCaCap = age switch
+        {
+            <= 15 => 132,
+            16 => 144,
+            17 => 156,
+            _ => 168,
+        };
+        if (tempPlayer.Ca > ageCaCap)
+            tempPlayer.Ca = Math.Min(tempPlayer.Pa, ageCaCap);
+
+        for (int i = 0; i < tempPlayer.Positions.Length; i++)
+            tempPlayer.Positions[i] = Math.Max((byte)1, tempPlayer.Positions[i]);
+        for (int i = 0; i < tempPlayer.Personality.Length; i++)
+            tempPlayer.Personality[i] = Math.Max((byte)1, tempPlayer.Personality[i]);
+        foreach (Attr a in Enum.GetValues<Attr>())
+        {
+            if (tempPlayer.GetAttr(a) == 0)
+                tempPlayer.SetAttr(a, (byte)rng.Next(6, 12));
+        }
 
         entry.Positions = tempPlayer.Positions;
         entry.Attributes = tempPlayer.Attributes;

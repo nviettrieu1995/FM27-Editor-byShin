@@ -44,6 +44,7 @@ public sealed class RegenLabView : UserControl
         BuildUi();
         _worldReloadedHandler = () =>
         {
+            _lastGoldenGen = null;
             _savedTabIndex = _tabs.SelectedIndex;
             BuildUi();
         };
@@ -842,14 +843,24 @@ public sealed class RegenLabView : UserControl
             Child = rightLayout,
         };
 
+        var leftColHost = new Border
+        {
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(1),
+            Child = new StackPanel { Spacing = 8, Children = { step1Card, step2Card, step3Card } },
+        };
         var studioGrid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("1.12*,0.88*"),
             ColumnSpacing = 14,
         };
-        studioGrid.Children.Add(new StackPanel { Spacing = 8, Children = { step1Card, step2Card, step3Card } });
+        studioGrid.Children.Add(leftColHost);
         Grid.SetColumn(rightPreviewCard, 1);
         studioGrid.Children.Add(rightPreviewCard);
+        OriginTheme.WireSoftFocusColumns(leftColHost, rightPreviewCard);
         return studioGrid;
     }
 
