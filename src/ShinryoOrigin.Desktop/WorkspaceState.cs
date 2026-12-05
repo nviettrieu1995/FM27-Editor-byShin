@@ -35,6 +35,18 @@ public sealed class WorkspaceState : IDisposable
     public Dictionary<int, RoleDefinition> CustomSlotRoles { get; } = [];
     public Dictionary<int, PlayerEntity> PinnedStarters { get; } = [];
 
+    // Global 2-Slot Compare Tray
+    public PlayerEntity? PinnedCompareA { get; private set; }
+    public PlayerEntity? PinnedCompareB { get; private set; }
+    public event Action? CompareTrayChanged;
+
+    // Temporary "Test in XI" Tactical What-If Simulation
+    public int? SimulatedSlotIndex { get; private set; }
+    public PlayerEntity? SimulatedPlayer { get; private set; }
+    public PlayerEntity? SimulatedReplacedPlayer { get; private set; }
+    public double? SimulatedDeltaOverall { get; private set; }
+    PlayerEntity? _preSimPinnedPlayer;
+
     public event Action? WorldReloaded;
     public event Action? TacticsStateChanged;
     public event Action<string, bool>? ToastRequested;
@@ -58,6 +70,14 @@ public sealed class WorkspaceState : IDisposable
 
     public IReadOnlyList<PlayerEntity> SquadOf(ClubEntity? club) =>
         club is null ? [] : World.Players.Where(p => p.ClubId == club.Id).ToArray();
+
+    public IReadOnlyList<PlayerEntity> EffectiveSquadOf(ClubEntity? club)
+    {
+        var baseSquad = SquadOf(club);
+        if (SimulatedPlayer is { } sim && club is not null && club.Id == SelectedClubId && !baseSquad.Any(p => p.Id == sim.Id))
+            return baseSquad.Concat([sim]).ToArray();
+        return baseSquad;
+    }
 
     public IReadOnlyList<ClubEntity> TopClubsForPicker(int maxCount = 250)
     {
@@ -104,11 +124,15 @@ public sealed class WorkspaceState : IDisposable
         Ledger.Clear();
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
+        ExitSimulateInXi(silent: true);
+        PinnedCompareA = null;
+        PinnedCompareB = null;
         World = world;
         Freezes.RebindToWorld(world, next?.Abi);
         SelectDefaultClubsFromWorld();
         WorldReloaded?.Invoke();
         FreezeStateChanged?.Invoke();
+        CompareTrayChanged?.Invoke();
         return true;
     }
 
@@ -218,6 +242,172 @@ public sealed class WorkspaceState : IDisposable
     }
 
     public void NotifyTacticsChanged() => TacticsStateChanged?.Invoke();
+
+    public void PinForCompare(PlayerEntity player, bool forceSlotB = false)
+    {
+        if (forceSlotB)
+        {
+            PinnedCompareB = player;
+            if (PinnedCompareA?.Id == player.Id)
+                PinnedCompareA = null;
+        }
+        else if (PinnedCompareA is null || PinnedCompareA.Id == player.Id)
+        {
+            PinnedCompareA = player;
+        }
+        else if (PinnedCompareB is null || PinnedCompareB.Id == player.Id)
+        {
+            PinnedCompareB = player;
+        }
+        else
+        {
+            PinnedCompareA = PinnedCompareB;
+            PinnedCompareB = player;
+        }
+        CompareTrayChanged?.Invoke();
+    }
+
+    public void ClearComparePins()
+    {
+        PinnedCompareA = null;
+        PinnedCompareB = null;
+        CompareTrayChanged?.Invoke();
+    }
+
+    public (bool Ok, int SlotIndex, double DeltaOverall, string SlotLabel) StartSimulateInXi(PlayerEntity target)
+    {
+        ExitSimulateInXi(silent: true);
+        var club = TargetClub;
+        if (club is null)
+            return (false, 0, 0, "");
+
+        var formation = FormationCatalog.FindOrDefault(SelectedFormationName);
+        var baseSquad = SquadOf(club);
+        var baseSum = TacticsEngine.EvaluateSquad(
+            baseSquad, formation, SelectedPreset, SelectedMentality, OptimizeRolesPerSlot, CustomSlotRoles, PinnedStarters);
+
+        int bestSlotIdx = 0;
+        double bestKey = double.NegativeInfinity;
+        for (int i = 0; i < formation.Slots.Count; i++)
+        {
+            var pick = baseSum.Picks[i];
+            int fam = target.GetPos(pick.Slot.Position);
+            double score = RoleEvaluator.ScoreForSlot(target, pick.Slot.Position, pick.Role);
+            double gain = score - pick.StarterScore;
+            double rankKey = (fam >= 13 ? 1000.0 : fam * 10.0) + gain + score * 0.25;
+            if (rankKey > bestKey)
+            {
+                bestKey = rankKey;
+                bestSlotIdx = i;
+            }
+        }
+
+        _preSimPinnedPlayer = PinnedStarters.TryGetValue(bestSlotIdx, out var existingPin) ? existingPin : null;
+        SimulatedSlotIndex = bestSlotIdx;
+        SimulatedPlayer = target;
+        SimulatedReplacedPlayer = baseSum.Picks[bestSlotIdx].Starter;
+        PinnedStarters[bestSlotIdx] = target;
+
+        var simSquad = EffectiveSquadOf(club);
+        var simSum = TacticsEngine.EvaluateSquad(
+            simSquad, formation, SelectedPreset, SelectedMentality, OptimizeRolesPerSlot, CustomSlotRoles, PinnedStarters);
+
+        double delta = simSum.OverallScore - baseSum.OverallScore;
+        SimulatedDeltaOverall = delta;
+        NotifyTacticsChanged();
+        return (true, bestSlotIdx, delta, formation.Slots[bestSlotIdx].Label);
+    }
+
+    public void ExitSimulateInXi(bool silent = false)
+    {
+        bool hadSim = SimulatedPlayer is not null || SimulatedSlotIndex is not null;
+        if (SimulatedSlotIndex is { } idx)
+        {
+            if (_preSimPinnedPlayer is { } prev)
+                PinnedStarters[idx] = prev;
+            else
+                PinnedStarters.Remove(idx);
+        }
+        SimulatedSlotIndex = null;
+        SimulatedPlayer = null;
+        SimulatedReplacedPlayer = null;
+        SimulatedDeltaOverall = null;
+        _preSimPinnedPlayer = null;
+        if (!silent && hadSim)
+            NotifyTacticsChanged();
+    }
+
+    public (int Modified, int Frozen) ApplyMatchdayReadyTop18(bool alsoFreeze = false)
+    {
+        var club = TargetClub;
+        var squad = SquadOf(club);
+        if (squad.Count == 0) return (0, 0);
+
+        var formation = FormationCatalog.FindOrDefault(SelectedFormationName);
+        var sum = TacticsEngine.EvaluateSquad(
+            squad, formation, SelectedPreset, SelectedMentality, OptimizeRolesPerSlot, CustomSlotRoles, PinnedStarters);
+
+        var pickedIds = new HashSet<int>();
+        var top18 = new List<PlayerEntity>(18);
+        foreach (var pk in sum.Picks)
+        {
+            if (pk.Starter is { } st && pickedIds.Add(st.Id))
+                top18.Add(st);
+        }
+        foreach (var bench in squad.OrderByDescending(p => p.Ca))
+        {
+            if (top18.Count >= 18) break;
+            if (pickedIds.Add(bench.Id))
+                top18.Add(bench);
+        }
+        if (top18.Count == 0) return (0, 0);
+
+        Ledger.BeginBatch();
+        try
+        {
+            MassEditEngine.ApplyBatch(top18, MassEditActionKind.HealAndPeakCondition, 0, LiveSession?.Abi, Ledger);
+            MassEditEngine.ApplyBatch(top18, MassEditActionKind.MaxMoraleAndFreshness, 0, LiveSession?.Abi, Ledger);
+        }
+        finally
+        {
+            Ledger.EndBatch();
+        }
+
+        int frozen = 0;
+        if (alsoFreeze)
+        {
+            var abi = LiveSession?.Abi;
+            uint relId = abi is not null && abi.PersonSubobjectIdOffset > 0 ? abi.PersonSubobjectIdOffset : 0x0Cu;
+            foreach (var p in top18)
+            {
+                var guard = abi is not null
+                    ? (p.PersonSubobjectAddress >= 0x10000
+                        ? new MemoryTargetGuard(p.PersonSubobjectAddress, relId, p.Id)
+                        : (p.Address >= 0x10000 && abi.PlayerId > 0 ? new MemoryTargetGuard(p.Address, abi.PlayerId, p.Id) : null))
+                    : null;
+                bool canCondRam = World.IsLiveProcess && p.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
+                ulong condAddr = canCondRam ? p.Address + abi!.PlayerCondition : (ulong)(0x100000L + p.Id);
+                Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, condAddr, TransactionLedger.Int16Bytes(10000), "100% Fitness", "Condition", canCondRam, guard));
+                if (World.IsLiveProcess && p.Address >= 0x10000 && abi is not null)
+                {
+                    if (abi.PlayerSharpness > 0)
+                        Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(10000), "100% Sharpness", "Sharpness", true, guard));
+                    if (abi.PlayerJadedness > 0)
+                        Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(0), "0 Jadedness", "Jadedness", true, guard));
+                }
+                frozen++;
+            }
+            if (LiveSession is { } sess)
+                Freezes.Enforce(sess.Memory);
+            SetAutoFreeze(true);
+        }
+
+        NotifyTacticsChanged();
+        NotifyLedgerMutated();
+        if (alsoFreeze)
+            NotifyFreezeChanged();
+        return (top18.Count, frozen);
+    }
 
     public void SaveAllEdits()
     {

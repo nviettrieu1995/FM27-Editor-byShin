@@ -9,6 +9,7 @@ using ShinryoOrigin.Analytics.Regen;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Analytics.Traits;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
 using ShinryoOrigin.Core.Storage;
@@ -1051,6 +1052,170 @@ public class DesktopUiTests
         using var dummySess = new Fm27LiveSession(ram, defaultCatalog, defaultCatalog.LatestSteamOrDefault()!);
         Assert.False(ws.ApplyLiveWorld(dummySess, new WorldSnapshot { IsLiveProcess = true }));
         Assert.Equal(beforeCount, ws.World.Players.Count);
+    }
+
+    [Fact]
+    public void V390PureEditorFeaturesVerifyRcaRebalanceCloneDnaTestInXiMatchdayAndCompareTray()
+    {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
+
+        // 1. Recommended CA Estimator: monotonic & bounded 1..200 (Outfield & GK)
+        var outPl = new PlayerEntity { Id = 9001, FirstName = "Sample", LastName = "Forward", Ca = 130, Pa = 185 };
+        outPl.Positions[(int)PositionSlot.Striker] = 20;
+        outPl.SetAttr(Attr.LeftFoot, 14);
+        outPl.SetAttr(Attr.RightFoot, 18);
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) outPl.SetAttr(a, 11);
+        int rcaMid = AttributeStudioEngine.EstimateRecommendedCa(outPl);
+        Assert.InRange(rcaMid, 80, 150);
+
+        outPl.SetAttr(Attr.Pace, 18);
+        outPl.SetAttr(Attr.Finishing, 18);
+        int rcaHigh = AttributeStudioEngine.EstimateRecommendedCa(outPl);
+        Assert.True(rcaHigh > rcaMid, $"Expected RCA to rise monotonically ({rcaHigh} <= {rcaMid})");
+
+        var gkPl = new PlayerEntity { Id = 9002, FirstName = "Keeper", LastName = "Test", Ca = 140, Pa = 160 };
+        gkPl.Positions[(int)PositionSlot.Goalkeeper] = 20;
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) gkPl.SetAttr(a, 14);
+        foreach (Attr a in EnumCatalog.GoalkeeperAttrs) gkPl.SetAttr(a, 15);
+        int rcaGk = AttributeStudioEngine.EstimateRecommendedCa(gkPl);
+        Assert.InRange(rcaGk, 100, 190);
+
+        // 2. Role Budget Rebalancer + single-step Batch Undo/Redo
+        outPl.SetAttr(Attr.LongThrows, 16);
+        outPl.SetAttr(Attr.Corners, 15);
+        outPl.SetAttr(Attr.FreeKicks, 14);
+        outPl.SetAttr(Attr.OffTheBall, 10);
+        outPl.SetAttr(Attr.Composure, 10);
+        var stRole = RoleCatalog.ForSlot(PositionSlot.Striker).First();
+        int prePrimarySum = stRole.Primary.Sum(a => outPl.GetAttr(a));
+        int preCorners = outPl.GetAttr(Attr.Corners);
+        int preLongThrows = outPl.GetAttr(Attr.LongThrows);
+        var ledger = new TransactionLedger();
+        var rebRes = AttributeStudioEngine.RebalanceForRole(outPl, stRole, null, ledger);
+        Assert.True(rebRes.PointsShifted > 0);
+        Assert.True(stRole.Primary.Sum(a => outPl.GetAttr(a)) > prePrimarySum);
+        Assert.True(Math.Abs(rebRes.RecommendedCaAfter - rebRes.RecommendedCaBefore) <= 18);
+
+        Assert.NotNull(ledger.Undo(null));
+        Assert.Equal(prePrimarySum, stRole.Primary.Sum(a => outPl.GetAttr(a)));
+        Assert.Equal(preCorners, outPl.GetAttr(Attr.Corners));
+        Assert.Equal(preLongThrows, outPl.GetAttr(Attr.LongThrows));
+        Assert.NotNull(ledger.Redo(null));
+        Assert.True(stRole.Primary.Sum(a => outPl.GetAttr(a)) > prePrimarySum);
+
+        // 3. Surgical Clone DNA (conflicting traits skipped + atomic 1-step Undo)
+        var mentor = new PlayerEntity { Id = 9003, FirstName = "Model", LastName = "Midfielder", Ca = 178, Pa = 190 };
+        mentor.Positions[(int)PositionSlot.MidfielderCentral] = 20;
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) mentor.SetAttr(a, 17);
+        mentor.SetAttr(Attr.Consistency, 18);
+        mentor.SetAttr(Attr.ImportantMatches, 17);
+        mentor.Personality[(int)PersonalityTrait.Professionalism] = 20;
+        mentor.Traits = TraitFlag.GetsForwardWheneverPossible | TraitFlag.DictatesTempo;
+
+        var apprentice = new PlayerEntity
+        {
+            Id = 9004,
+            FirstName = "Young",
+            LastName = "Regen",
+            Ca = 105,
+            Pa = 160,
+            Traits = TraitFlag.StaysBackAtAllTimes, // Mutually exclusive with GetsForwardWheneverPossible
+        };
+        apprentice.Positions[(int)PositionSlot.MidfielderCentral] = 20;
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) apprentice.SetAttr(a, 10);
+        apprentice.Personality[(int)PersonalityTrait.Professionalism] = 9;
+        int apprenticePassingBefore = apprentice.GetAttr(Attr.Passing);
+
+        var dnaRes = AttributeStudioEngine.ClonePlayerDna(apprentice, mentor, new CloneDnaOptions(), null, ledger);
+        Assert.True(dnaRes.AttrsChanged > 0);
+        Assert.Equal(18, apprentice.GetAttr(Attr.Consistency));
+        Assert.Equal((byte)20, apprentice.Personality[(int)PersonalityTrait.Professionalism]);
+        Assert.True((apprentice.Traits & TraitFlag.DictatesTempo) == TraitFlag.DictatesTempo);
+        Assert.False((apprentice.Traits & TraitFlag.GetsForwardWheneverPossible) == TraitFlag.GetsForwardWheneverPossible);
+        Assert.Equal(1, dnaRes.TraitsSkippedForConflict);
+
+        Assert.NotNull(ledger.Undo(null));
+        Assert.Equal(apprenticePassingBefore, apprentice.GetAttr(Attr.Passing));
+        Assert.Equal((byte)9, apprentice.Personality[(int)PersonalityTrait.Professionalism]);
+        Assert.Equal(TraitFlag.StaysBackAtAllTimes, apprentice.Traits);
+
+        // 4. WorkspaceState: Compare Tray, Test in XI Simulation, and Matchday Ready Top 18
+        using var ws = new WorkspaceState(SandboxWorldGenerator.Create());
+        var targetClub = ws.TargetClub!;
+        var outsider = ws.World.Players.First(p => p.ClubId != targetClub.Id && p.Ca >= 145);
+        var clubMember = ws.SquadOf(targetClub).First();
+        var secondMember = ws.SquadOf(targetClub).Skip(1).First();
+
+        ws.PinForCompare(outsider);
+        Assert.Equal(outsider.Id, ws.PinnedCompareA?.Id);
+        Assert.Null(ws.PinnedCompareB);
+        ws.PinForCompare(clubMember);
+        Assert.Equal(clubMember.Id, ws.PinnedCompareB?.Id);
+        ws.PinForCompare(secondMember); // shifts B -> A, new -> B
+        Assert.Equal(clubMember.Id, ws.PinnedCompareA?.Id);
+        Assert.Equal(secondMember.Id, ws.PinnedCompareB?.Id);
+        ws.ClearComparePins();
+        Assert.Null(ws.PinnedCompareA);
+        Assert.Null(ws.PinnedCompareB);
+
+        // Pin both for UI screenshot below
+        ws.PinForCompare(outsider);
+        ws.PinForCompare(clubMember);
+
+        var simRes = ws.StartSimulateInXi(outsider);
+        Assert.True(simRes.Ok);
+        Assert.Equal(outsider.Id, ws.SimulatedPlayer?.Id);
+        Assert.Contains(ws.EffectiveSquadOf(targetClub), p => p.Id == outsider.Id);
+        ws.ExitSimulateInXi();
+        Assert.Null(ws.SimulatedPlayer);
+        Assert.DoesNotContain(ws.EffectiveSquadOf(targetClub), p => p.Id == outsider.Id);
+
+        clubMember.Condition = 6000;
+        clubMember.Morale = 8;
+        var (mod18, frz18) = ws.ApplyMatchdayReadyTop18(alsoFreeze: true);
+        Assert.InRange(mod18, 11, 18);
+        Assert.Equal(mod18, frz18);
+        Assert.Equal((short)10000, clubMember.Condition);
+        Assert.Equal((byte)20, clubMember.Morale);
+        Assert.True(ws.AutoFreezeEnabled);
+        Assert.NotEmpty(ws.Freezes.Entries);
+        Assert.NotNull(ws.Ledger.Undo(null));
+        Assert.Equal((short)6000, clubMember.Condition);
+        Assert.Equal((byte)8, clubMember.Morale);
+
+        // 5. Render MainShellWindow in Headless Avalonia with active Pending Delta + Compare Tray + Freeze Pill + Sim Banner
+        var editorTarget = ws.SquadOf(targetClub).First(p => p.GetPos(PositionSlot.Goalkeeper) < 15);
+        editorTarget.SetAttr(Attr.Finishing, 10);
+        AttributeStudioEngine.WriteAttr(editorTarget, Attr.Finishing, 13, null, ws.Ledger);
+        ws.StartSimulateInXi(outsider);
+
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            var shell = new MainShellWindow(ws, suppressAutoOnboarding: true, autoConnectLive: false)
+            {
+                Width = 1480,
+                Height = 920,
+            };
+            shell.Show();
+
+            shell.EnterSection(2);
+            ForceLayout(shell);
+            Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains(outsider.DisplayName));
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "30-v390-sim-squad.png"));
+
+            shell.OpenPlayerProfile(editorTarget);
+            ForceLayout(shell);
+            Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("+3"));
+            Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("CA gợi ý") || (t.Text ?? "").Contains("Rec CA"));
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "29-v390-studio-editor.png"));
+
+            shell.Close();
+            HeadlessDispatcher.Pump();
+        });
     }
 
     static void ForceLayout(Window win)

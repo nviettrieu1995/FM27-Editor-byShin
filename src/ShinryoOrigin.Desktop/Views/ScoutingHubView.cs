@@ -24,6 +24,7 @@ public sealed class ScoutingHubView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity> _openPlayer;
+    readonly Action<PlayerEntity>? _onTestInXi;
     readonly TabControl _tabs = new();
     readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = OriginTheme.GridGutter };
     readonly ScoutReportCard _reportCard = new();
@@ -46,10 +47,11 @@ public sealed class ScoutingHubView : UserControl
     Action<ScoutFilterSpec>? _applyCustomSpec;
     Action<PlayerEntity, PlayerEntity?>? _jumpToCompare;
 
-    public ScoutingHubView(WorkspaceState state, Action<PlayerEntity> openPlayer)
+    public ScoutingHubView(WorkspaceState state, Action<PlayerEntity> openPlayer, Action<PlayerEntity>? onTestInXi = null)
     {
         _state = state;
         _openPlayer = openPlayer;
+        _onTestInXi = onTestInXi;
         BuildShell();
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
@@ -134,7 +136,13 @@ public sealed class ScoutingHubView : UserControl
                 RefreshKpiStripOnly();
                 RebuildShortlistsViewOnly?.Invoke();
             },
-            onOpenEditor: _openPlayer);
+            onOpenEditor: _openPlayer,
+            onTestInXi: _onTestInXi,
+            onPinCompare: (pl, slotB) =>
+            {
+                _state.PinForCompare(pl, slotB);
+                _state.NotifyToast(Loc.T($"Pinned {pl.DisplayName} to Compare Tray.", $"Đã ghim {pl.DisplayName} vào khay so sánh A/B."));
+            });
     }
 
     void InspectPlayer(PlayerEntity player, PositionSlot? focusSlot = null, RoleDefinition? focusRole = null)

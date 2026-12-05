@@ -31,7 +31,9 @@ public sealed class PlayerSpotlightCard : Border
         DateOnly gameDate,
         Action<PlayerEntity> onOpenProfile,
         Action<PlayerEntity>? onAddShortlist = null,
-        Action<PlayerEntity>? onCompareVs = null)
+        Action<PlayerEntity>? onCompareVs = null,
+        Action<PlayerEntity>? onTestInXi = null,
+        Action<PlayerEntity, bool>? onPinCompare = null)
     {
         if (player is null)
         {
@@ -224,6 +226,18 @@ public sealed class PlayerSpotlightCard : Border
             var cmpBtn = new Button { Content = Loc.T("Compare", "So sánh"), Height = 28, Padding = new Thickness(10, 4) };
             cmpBtn.Click += (_, _) => onCompareVs(player);
             actions.Children.Add(cmpBtn);
+        }
+        if (onTestInXi is not null)
+        {
+            var xiBtn = new Button { Content = Loc.T("Test in XI", "Thử vào XI"), Height = 28, Padding = new Thickness(10, 4) };
+            xiBtn.Click += (_, _) => onTestInXi(player);
+            actions.Children.Add(xiBtn);
+        }
+        if (onPinCompare is not null)
+        {
+            var pinBtn = new Button { Content = Loc.T("Pin A/B", "Ghim A/B"), Height = 28, Padding = new Thickness(10, 4), Classes = { "ghost" } };
+            pinBtn.Click += (_, _) => onPinCompare(player, false);
+            actions.Children.Add(pinBtn);
         }
 
         static Border CompactDivider() => new() { Height = 1, Background = OriginTheme.BorderSubtle, Margin = new Thickness(0, 1) };

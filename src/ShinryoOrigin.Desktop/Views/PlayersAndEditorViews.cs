@@ -36,6 +36,7 @@ public sealed class PlayersBrowserView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity> _openPlayer;
+    readonly Action<PlayerEntity>? _onTestInXi;
 
     readonly TextBox _queryBox = new() { MinWidth = 230, Height = 30 };
     readonly ComboBox _clubFilter = new() { MinWidth = 135, Height = 30 };
@@ -68,10 +69,11 @@ public sealed class PlayersBrowserView : UserControl
     bool _suppress;
     IDisposable? _locSub;
 
-    public PlayersBrowserView(WorkspaceState state, Action<PlayerEntity> openPlayer)
+    public PlayersBrowserView(WorkspaceState state, Action<PlayerEntity> openPlayer, Action<PlayerEntity>? onTestInXi = null)
     {
         _state = state;
         _openPlayer = openPlayer;
+        _onTestInXi = onTestInXi;
         BuildUi();
         RefreshFiltersAndGrid();
         _state.WorldReloaded += RefreshFiltersAndGrid;
@@ -360,7 +362,13 @@ public sealed class PlayersBrowserView : UserControl
                 _state.ShortlistVault.AddPlayer("primary", pl.Id);
                 _state.NotifyToast(Loc.T($"Added {pl.DisplayName} to Primary Shortlist.", $"Đã thêm {pl.DisplayName} vào Shortlist chính."));
             },
-            onCompareVs: pl => _ = CompareSpotlightPlayerAsync(pl));
+            onCompareVs: pl => _ = CompareSpotlightPlayerAsync(pl),
+            onTestInXi: _onTestInXi,
+            onPinCompare: (pl, slotB) =>
+            {
+                _state.PinForCompare(pl, slotB);
+                _state.NotifyToast(Loc.T($"Pinned {pl.DisplayName} to Compare Tray.", $"Đã ghim {pl.DisplayName} vào khay so sánh A/B."));
+            });
     }
 
     async Task CompareSpotlightPlayerAsync(PlayerEntity target)
@@ -423,6 +431,7 @@ public sealed class PlayerProfileEditorView : UserControl
 {
     readonly WorkspaceState _state;
     readonly PlayerEntity _player;
+    readonly Action<PlayerEntity>? _onTestInXi;
     readonly TextBlock _statusLabel = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
     int _selectedTabIndex;
     PositionSlot? _traitTargetSlot;
@@ -433,10 +442,11 @@ public sealed class PlayerProfileEditorView : UserControl
     string _traitSearchText = "";
     bool _rebuilding;
 
-    public PlayerProfileEditorView(WorkspaceState state, PlayerEntity player)
+    public PlayerProfileEditorView(WorkspaceState state, PlayerEntity player, Action<PlayerEntity>? onTestInXi = null)
     {
         _state = state;
         _player = player;
+        _onTestInXi = onTestInXi;
         BuildUi();
     }
 
@@ -527,6 +537,30 @@ public sealed class PlayerProfileEditorView : UserControl
         var attrSyncCallbacks = new Dictionary<Attr, List<Action<byte>>>();
         bool syncingAttr = false;
         Action? refreshPersonalityUi = null;
+        Action? refreshStudioIndicators = null;
+
+        IReadOnlyList<MemoryPatch> GetPendingPatchesForAttr(Attr a)
+        {
+            bool isRam = _state.LiveSession is { } s && _player.Address >= 0x10000
+                && s.Abi.PlayerAttributeOffsets.TryGetValue(a, out uint off) && off > 0;
+            ulong expectedAddr = isRam
+                ? _player.Address + _state.LiveSession!.Abi.PlayerAttributeOffsets[a]
+                : AttributeStudioEngine.SandboxAttrKey(_player.Id, a);
+            return _state.Ledger.PendingPatches
+                .Where(p => p.Address == expectedAddr && p.IsRamBacked == isRam)
+                .ToArray();
+        }
+
+        int ComputePendingAttrDelta(Attr a)
+        {
+            var patches = GetPendingPatchesForAttr(a);
+            if (patches.Count == 0 || patches[0].Before.Length == 0) return 0;
+            int scale = _state.LiveSession is { } sess && patches[0].IsRamBacked
+                ? Math.Max(1, sess.Abi.PlayerAttributeScale)
+                : 1;
+            int orig = Math.Clamp((patches[0].Before[0] + scale / 2) / scale, 1, 20);
+            return _player.GetAttr(a) - orig;
+        }
 
         Control BuildCompactRatingRow(
             string displayLabel,
@@ -537,7 +571,9 @@ public sealed class PlayerProfileEditorView : UserControl
             bool isSecondary,
             Action<byte> onCommit,
             out Action<byte> updateVisual,
-            Func<int>? currentValGetter = null)
+            Func<int>? currentValGetter = null,
+            Func<int>? deltaGetter = null,
+            Action? onRevertField = null)
         {
             var st = OriginTheme.AttrStyle(initVal, lowerIsBetter);
             int latestVal = Math.Clamp(initVal, 1, 20);
@@ -558,15 +594,51 @@ public sealed class PlayerProfileEditorView : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
+            var deltaText = new TextBlock
+            {
+                FontSize = 10,
+                FontWeight = FontWeight.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var deltaPill = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(4, 0),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsVisible = false,
+                Child = deltaText,
+            };
+            void RefreshDeltaVisual()
+            {
+                int delta = deltaGetter?.Invoke() ?? 0;
+                if (delta == 0)
+                {
+                    deltaPill.IsVisible = false;
+                    return;
+                }
+                bool good = lowerIsBetter ? delta < 0 : delta > 0;
+                IBrush col = good ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber;
+                var c = ((SolidColorBrush)col).Color;
+                deltaText.Text = delta > 0 ? $"+{delta}" : delta.ToString();
+                deltaText.Foreground = col;
+                deltaPill.Background = new SolidColorBrush(c, 0.14);
+                deltaPill.BorderBrush = new SolidColorBrush(c, 0.45);
+                deltaPill.IsVisible = true;
+            }
+            RefreshDeltaVisual();
+
             var nameHost = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
                 ColumnSpacing = 6,
                 VerticalAlignment = VerticalAlignment.Center,
                 Children = { roleDot },
             };
             Grid.SetColumn(nameBlock, 1);
             nameHost.Children.Add(nameBlock);
+            Grid.SetColumn(deltaPill, 2);
+            nameHost.Children.Add(deltaPill);
 
             var miniBarHost = new ContentControl
             {
@@ -616,14 +688,15 @@ public sealed class PlayerProfileEditorView : UserControl
                 numBadge.Background = nextSt.Fill;
                 numBadge.BorderBrush = nextSt.Border;
                 miniBarHost.Content = new MetricBar(latestVal, 20, nextSt.Text) { Width = 44, Height = 4 };
+                RefreshDeltaVisual();
             }
             updateVisual = ApplyVisual;
 
             void CommitValue(byte v)
             {
                 byte clamped = Math.Clamp(v, (byte)1, (byte)20);
-                ApplyVisual(clamped);
                 onCommit(clamped);
+                ApplyVisual(clamped);
             }
 
             void ParseAndCommitText()
@@ -672,7 +745,7 @@ public sealed class PlayerProfileEditorView : UserControl
             Grid.SetColumn(numBadge, 2);
             row.Children.Add(numBadge);
 
-            return new Border
+            var outer = new Border
             {
                 Height = 29,
                 CornerRadius = new CornerRadius(5),
@@ -682,6 +755,16 @@ public sealed class PlayerProfileEditorView : UserControl
                     : Brushes.Transparent,
                 Child = row,
             };
+
+            if (onRevertField is not null)
+            {
+                var revertItem = new MenuItem { Header = Loc.T("Revert Field", "Khôi phục ô này") };
+                revertItem.Click += (_, _) => onRevertField();
+                var ctx = new ContextMenu { Items = { revertItem } };
+                ctx.Opening += (_, _) => revertItem.IsEnabled = (deltaGetter?.Invoke() ?? 0) != 0;
+                outer.ContextMenu = ctx;
+            }
+            return outer;
         }
 
         // Attributes columns (Technical/GK, Mental, Physical + separated Hidden)
@@ -709,10 +792,7 @@ public sealed class PlayerProfileEditorView : UserControl
                     syncingAttr = true;
                     try
                     {
-                        if (_state.LiveSession is not null)
-                            _state.LiveSession.WritePlayerField(_player, _state.Ledger, captured, v);
-                        else
-                            _player.SetAttr(captured, v);
+                        AttributeStudioEngine.WriteAttr(_player, captured, v, _state.LiveSession, _state.Ledger);
 
                         if (attrSyncCallbacks.TryGetValue(captured, out var list))
                         {
@@ -720,6 +800,8 @@ public sealed class PlayerProfileEditorView : UserControl
                         }
                         if (captured is Attr.Determination or Attr.Leadership)
                             refreshPersonalityUi?.Invoke();
+                        _state.NotifyLedgerMutated();
+                        refreshStudioIndicators?.Invoke();
                     }
                     finally
                     {
@@ -727,7 +809,17 @@ public sealed class PlayerProfileEditorView : UserControl
                     }
                 },
                 out var updateVisual,
-                () => _player.GetAttr(captured));
+                () => _player.GetAttr(captured),
+                () => ComputePendingAttrDelta(captured),
+                () =>
+                {
+                    var patches = GetPendingPatchesForAttr(captured);
+                    for (int pi = patches.Count - 1; pi >= 0; pi--)
+                        _state.Ledger.DiscardPending(patches[pi]);
+                    _state.NotifyLedgerMutated();
+                    _state.NotifyTacticsChanged();
+                    BuildUi();
+                });
 
             if (!attrSyncCallbacks.TryGetValue(captured, out var listeners))
             {
@@ -1474,17 +1566,21 @@ public sealed class PlayerProfileEditorView : UserControl
         var paBox = new NumericUpDown { Minimum = 1, Maximum = 200, Value = _player.Pa, FormatString = "0", Width = 64, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(6, 2) };
         caBox.ValueChanged += (_, _) =>
         {
+            if (_rebuilding) return;
             short ca = (short)(caBox.Value ?? _player.Ca);
             short pa = (short)(paBox.Value ?? _player.Pa);
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerAbilities(_player, _state.Ledger, ca, pa);
-            else _player.Ca = ca;
+            AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            _state.NotifyLedgerMutated();
+            refreshStudioIndicators?.Invoke();
         };
         paBox.ValueChanged += (_, _) =>
         {
+            if (_rebuilding) return;
             short ca = (short)(caBox.Value ?? _player.Ca);
             short pa = (short)(paBox.Value ?? _player.Pa);
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerAbilities(_player, _state.Ledger, ca, pa);
-            else _player.Pa = pa;
+            AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            _state.NotifyLedgerMutated();
+            refreshStudioIndicators?.Invoke();
         };
 
         // Positions (14) tab with live 2D PositionMapControl & 4-zone Tactical Matrix
@@ -1906,11 +2002,10 @@ public sealed class PlayerProfileEditorView : UserControl
                 isSecondary: pt is PersonalityTrait.Ambition or PersonalityTrait.Loyalty or PersonalityTrait.Pressure,
                 val =>
                 {
-                    if (_state.LiveSession is not null)
-                        _state.LiveSession.WritePlayerPersonality(_player, _state.Ledger, capturedPt, val);
-                    else
-                        _player.Personality[(int)capturedPt] = val;
+                    AttributeStudioEngine.WritePersonality(_player, capturedPt, val, _state.LiveSession, _state.Ledger);
+                    _state.NotifyLedgerMutated();
                     RefreshAllPersonalityIndicators();
+                    refreshStudioIndicators?.Invoke();
                 },
                 out _,
                 () => _player.Personality[(int)capturedPt]);
@@ -2764,35 +2859,62 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             MassEditEngine.ApplyBatch([_player], MassEditActionKind.BoostAllAttributes, 2, _state.LiveSession?.Abi, _state.Ledger);
             _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Boosted all attributes by +2.", "Đã tăng +2 toàn bộ chỉ số."));
             BuildUi();
         };
         var quickMentalBtn = new Button { Content = Loc.T("Peak Mentals (18+)", "Tinh thần 18+"), Classes = { "chip" }, Height = 26 };
         quickMentalBtn.Click += (_, _) =>
         {
-            foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Mental))
+            _state.Ledger.BeginBatch();
+            try
             {
-                byte v = (byte)Math.Max(18, _player.GetAttr(a));
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, a, v);
-                else _player.SetAttr(a, v);
+                foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Mental))
+                    AttributeStudioEngine.WriteAttr(_player, a, (byte)Math.Max(18, _player.GetAttr(a)), _state.LiveSession, _state.Ledger);
             }
+            finally { _state.Ledger.EndBatch(); }
             _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Mental attributes boosted to 18+.", "Đã nâng các chỉ số Tinh thần lên 18+."));
             BuildUi();
         };
         var quickPhysicalBtn = new Button { Content = Loc.T("Peak Physicals (18+)", "Thể chất 18+"), Classes = { "chip" }, Height = 26 };
         quickPhysicalBtn.Click += (_, _) =>
         {
-            foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Physical))
+            _state.Ledger.BeginBatch();
+            try
             {
-                byte v = (byte)Math.Max(18, _player.GetAttr(a));
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, a, v);
-                else _player.SetAttr(a, v);
+                foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Physical))
+                    AttributeStudioEngine.WriteAttr(_player, a, (byte)Math.Max(18, _player.GetAttr(a)), _state.LiveSession, _state.Ledger);
             }
+            finally { _state.Ledger.EndBatch(); }
             _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Physical attributes boosted to 18+.", "Đã nâng các chỉ số Thể chất lên 18+."));
             BuildUi();
         };
+        var focusRole = topRoles.Count > 0 ? topRoles[0].Role : RoleCatalog.All[0];
+        var focusRoleBtn = new Button
+        {
+            Content = Loc.T($"Focus Role Budget ({focusRole.ShortLabel})", $"Dồn điểm {focusRole.ShortLabel}"),
+            Classes = { "chip" },
+            Height = 26,
+            Foreground = OriginTheme.AccentCyan,
+        };
+        focusRoleBtn.Click += (_, _) =>
+        {
+            var res = AttributeStudioEngine.RebalanceForRole(_player, focusRole, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
+            string msg = res.PointsShifted > 0
+                ? Loc.T(
+                    $"Shifted {res.PointsShifted} pts into {focusRole.ShortLabel} (Rec CA {res.RecommendedCaBefore}→{res.RecommendedCaAfter}).",
+                    $"Đã dồn {res.PointsShifted} điểm vào {focusRole.ShortLabel} (CA gợi ý {res.RecommendedCaBefore}→{res.RecommendedCaAfter}).")
+                : Loc.T($"{focusRole.ShortLabel} key attributes are already optimized.", $"Chỉ số {focusRole.ShortLabel} đã được tối ưu sẵn.");
+            _state.NotifyToast(msg);
+            BuildUi();
+        };
+
         var attrPresetBar = new WrapPanel
         {
             ItemSpacing = 8,
@@ -2800,7 +2922,7 @@ public sealed class PlayerProfileEditorView : UserControl
             Children =
             {
                 new TextBlock { Text = Loc.T("Quick Presets:", "Tăng nhanh:"), FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
-                quickBoostAllBtn, quickMentalBtn, quickPhysicalBtn,
+                focusRoleBtn, quickBoostAllBtn, quickMentalBtn, quickPhysicalBtn,
             },
         };
 
@@ -2813,12 +2935,11 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(attrPresetBar, 1);
         attrToolbar.Children.Add(attrPresetBar);
 
-        var tabs = new TabControl();
-        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrToolbar, attrGrid } } });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = posSplit });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
-        tabs.Items.Add(new TabItem { Header = Loc.T($"Player Traits ({EnumCatalog.AllTraits.Count})", $"Tuyệt kỹ / Traits ({EnumCatalog.AllTraits.Count})"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody, traitCountBadge) } });
-        tabs.Items.Add(new TabItem
+        var attrTab = new TabItem { Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrToolbar, attrGrid } } };
+        var posTab = new TabItem { Content = posSplit };
+        var bioTab = new TabItem { Content = bioGrid };
+        var traitsTab = new TabItem { Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody, traitCountBadge) } };
+        var notesTab = new TabItem
         {
             Header = Loc.T("Scouting Notes", "Ghi chú"),
             Content = new StackPanel
@@ -2833,7 +2954,79 @@ public sealed class PlayerProfileEditorView : UserControl
                     }),
                 },
             },
-        });
+        };
+
+        var recCaHost = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+        var syncRecCaBtn = new Button
+        {
+            Content = Loc.T("Sync CA → Rec", "Khớp CA → Gợi ý"),
+            Classes = { "chip" },
+            Height = 24,
+            FontSize = 11,
+            Foreground = OriginTheme.AccentCyan,
+        };
+        syncRecCaBtn.Click += (_, _) =>
+        {
+            short targetCa = (short)AttributeStudioEngine.EstimateRecommendedCa(_player);
+            short targetPa = Math.Max(_player.Pa, targetCa);
+            AttributeStudioEngine.WriteAbilities(_player, targetCa, targetPa, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
+            _state.NotifyToast(Loc.T($"Synced CA to {targetCa} (PA {targetPa}).", $"Đã khớp CA = {targetCa} (PA {targetPa})."));
+            BuildUi();
+        };
+
+        void RefreshStudioAndTabBadges()
+        {
+            int rca = AttributeStudioEngine.EstimateRecommendedCa(_player);
+            int diff = rca - _player.Ca;
+            IBrush rcaBrush = Math.Abs(diff) <= 5
+                ? OriginTheme.AccentEmerald
+                : (diff > 5 ? OriginTheme.AccentCyan : OriginTheme.AccentAmber);
+            recCaHost.Content = OriginTheme.Pill(Loc.T($"Rec CA: {rca}", $"CA gợi ý: {rca}"), rcaBrush, 11);
+            syncRecCaBtn.IsVisible = rca != _player.Ca;
+
+            string prefix = _player.DisplayName + ":";
+            var playerPatches = _state.Ledger.PendingPatches
+                .Where(p => p.Summary.StartsWith(prefix, StringComparison.Ordinal))
+                .ToArray();
+
+            int attrDirty = 0, posDirty = 0, bioDirty = 0, traitDirty = 0;
+            foreach (var p in playerPatches)
+            {
+                if (p.Summary.Contains("Trait", StringComparison.OrdinalIgnoreCase))
+                    traitDirty++;
+                else if (p.Summary.Contains("Pos Preset", StringComparison.OrdinalIgnoreCase)
+                    || Enum.GetValues<PositionSlot>().Any(sl => p.Summary.Contains($": {sl} ", StringComparison.Ordinal)))
+                    posDirty++;
+                else if (p.Summary.Contains("Wage", StringComparison.OrdinalIgnoreCase)
+                    || p.Summary.Contains("Contract", StringComparison.OrdinalIgnoreCase)
+                    || p.Summary.Contains("Price", StringComparison.OrdinalIgnoreCase)
+                    || p.Summary.Contains("Morale", StringComparison.OrdinalIgnoreCase)
+                    || p.Summary.Contains("Condition", StringComparison.OrdinalIgnoreCase)
+                    || p.Summary.Contains("Sharpness", StringComparison.OrdinalIgnoreCase)
+                    || p.Summary.Contains("Personality", StringComparison.OrdinalIgnoreCase)
+                    || Enum.GetValues<PersonalityTrait>().Any(pt => p.Summary.Contains($": {pt} ", StringComparison.Ordinal)))
+                    bioDirty++;
+                else
+                    attrDirty++;
+            }
+
+            string Dot(int n) => n > 0 ? $" •{n}" : "";
+            attrTab.Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA") + Dot(attrDirty);
+            posTab.Header = Loc.T("Positions (14)", "Vị trí (14)") + Dot(posDirty);
+            bioTab.Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách") + Dot(bioDirty);
+            traitsTab.Header = Loc.T($"Player Traits ({EnumCatalog.AllTraits.Count})", $"Tuyệt kỹ / Traits ({EnumCatalog.AllTraits.Count})") + Dot(traitDirty);
+        }
+        refreshStudioIndicators = RefreshStudioAndTabBadges;
+        RefreshStudioAndTabBadges();
+
+        var tabs = new TabControl();
+        tabs.Items.Add(attrTab);
+        tabs.Items.Add(posTab);
+        tabs.Items.Add(bioTab);
+        tabs.Items.Add(traitsTab);
+        tabs.Items.Add(notesTab);
         tabs.SelectedIndex = Math.Clamp(_selectedTabIndex, 0, tabs.Items.Count - 1);
         tabs.SelectionChanged += (_, _) =>
         {
@@ -2889,16 +3082,18 @@ public sealed class PlayerProfileEditorView : UserControl
                         OriginTheme.Pill(heroContractSummary, OriginTheme.AccentAmber, 11),
                     },
                 },
-                new StackPanel
+                new WrapPanel
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 8,
+                    ItemSpacing = 8,
+                    LineSpacing = 4,
                     Children =
                     {
                         new TextBlock { Text = "CA:", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted },
                         caBox,
                         new TextBlock { Text = "PA:", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextMuted, Margin = new Thickness(4, 0, 0, 0) },
                         paBox,
+                        recCaHost,
+                        syncRecCaBtn,
                         _statusLabel,
                     },
                 },
@@ -2907,15 +3102,32 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(heroMiddle, 1);
         heroGrid.Children.Add(heroMiddle);
 
+        var cloneDnaBtn = new Button { Content = Loc.T("Clone DNA…", "Chép DNA…"), Height = 30 };
+        cloneDnaBtn.Click += async (_, _) => await OpenCloneDnaDialogAsync();
+
+        var pinCompareBtn = new Button { Content = Loc.T("Pin A/B", "Ghim A/B"), Height = 30 };
+        pinCompareBtn.Click += (_, _) =>
+        {
+            _state.PinForCompare(_player);
+            _state.NotifyToast(Loc.T($"Pinned {_player.DisplayName} to Compare Tray.", $"Đã ghim {_player.DisplayName} vào khay so sánh A/B."));
+            _statusLabel.Text = Loc.T("Pinned to global Compare Tray.", "Đã ghim vào khay so sánh A/B.");
+        };
+
         var heroActions = new WrapPanel
         {
-            MaxWidth = 390,
+            MaxWidth = 445,
             ItemSpacing = 6,
             LineSpacing = 6,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { healBtn, maxPotBtn, makeWkBtn, freezeBtn, compareVsBtn, addShortlistBtn },
+            Children = { healBtn, maxPotBtn, makeWkBtn, cloneDnaBtn, freezeBtn, compareVsBtn, pinCompareBtn, addShortlistBtn },
         };
+        if (_onTestInXi is { } testInXiCb)
+        {
+            var testXiBtn = new Button { Content = Loc.T("Test in XI", "Thử vào XI"), Height = 30 };
+            testXiBtn.Click += (_, _) => testInXiCb(_player);
+            heroActions.Children.Insert(4, testXiBtn);
+        }
         Grid.SetColumn(heroActions, 2);
         heroGrid.Children.Add(heroActions);
 
@@ -2975,6 +3187,142 @@ public sealed class PlayerProfileEditorView : UserControl
             var dlg = new CandidateReviewDialog(report, _state.World.GameDate);
             await dlg.ShowDialog(owner);
         }
+    }
+
+    async Task OpenCloneDnaDialogAsync()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        bool vi = Loc.IsVi;
+
+        var searchBox = new TextBox
+        {
+            Watermark = Loc.T("Search source idol / template player…", "Tìm cầu thủ mẫu để chép DNA…"),
+            Height = 32,
+        };
+        var list = new ListBox { MaxHeight = 210 };
+        list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlayerEntity>((p, _) =>
+        {
+            if (p is null) return new TextBlock();
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+            row.Children.Add(new PlayerPortraitControl(p, OriginTheme.ScoreBrush(p.Ca / 2.0), 24, showPositionBadge: false));
+            var txt = new TextBlock
+            {
+                Text = $"{p.DisplayName} · {p.ClubName} · {p.PrimaryPositionCode()}",
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = OriginTheme.TextPrimary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Grid.SetColumn(txt, 1);
+            row.Children.Add(txt);
+            var stats = new TextBlock
+            {
+                Text = $"CA {p.Ca}/PA {p.Pa}",
+                FontSize = 11.5,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = OriginTheme.AccentCyan,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(stats, 2);
+            row.Children.Add(stats);
+            return row;
+        });
+
+        void RefreshList(string q)
+        {
+            var items = _state.World.Players
+                .Where(p => p.Id != _player.Id
+                    && (string.IsNullOrWhiteSpace(q)
+                        || p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(p => p.Ca)
+                .Take(30)
+                .ToArray();
+            list.ItemsSource = items;
+            if (items.Length > 0) list.SelectedIndex = 0;
+        }
+        OriginTheme.BindDebouncedTextChanged(searchBox, () => RefreshList(searchBox.Text ?? ""));
+        RefreshList("");
+
+        var chkRole = new CheckBox { IsChecked = true, Content = Loc.T("Role Key Attributes (scaled to Target PA)", "Chỉ số chủ chốt theo Vai trò (tỉ lệ theo PA)") };
+        var chkHidden = new CheckBox { IsChecked = true, Content = Loc.T("Hidden Mentals (Consistency, Imp. Matches, Versatility…)", "Chỉ số ẩn (Ổn định, Trận lớn, Đa năng…)") };
+        var chkPers = new CheckBox { IsChecked = true, Content = Loc.T("Personality (8 Hidden Traits + Determination)", "Tính cách (8 chỉ số ẩn + Quyết tâm)") };
+        var chkTraits = new CheckBox { IsChecked = true, Content = Loc.T("Non-Conflicting Player Traits (skip clashes)", "Tuyệt kỹ tương thích (tự bỏ qua trait xung đột)") };
+
+        var previewLabel = new TextBlock
+        {
+            FontSize = 11.5,
+            Foreground = OriginTheme.TextSecondary,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        void RefreshPreview()
+        {
+            if (list.SelectedItem is not PlayerEntity src)
+            {
+                previewLabel.Text = Loc.T("Select a source player above.", "Hãy chọn cầu thủ mẫu ở danh sách trên.");
+                return;
+            }
+            var topRole = RoleEvaluator.TopRoles(src, 1).FirstOrDefault()?.Role;
+            double scale = Math.Clamp((double)Math.Max(_player.Pa, _player.Ca) / Math.Max((int)src.Pa, 100), 0.72, 1.05);
+            int owned = src.OwnedTraits().Count;
+            previewLabel.Text = Loc.T(
+                $"Source: {src.DisplayName} ({topRole?.ShortLabel ?? src.PrimaryPositionCode()}, CA {src.Ca}/PA {src.Pa}) · Scale {scale:0.00}x · {owned} trait(s). Atomic Undo/Redo supported.",
+                $"Nguồn: {src.DisplayName} ({topRole?.ShortLabel ?? src.PrimaryPositionCode()}, CA {src.Ca}/PA {src.Pa}) · Hệ số {scale:0.00}x · {owned} trait. Hỗ trợ Undo/Redo 1 bước.");
+        }
+        list.SelectionChanged += (_, _) => RefreshPreview();
+        RefreshPreview();
+
+        var cancelBtn = new Button { Content = Loc.T("Cancel", "Hủy"), Height = 30 };
+        var applyBtn = new Button { Content = Loc.T("Clone DNA", "Áp dụng Chép DNA"), Classes = { "accent" }, Height = 30 };
+        var dlg = new Window
+        {
+            Title = Loc.T($"Surgical DNA Clone -> {_player.DisplayName}", $"Chép DNA chọn lọc -> {_player.DisplayName}"),
+            Width = 560,
+            SizeToContent = SizeToContent.Height,
+            Background = OriginTheme.CanvasBg,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16),
+                Spacing = 10,
+                Children =
+                {
+                    searchBox,
+                    list,
+                    OriginTheme.Card(Loc.T("DNA Layers to Transfer", "Các lớp DNA muốn sao chép"), new StackPanel
+                    {
+                        Spacing = 6,
+                        Children = { chkRole, chkHidden, chkPers, chkTraits, previewLabel },
+                    }),
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        Children = { cancelBtn, applyBtn },
+                    },
+                },
+            },
+        };
+        cancelBtn.Click += (_, _) => dlg.Close();
+        applyBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is not PlayerEntity src) return;
+            var opts = new CloneDnaOptions(
+                RoleKeyAttrsScaledToPa: chkRole.IsChecked == true,
+                HiddenMentals: chkHidden.IsChecked == true,
+                Personality: chkPers.IsChecked == true,
+                NonConflictingTraits: chkTraits.IsChecked == true);
+            var res = AttributeStudioEngine.ClonePlayerDna(_player, src, opts, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
+            dlg.Close();
+            _state.NotifyToast(Loc.T(
+                $"Cloned DNA from {src.DisplayName}: {res.AttrsChanged} attr · {res.HiddenChanged} hidden · {res.PersonalityChanged} pers · +{res.TraitsAdded} trait(s) ({res.TraitsSkippedForConflict} skipped).",
+                $"Đã chép DNA từ {src.DisplayName}: {res.AttrsChanged} chỉ số · {res.HiddenChanged} ẩn · {res.PersonalityChanged} tính cách · +{res.TraitsAdded} trait ({res.TraitsSkippedForConflict} bỏ qua do xung đột)."));
+            BuildUi();
+        };
+        dlg.KeyDown += (_, ke) => { if (ke.Key == Key.Escape) { dlg.Close(); ke.Handled = true; } };
+        await dlg.ShowDialog(owner);
     }
 
     static Control LabeledBox(string lbl, Control c) => new StackPanel

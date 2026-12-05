@@ -46,6 +46,8 @@ public sealed class SquadBuilderView : UserControl
     readonly Grid _lineTelemetryGrid = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 6 };
     readonly List<(string Name, Button Btn)> _quickFormationBtns = [];
     readonly ContentControl _depthMatrixHost = new() { IsVisible = false };
+    readonly TextBlock _simBannerText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    Border _simBanner = null!;
     Grid _mainGrid = null!;
     Button _modePitchBtn = null!;
     Button _modeDepthBtn = null!;
@@ -105,6 +107,7 @@ public sealed class SquadBuilderView : UserControl
             _state.SelectedFormationName = fName;
             _state.CustomSlotRoles.Clear();
             _state.PinnedStarters.Clear();
+            _state.ExitSimulateInXi(silent: true);
             _selectedSlotIndex = 10;
             _state.NotifyTacticsChanged();
         };
@@ -119,6 +122,7 @@ public sealed class SquadBuilderView : UserControl
             if (_suppress || _clubCombo.SelectedItem is not ClubEntity c) return;
             _state.SelectedClubId = c.Id;
             _state.PinnedStarters.Clear();
+            _state.ExitSimulateInXi(silent: true);
             _state.NotifyTacticsChanged();
         };
         _optRoleCheck.IsCheckedChanged += (_, _) =>
@@ -157,8 +161,18 @@ public sealed class SquadBuilderView : UserControl
         var autoXiBtn = new Button { Content = Loc.T("Auto Best XI", "Tự xếp đội hình mạnh nhất"), Height = 30, Classes = { "accent" } };
         autoXiBtn.Click += (_, _) =>
         {
+            _state.ExitSimulateInXi(silent: true);
             _state.PinnedStarters.Clear();
             _state.NotifyTacticsChanged();
+        };
+
+        var matchdayReadyBtn = new Button { Content = Loc.T("Matchday Top 18", "Sẵn sàng Top 18"), Height = 30 };
+        matchdayReadyBtn.Click += (_, _) =>
+        {
+            var (mod, _) = _state.ApplyMatchdayReadyTop18(alsoFreeze: false);
+            _state.NotifyToast(Loc.T(
+                $"Healed & peaked morale/sharpness for top {mod} matchday players (100% Fit · Morale 20).",
+                $"Đã hồi 100% thể lực, cảm giác bóng & tinh thần cho Top {mod} cầu thủ ra sân."));
         };
 
         var syncTacticsBtn = new Button { Content = Loc.T("Analyze in Tactics & Data Hub ->", "Sang Đánh giá chiến thuật ->"), Height = 30 };
@@ -276,6 +290,7 @@ public sealed class SquadBuilderView : UserControl
                 _state.SelectedFormationName = capturedForm;
                 _state.CustomSlotRoles.Clear();
                 _state.PinnedStarters.Clear();
+                _state.ExitSimulateInXi(silent: true);
                 _selectedSlotIndex = 10;
                 _state.NotifyTacticsChanged();
             };
@@ -289,7 +304,7 @@ public sealed class SquadBuilderView : UserControl
             Children =
             {
                 quickFormStrip,
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { autoXiBtn, syncTacticsBtn, _summaryHeader } },
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { autoXiBtn, matchdayReadyBtn, syncTacticsBtn, _summaryHeader } },
                 _lineTelemetryGrid,
                 _pitch,
             },
@@ -374,6 +389,29 @@ public sealed class SquadBuilderView : UserControl
         _modePitchBtn.Click += (_, _) => SwitchBuilderMode(0);
         _modeDepthBtn.Click += (_, _) => SwitchBuilderMode(1);
 
+        var exitSimBtn = new Button { Content = Loc.T("Exit Simulation", "Thoát mô phỏng"), Height = 26, Classes = { "ghost" } };
+        exitSimBtn.Click += (_, _) => _state.ExitSimulateInXi();
+        _simBanner = new Border
+        {
+            IsVisible = false,
+            Background = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.12),
+            BorderBrush = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.45),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 7),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 10,
+                Children =
+                {
+                    OriginTheme.Pill(Loc.T("WHAT-IF XI SIM", "MÔ PHỎNG XI"), OriginTheme.AccentCyan, 10.5),
+                    SetColSimple(_simBannerText, 1),
+                    SetColSimple(exitSimBtn, 2),
+                },
+            },
+        };
+
         Content = new ScrollViewer
         {
             Content = new StackPanel
@@ -386,6 +424,7 @@ public sealed class SquadBuilderView : UserControl
                         Loc.T("Squad Builder · 98 FM27 Roles & Candidate Evaluation", "Xếp đội hình · 98 Vai trò FM27 & So sánh ứng viên"),
                         null,
                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _modePitchBtn, _modeDepthBtn } }),
+                    _simBanner,
                     _mainGrid,
                     _depthMatrixHost,
                 },
@@ -406,7 +445,20 @@ public sealed class SquadBuilderView : UserControl
             _optRoleCheck.IsChecked = _state.OptimizeRolesPerSlot;
 
             var formation = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
-            var squad = _state.SquadOf(_state.TargetClub);
+            var squad = _state.EffectiveSquadOf(_state.TargetClub);
+            if (_state.SimulatedPlayer is { } simPl)
+            {
+                double d = _state.SimulatedDeltaOverall ?? 0;
+                string vs = _state.SimulatedReplacedPlayer is { } rep ? rep.DisplayName : "—";
+                _simBannerText.Text = Loc.T(
+                    $"Simulating {simPl.DisplayName} in place of {vs} ({d:+0.0;-0.0;0.0} pts Overall)",
+                    $"Đang thử lắp {simPl.DisplayName} thay {vs} ({d:+0.0;-0.0;0.0}đ tổng XI)");
+                _simBanner.IsVisible = true;
+            }
+            else
+            {
+                _simBanner.IsVisible = false;
+            }
             double avgCa = squad.Count > 0 ? squad.Average(p => p.Ca) : 0;
             if (_state.TargetClub is { } activeClub)
             {

@@ -39,7 +39,9 @@ public sealed class ScoutReportCard : Border
         DateOnly refDate,
         Action<PlayerEntity> onCompareVs,
         Action<PlayerEntity> onAddShortlist,
-        Action<PlayerEntity> onOpenEditor)
+        Action<PlayerEntity> onOpenEditor,
+        Action<PlayerEntity>? onTestInXi = null,
+        Action<PlayerEntity, bool>? onPinCompare = null)
     {
         if (report is null)
         {
@@ -339,12 +341,46 @@ public sealed class ScoutReportCard : Border
         Grid.SetColumn(slBtn, 1);
         topBtnRow.Children.Add(slBtn);
 
+        var actionChildren = new List<Control> { OriginTheme.SectionDivider(), topBtnRow };
+        if (onTestInXi is not null || onPinCompare is not null)
+        {
+            var midBtnRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+            if (onTestInXi is not null)
+            {
+                var xiBtn = new Button
+                {
+                    Content = Loc.T("Test in XI", "Thử vào XI"),
+                    Height = 28,
+                    FontSize = 11.5,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                };
+                xiBtn.Click += (_, _) => onTestInXi(p);
+                midBtnRow.Children.Add(xiBtn);
+            }
+            if (onPinCompare is not null)
+            {
+                var pinBtn = new Button
+                {
+                    Content = Loc.T("Pin A/B", "Ghim A/B"),
+                    Height = 28,
+                    FontSize = 11.5,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                };
+                pinBtn.Click += (_, _) => onPinCompare(p, false);
+                Grid.SetColumn(pinBtn, onTestInXi is not null ? 1 : 0);
+                midBtnRow.Children.Add(pinBtn);
+            }
+            actionChildren.Add(midBtnRow);
+        }
+        actionChildren.Add(openBtn);
+
         var actionBar = new StackPanel
         {
             Spacing = 6,
             Margin = new Thickness(0, 8, 0, 0),
-            Children = { OriginTheme.SectionDivider(), topBtnRow, openBtn },
         };
+        foreach (var child in actionChildren)
+            actionBar.Children.Add(child);
 
         var outerGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
         outerGrid.Children.Add(scroller);

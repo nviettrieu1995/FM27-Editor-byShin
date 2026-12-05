@@ -42,6 +42,8 @@ public sealed class TacticsRatingView : UserControl
     readonly Button _vaultToggleBtn = new() { Height = 28, Classes = { "ghost" } };
     readonly Button _exportDossierBtn = new() { Height = 30 };
     readonly Border _vaultHost = new() { IsVisible = false };
+    readonly TextBlock _simBannerText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    Border _simBanner = null!;
 
     ClubEntity? _lastClub;
     TacticalReviewSummary? _lastSum;
@@ -103,8 +105,8 @@ public sealed class TacticsRatingView : UserControl
             UpdateOpponentPillText();
         });
 
-        _myClubBox.SelectionChanged += (_, _) => { if (!_suppress && _myClubBox.SelectedItem is ClubEntity c) { _state.SelectedClubId = c.Id; _state.PinnedStarters.Clear(); _state.NotifyTacticsChanged(); } };
-        _myFormationBox.SelectionChanged += (_, _) => { if (!_suppress && _myFormationBox.SelectedItem is string f) { _state.SelectedFormationName = f; _state.CustomSlotRoles.Clear(); _state.NotifyTacticsChanged(); } };
+        _myClubBox.SelectionChanged += (_, _) => { if (!_suppress && _myClubBox.SelectedItem is ClubEntity c) { _state.SelectedClubId = c.Id; _state.PinnedStarters.Clear(); _state.ExitSimulateInXi(silent: true); _state.NotifyTacticsChanged(); } };
+        _myFormationBox.SelectionChanged += (_, _) => { if (!_suppress && _myFormationBox.SelectedItem is string f) { _state.SelectedFormationName = f; _state.CustomSlotRoles.Clear(); _state.ExitSimulateInXi(silent: true); _state.NotifyTacticsChanged(); } };
         _myPresetBox.SelectionChanged += (_, _) => { if (!_suppress && _myPresetBox.SelectedItem is TacticalPresetKind k) { _state.SelectedPreset = k; _state.NotifyTacticsChanged(); } };
         _myMentalityBox.SelectionChanged += (_, _) => { if (!_suppress && _myMentalityBox.SelectedItem is TeamMentality m) { _state.SelectedMentality = m; _state.NotifyTacticsChanged(); } };
         _optRoleCheck.IsCheckedChanged += (_, _) => { if (!_suppress) { _state.OptimizeRolesPerSlot = _optRoleCheck.IsChecked == true; _state.NotifyTacticsChanged(); } };
@@ -194,13 +196,36 @@ public sealed class TacticsRatingView : UserControl
             Loc.T("10 FM27 presets · 7 mentalities · 98 roles · 4-phase & 23 instructions · Data Hub visuals", "Đủ 10 lối đá FM27 · 7 tâm lý · 98 vai trò · Phân tích 4 giai đoạn & 23 chỉ đạo · Data Hub"),
             headerActions);
 
+        var exitSimBtn = new Button { Content = Loc.T("Exit Simulation", "Thoát mô phỏng"), Height = 26, Classes = { "ghost" } };
+        exitSimBtn.Click += (_, _) => _state.ExitSimulateInXi();
+        _simBanner = new Border
+        {
+            IsVisible = false,
+            Background = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.12),
+            BorderBrush = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.45),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 7),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 10,
+                Children =
+                {
+                    OriginTheme.Pill(Loc.T("WHAT-IF XI SIM", "MÔ PHỎNG XI"), OriginTheme.AccentCyan, 10.5),
+                    SetCol(_simBannerText, 1),
+                    SetCol(exitSimBtn, 2),
+                },
+            },
+        };
+
         Content = new ScrollViewer
         {
             Content = new StackPanel
             {
                 Margin = OriginTheme.PageMargin,
                 Spacing = 14,
-                Children = { header, _setupBar, _vaultHost, _tabs },
+                Children = { header, _setupBar, _simBanner, _vaultHost, _tabs },
             },
         };
     }
@@ -265,12 +290,26 @@ public sealed class TacticsRatingView : UserControl
         _myCrestHost.Content = new ClubCrestControl(myClub, 24);
         _oppCrestHost.Content = oppClub is not null ? new ClubCrestControl(oppClub, 24) : new ClubCrestControl(0, Loc.T("Benchmark", "Chuẩn giải"), "AVG", 24);
 
+        if (_state.SimulatedPlayer is { } simPl)
+        {
+            double d = _state.SimulatedDeltaOverall ?? 0;
+            string vs = _state.SimulatedReplacedPlayer is { } rep ? rep.DisplayName : "—";
+            _simBannerText.Text = Loc.T(
+                $"Simulating {simPl.DisplayName} in place of {vs} ({d:+0.0;-0.0;0.0} pts Overall)",
+                $"Đang thử lắp {simPl.DisplayName} thay {vs} ({d:+0.0;-0.0;0.0}đ tổng XI)");
+            _simBanner.IsVisible = true;
+        }
+        else
+        {
+            _simBanner.IsVisible = false;
+        }
+
         var myForm = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
         var oppForm = FormationCatalog.FindOrDefault(_oppFormationBox.SelectedItem as string);
         var oppPreset = _oppPresetBox.SelectedItem is TacticalPresetKind op ? op : TacticalPresetKind.Gegenpress;
 
         var mySum = TacticsEngine.EvaluateSquad(
-            _state.SquadOf(myClub), myForm, _state.SelectedPreset, _state.SelectedMentality,
+            _state.EffectiveSquadOf(myClub), myForm, _state.SelectedPreset, _state.SelectedMentality,
             _state.OptimizeRolesPerSlot, _state.CustomSlotRoles, _state.PinnedStarters);
 
         var oppSum = oppClub is null ? mySum : TacticsEngine.EvaluateSquad(_state.SquadOf(oppClub), oppForm, oppPreset);

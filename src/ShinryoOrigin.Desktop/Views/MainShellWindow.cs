@@ -6,6 +6,8 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using ShinryoOrigin.Analytics.Roles;
+using ShinryoOrigin.Analytics.Tactics;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
 using ShinryoOrigin.Core.Storage;
@@ -28,6 +30,9 @@ public sealed class MainShellWindow : Window
     readonly TextBlock _statusText = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     readonly TextBlock _dirtyBadge = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _dirtyBadgeBtn = new() { Classes = { "ghost" }, Height = 24, Padding = new Thickness(8, 1), VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _freezeBadge = new() { FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _freezeBadgeBtn = new() { Classes = { "ghost" }, Height = 24, Padding = new Thickness(8, 1), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    Button? _compareTrayBtn;
     readonly Border _diffOverlay = new()
     {
         IsVisible = false,
@@ -139,6 +144,8 @@ public sealed class MainShellWindow : Window
         State.WorldReloaded += OnWorldReloaded;
         State.Ledger.Changed += RefreshStatusBar;
         State.TacticsStateChanged += RefreshSidebarFooter;
+        State.FreezeStateChanged += RefreshStatusBar;
+        State.CompareTrayChanged += RefreshCompareTrayButton;
         State.ToastRequested += ShowToast;
         _toastTimer.Tick += (_, _) =>
         {
@@ -154,6 +161,8 @@ public sealed class MainShellWindow : Window
             State.WorldReloaded -= OnWorldReloaded;
             State.Ledger.Changed -= RefreshStatusBar;
             State.TacticsStateChanged -= RefreshSidebarFooter;
+            State.FreezeStateChanged -= RefreshStatusBar;
+            State.CompareTrayChanged -= RefreshCompareTrayButton;
             State.ToastRequested -= ShowToast;
             _locSub?.Dispose();
             _locSub = null;
@@ -198,6 +207,10 @@ public sealed class MainShellWindow : Window
             {
                 case Key.K:
                     if (!onboardingBlocking && State.World.Players.Count > 0) _ = OpenQuickJumpAsync();
+                    e.Handled = true;
+                    break;
+                case Key.D:
+                    if (!onboardingBlocking && State.World.Players.Count > 0) _ = OpenCompareTrayDialogAsync();
                     e.Handled = true;
                     break;
                 case Key.W:
@@ -301,7 +314,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.8.0", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.9.0", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -378,6 +391,30 @@ public sealed class MainShellWindow : Window
         _dirtyBadgeBtn.Content = _dirtyBadge;
         _dirtyBadgeBtn.Click += (_, _) => TogglePendingDiffInspector();
 
+        _freezeBadgeBtn.Content = _freezeBadge;
+        _freezeBadgeBtn.Click += (_, _) =>
+        {
+            if (State.Freezes.Entries.Count == 0) return;
+            bool next = !State.AutoFreezeEnabled;
+            State.SetAutoFreeze(next);
+            State.NotifyToast(next
+                ? Loc.T("Auto-freeze resumed (every 2s).", "Đã bật lại Tự giữ thể lực (mỗi 2 giây).")
+                : Loc.T("Auto-freeze paused.", "Đã tạm dừng Tự giữ thể lực."));
+        };
+
+        var clearPinsItem = new MenuItem { Header = Loc.T("Clear Compare Pins", "Xóa ghim so sánh") };
+        clearPinsItem.Click += (_, _) => State.ClearComparePins();
+        _compareTrayBtn = new Button
+        {
+            Height = 30,
+            Classes = { "chip" },
+            IsVisible = false,
+            Foreground = OriginTheme.AccentCyan,
+            ContextMenu = new ContextMenu { Items = { clearPinsItem } },
+        };
+        _compareTrayBtn.Click += async (_, _) => await OpenCompareTrayDialogAsync();
+        RefreshCompareTrayButton();
+
         var langBtn = new Button { Height = 26, MinWidth = 36, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
         var themeBtn = new Button { Height = 26, MinWidth = 44, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
         var graphicsBtn = new Button { Height = 26, Padding = new Thickness(9, 2), FontSize = 11.5, Classes = { "ghost" } };
@@ -447,7 +484,7 @@ public sealed class MainShellWindow : Window
                 {
                     brandBadge,
                     SetCol(_searchBtn, 1),
-                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _undoBtn, _redoBtn, _saveBtn, topDivider, _loadLiveBtn } }, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _compareTrayBtn!, _undoBtn, _redoBtn, _saveBtn, topDivider, _loadLiveBtn } }, 2),
                 },
             },
         };
@@ -510,7 +547,7 @@ public sealed class MainShellWindow : Window
                         Orientation = Orientation.Horizontal,
                         Spacing = 12,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Children = { _statusText, _dirtyBadgeBtn },
+                        Children = { _statusText, _dirtyBadgeBtn, _freezeBadgeBtn },
                     },
                     SetCol(new StackPanel
                     {
@@ -546,7 +583,7 @@ public sealed class MainShellWindow : Window
         _liveToolsView?.Detach();
         _regenLabView?.Detach();
 
-        _playersView = new PlayersBrowserView(State, OpenPlayerProfile);
+        _playersView = new PlayersBrowserView(State, OpenPlayerProfile, OpenTestInXi);
         _clubsView = new ClubsAndWorldView(
             State,
             OpenPlayerProfile,
@@ -569,7 +606,7 @@ public sealed class MainShellWindow : Window
                 EnterSection(4);
                 _scoutingView?.OpenSearchForSlot(slot, role, youth);
             });
-        _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
+        _scoutingView = new ScoutingHubView(State, OpenPlayerProfile, OpenTestInXi);
         _liveToolsView = new LiveToolsView(State, RefreshAfterLedgerMutation);
         _regenLabView = new RegenLabView(State, OpenPlayerProfile);
 
@@ -578,7 +615,7 @@ public sealed class MainShellWindow : Window
         {
             var p = State.World.Players.FirstOrDefault(x => x.Id == tabPid);
             if (p is not null)
-                _playerTabs[tabPid] = (_playerTabs[tabPid].TabBtn, new PlayerProfileEditorView(State, p));
+                _playerTabs[tabPid] = (_playerTabs[tabPid].TabBtn, new PlayerProfileEditorView(State, p, OpenTestInXi));
             else
                 _playerTabs.Remove(tabPid);
         }
@@ -1451,7 +1488,7 @@ public sealed class MainShellWindow : Window
         foreach (int pid in _playerTabs.Keys.ToArray())
         {
             if (byId.TryGetValue(pid, out var fresh))
-                _playerTabs[pid] = (_playerTabs[pid].TabBtn, new PlayerProfileEditorView(State, fresh));
+                _playerTabs[pid] = (_playerTabs[pid].TabBtn, new PlayerProfileEditorView(State, fresh, OpenTestInXi));
             else
                 _playerTabs.Remove(pid);
         }
@@ -1469,7 +1506,7 @@ public sealed class MainShellWindow : Window
     {
         if (!_playerTabs.TryGetValue(player.Id, out var entry))
         {
-            var view = new PlayerProfileEditorView(State, player);
+            var view = new PlayerProfileEditorView(State, player, OpenTestInXi);
             var tabBtn = new Button { Height = 28 };
             entry = (tabBtn, view);
             _playerTabs[player.Id] = entry;
@@ -1478,6 +1515,55 @@ public sealed class MainShellWindow : Window
         _sectionHost.Content = entry.View;
         UpdateSidebarHighlight();
         RebuildPlayerTabStrip();
+    }
+
+    public void OpenTestInXi(PlayerEntity player)
+    {
+        var res = State.StartSimulateInXi(player);
+        EnterSection(2);
+        if (res.Ok)
+        {
+            State.NotifyToast(Loc.T(
+                $"Simulating {player.DisplayName} at {res.SlotLabel} ({res.DeltaOverall:+0.0;-0.0;0.0} pts Overall).",
+                $"Đang thử lắp {player.DisplayName} vào {res.SlotLabel} ({res.DeltaOverall:+0.0;-0.0;0.0}đ tổng XI)."));
+        }
+    }
+
+    void RefreshCompareTrayButton()
+    {
+        if (_compareTrayBtn is null) return;
+        var a = State.PinnedCompareA;
+        var b = State.PinnedCompareB;
+        if (a is null && b is null)
+        {
+            _compareTrayBtn.IsVisible = false;
+            return;
+        }
+        string labelA = a is not null ? a.DisplayName : "—";
+        string labelB = b is not null ? b.DisplayName : "…";
+        _compareTrayBtn.Content = Loc.T($"Compare: {labelA} vs {labelB}", $"So sánh: {labelA} vs {labelB}");
+        _compareTrayBtn.IsVisible = true;
+    }
+
+    async Task OpenCompareTrayDialogAsync()
+    {
+        var a = State.PinnedCompareA;
+        var b = State.PinnedCompareB;
+        if (a is null || b is null)
+        {
+            State.NotifyToast(Loc.T(
+                "Pin 2 players (Pin A/B) first, or press Ctrl+D once both slots are pinned.",
+                "Hãy ghim đủ 2 cầu thủ (Ghim A/B) trước rồi bấm So sánh hoặc Ctrl+D."),
+                isWarning: true);
+            return;
+        }
+        var topRole = RoleEvaluator.TopRoles(a, 1).FirstOrDefault()?.Role ?? RoleCatalog.All[0];
+        PositionSlot primarySlot = RoleEvaluator.BestSlotForRole(a, topRole);
+        var slot = FormationCatalog.FindOrDefault(State.SelectedFormationName).Slots.FirstOrDefault(s => s.Position == primarySlot)
+                   ?? new FormationSlot(0, EnumCatalog.ShortPosCode(primarySlot), primarySlot, PitchLine.Attack, topRole, 0.5, 0.2);
+        var report = TacticsEngine.BuildCandidateComparison(slot, topRole, State.SelectedPreset, a, b, Loc.IsVi);
+        var dlg = new CandidateReviewDialog(report, State.World.GameDate, OpenPlayerProfile);
+        await dlg.ShowDialog(this);
     }
 
     void UpdateSidebarHighlight()
@@ -1626,6 +1712,7 @@ public sealed class MainShellWindow : Window
         {
             ("F5", Loc.T("Reload live FM27 save & rebind frozen players", "Tải lại dữ liệu FM27 mới nhất & nối lại Freeze")),
             ("Ctrl + K", Loc.T("Open unified Players & Clubs Command Palette", "Mở Command Palette tìm nhanh Cầu thủ & CLB")),
+            ("Ctrl + D", Loc.T("Compare Pinned A vs B from anywhere", "Mở so sánh 1v1 giữa 2 cầu thủ đã ghim (A vs B)")),
             ("Ctrl + S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
             ("Ctrl + Z / Y", Loc.T("Undo / Redo the last memory patch (outside text inputs)", "Hoàn tác / Làm lại patch RAM (trừ khi đang gõ chữ)")),
             ("Ctrl + W / Tab", Loc.T("Close or cycle open Player Profile tabs", "Đóng hoặc chuyển qua lại giữa các tab cầu thủ")),
@@ -1645,7 +1732,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.8.0", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.0", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -1742,6 +1829,16 @@ public sealed class MainShellWindow : Window
             _saveBtn.Content = pending > 0
                 ? Loc.T($"Save Edits ({pending})", $"Lưu vào Game ({pending})")
                 : Loc.T("Save Edits", "Lưu vào Game");
+        }
+        int freezePlayers = State.Freezes.Entries.Select(e => e.PlayerId).Distinct().Count();
+        _freezeBadgeBtn.IsVisible = freezePlayers > 0;
+        if (freezePlayers > 0)
+        {
+            bool on = State.AutoFreezeEnabled;
+            _freezeBadge.Text = on
+                ? Loc.T($"❄ {freezePlayers} frozen · Active", $"❄ {freezePlayers} đang giữ · Đang bật")
+                : Loc.T($"❄ {freezePlayers} frozen · Paused", $"❄ {freezePlayers} đang giữ · Tạm dừng");
+            _freezeBadge.Foreground = on ? OriginTheme.AccentCyan : OriginTheme.AccentAmber;
         }
     }
 

@@ -14,7 +14,8 @@ public sealed record MemoryPatch(
     Action? OnUndo = null,
     Action? OnRedo = null,
     bool IsRamBacked = true,
-    MemoryTargetGuard? Guard = null);
+    MemoryTargetGuard? Guard = null,
+    int BatchId = 0);
 
 public sealed record FreezeEntry(
     int PlayerId,
@@ -36,6 +37,8 @@ public sealed class TransactionLedger
     readonly object _gate = new();
     int _batchDepth;
     bool _batchDirty;
+    int _nextBatchId = 1;
+    int _activeBatchId;
 
     public event Action? Changed;
 
@@ -59,7 +62,12 @@ public sealed class TransactionLedger
 
     public void BeginBatch()
     {
-        lock (_gate) _batchDepth++;
+        lock (_gate)
+        {
+            if (_batchDepth == 0)
+                _activeBatchId = _nextBatchId++;
+            _batchDepth++;
+        }
     }
 
     public void EndBatch()
@@ -68,10 +76,14 @@ public sealed class TransactionLedger
         lock (_gate)
         {
             if (_batchDepth > 0) _batchDepth--;
-            if (_batchDepth == 0 && _batchDirty)
+            if (_batchDepth == 0)
             {
-                _batchDirty = false;
-                fire = true;
+                _activeBatchId = 0;
+                if (_batchDirty)
+                {
+                    _batchDirty = false;
+                    fire = true;
+                }
             }
         }
         if (fire) Changed?.Invoke();
@@ -108,6 +120,7 @@ public sealed class TransactionLedger
                 && _undoStack.Count > 0
                 && _pending[^1].Address == address
                 && _pending[^1].IsRamBacked == isRamBacked
+                && _pending[^1].BatchId == _activeBatchId
                 && ReferenceEquals(_pending[^1], _undoStack.Peek()))
             {
                 var prev = _undoStack.Pop();
@@ -118,14 +131,14 @@ public sealed class TransactionLedger
                     NotifyChanged();
                     return;
                 }
-                var merged = new MemoryPatch(address, prev.Before, after.ToArray(), summary, DateTimeOffset.UtcNow, prev.OnUndo, onRedo, isRamBacked, guard ?? prev.Guard);
+                var merged = new MemoryPatch(address, prev.Before, after.ToArray(), summary, DateTimeOffset.UtcNow, prev.OnUndo, onRedo, isRamBacked, guard ?? prev.Guard, _activeBatchId);
                 _pending.Add(merged);
                 _undoStack.Push(merged);
                 NotifyChanged();
                 return;
             }
 
-            var patch = new MemoryPatch(address, before.ToArray(), after.ToArray(), summary, DateTimeOffset.UtcNow, onUndo, onRedo, isRamBacked, guard);
+            var patch = new MemoryPatch(address, before.ToArray(), after.ToArray(), summary, DateTimeOffset.UtcNow, onUndo, onRedo, isRamBacked, guard, _activeBatchId);
             _pending.Add(patch);
             _undoStack.Push(patch);
             _redoStack.Clear();
@@ -187,40 +200,70 @@ public sealed class TransactionLedger
 
     public MemoryPatch? Undo(IMemoryChannel? liveChannel)
     {
-        MemoryPatch patch;
-        bool wasPending;
+        var popped = new List<(MemoryPatch Patch, bool WasPending)>();
         lock (_gate)
         {
             if (_undoStack.Count == 0) return null;
-            patch = _undoStack.Pop();
-            wasPending = _pending.Remove(patch);
-            _redoStack.Push(patch);
+            var first = _undoStack.Pop();
+            int batchId = first.BatchId;
+            popped.Add((first, _pending.Remove(first)));
+            _redoStack.Push(first);
+
+            if (batchId > 0)
+            {
+                while (_undoStack.Count > 0 && _undoStack.Peek().BatchId == batchId)
+                {
+                    var next = _undoStack.Pop();
+                    popped.Add((next, _pending.Remove(next)));
+                    _redoStack.Push(next);
+                }
+            }
         }
-        if (!wasPending && liveChannel is not null && patch.IsRamBacked && patch.Address >= 0x10000 && ValidateGuard(liveChannel, patch.Guard))
-            liveChannel.TryWriteBytes(patch.Address, patch.Before);
-        patch.OnUndo?.Invoke();
+
+        foreach (var (patch, wasPending) in popped)
+        {
+            if (!wasPending && liveChannel is not null && patch.IsRamBacked && patch.Address >= 0x10000 && ValidateGuard(liveChannel, patch.Guard))
+                liveChannel.TryWriteBytes(patch.Address, patch.Before);
+            patch.OnUndo?.Invoke();
+        }
         NotifyChanged();
-        return patch;
+        return popped[0].Patch;
     }
 
     public MemoryPatch? Redo(IMemoryChannel? liveChannel)
     {
-        MemoryPatch patch;
-        bool wasCommitted;
+        var reapplied = new List<(MemoryPatch Patch, bool WasCommitted)>();
         lock (_gate)
         {
             if (_redoStack.Count == 0) return null;
-            patch = _redoStack.Pop();
-            _undoStack.Push(patch);
-            wasCommitted = _committedPatches.Contains(patch);
-            if (!wasCommitted)
-                _pending.Add(patch);
+            var first = _redoStack.Pop();
+            int batchId = first.BatchId;
+
+            void AcceptRedo(MemoryPatch p)
+            {
+                _undoStack.Push(p);
+                bool wasCommitted = _committedPatches.Contains(p);
+                if (!wasCommitted)
+                    _pending.Add(p);
+                reapplied.Add((p, wasCommitted));
+            }
+
+            AcceptRedo(first);
+            if (batchId > 0)
+            {
+                while (_redoStack.Count > 0 && _redoStack.Peek().BatchId == batchId)
+                    AcceptRedo(_redoStack.Pop());
+            }
         }
-        if (wasCommitted && liveChannel is not null && patch.IsRamBacked && patch.Address >= 0x10000 && ValidateGuard(liveChannel, patch.Guard))
-            liveChannel.TryWriteBytes(patch.Address, patch.After);
-        patch.OnRedo?.Invoke();
+
+        foreach (var (patch, wasCommitted) in reapplied)
+        {
+            if (wasCommitted && liveChannel is not null && patch.IsRamBacked && patch.Address >= 0x10000 && ValidateGuard(liveChannel, patch.Guard))
+                liveChannel.TryWriteBytes(patch.Address, patch.After);
+            patch.OnRedo?.Invoke();
+        }
         NotifyChanged();
-        return patch;
+        return reapplied[0].Patch;
     }
 
     public void Clear()

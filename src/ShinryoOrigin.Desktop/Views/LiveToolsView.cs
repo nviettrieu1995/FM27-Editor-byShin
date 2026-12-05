@@ -251,6 +251,17 @@ public sealed class LiveToolsView : UserControl
         var freezeTeamBtn = new Button { Content = Loc.T("Keep Squad at 100% Fitness", "Giữ 100% thể lực cả đội"), Height = 30, Classes = { "accent" } };
         freezeTeamBtn.Click += (_, _) => FreezeTargetClubFitness();
 
+        var matchdayFreezeBtn = new Button { Content = Loc.T("Matchday Top 18 + Freeze", "Top 18 Ra sân + Giữ thể lực"), Height = 30 };
+        matchdayFreezeBtn.Click += (_, _) =>
+        {
+            var (mod, frz) = _state.ApplyMatchdayReadyTop18(alsoFreeze: true);
+            RefreshAll();
+            _onLedgerMutated?.Invoke();
+            _state.NotifyToast(Loc.T(
+                $"Prepared & locked Top {mod} matchday players ({frz} frozen at 100% fitness).",
+                $"Đã hồi & giữ thể lực 100% cho Top {mod} cầu thủ ra sân."));
+        };
+
         var enforceNowBtn = new Button { Content = Loc.T("Apply Now", "Áp dụng ngay"), Height = 30 };
         enforceNowBtn.Click += (_, _) => EnforceFreezes(showToast: true);
 
@@ -286,7 +297,7 @@ public sealed class LiveToolsView : UserControl
                     Foreground = OriginTheme.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                 },
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { freezeTeamBtn, enforceNowBtn, removeFreezeBtn, _autoFreezeCheck, _freezeStatus } },
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { freezeTeamBtn, matchdayFreezeBtn, enforceNowBtn, removeFreezeBtn, _autoFreezeCheck, _freezeStatus } },
                 _freezeEmptyHint,
                 _freezeList,
             },
