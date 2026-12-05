@@ -116,6 +116,30 @@ public class AnalyticsTests
         var wonderkids = ScoutingAnalytics.FindWonderkids(world.Players, world.GameDate, 21, 155);
         Assert.NotEmpty(wonderkids);
         Assert.All(wonderkids, w => Assert.True(w.Age <= 21 && w.Player.Pa >= 155));
+
+        // Club Upgrade Planner, Bosman Market, and DNA Replacement Finder
+        var milan = world.Clubs.First(c => c.Name == "Milan");
+        var starterSt = world.Players.First(p => p.ClubId == milan.Id && p.DisplayName == "Christian Pulisic");
+        var stRole = RoleCatalog.Find("AF_A")!;
+        var upgrades = ScoutingAnalytics.FindSlotUpgrades(world.Players, milan.Id, PositionSlot.Striker, stRole, starterSt, world.GameDate);
+        Assert.NotEmpty(upgrades);
+        Assert.All(upgrades, u => Assert.NotEqual(milan.Id, u.Candidate.ClubId));
+
+        var freePlayer = new PlayerEntity
+        {
+            Id = 99999, FirstName = "Free", LastName = "Star", ClubId = 0, ClubName = "Free Agent",
+            Ca = 152, Pa = 158, DateOfBirth = new DateOnly(2000, 3, 10),
+        };
+        freePlayer.Positions[(int)PositionSlot.Striker] = 20;
+        var poolWithFree = world.Players.Append(freePlayer).ToArray();
+        var bosmans = ScoutingAnalytics.FindBosmanAndFreeAgents(poolWithFree, milan.Id, world.GameDate, maxMonthsLeft: 12, minCa: 130);
+        Assert.Contains(bosmans, b => b.Player.Id == freePlayer.Id && b.IsFreeAgent);
+        Assert.All(bosmans, b => Assert.True(b.IsFreeAgent || b.MonthsLeft <= 12));
+
+        var clones = ScoutingAnalytics.FindSimilarPlayers(starterSt, world.Players, world.GameDate, excludeSameClub: true);
+        Assert.NotEmpty(clones);
+        Assert.All(clones, c => Assert.NotEqual(milan.Id, c.Candidate.ClubId));
+        Assert.True(clones[0].SimilarityPct >= 75.0);
     }
 
     [Fact]

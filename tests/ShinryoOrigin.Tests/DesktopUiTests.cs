@@ -233,17 +233,25 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "21-player-traits.png"));
 
-            // Render Scouting Hub (section 4) with Master-Detail PlayerSpotlightCard
+            // Render Scouting Hub (section 4) with Recruitment Upgrade Planner + Bosman + Clones + Decision Spotlight
             shell.SelectSection(4);
             ForceLayout(shell);
             var scoutingView = shell.GetVisualDescendants().OfType<ScoutingHubView>().First();
             var scoutSpotlight = scoutingView.GetVisualDescendants().OfType<PlayerSpotlightCard>().First();
             Assert.NotEmpty(scoutSpotlight.GetVisualDescendants().OfType<PlayerPortraitControl>());
             Assert.NotEmpty(scoutSpotlight.GetVisualDescendants().OfType<HexRadarChart>());
+            var scoutTexts = scoutingView.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+            Assert.Contains(scoutTexts, t => t.Contains("Nâng cấp đội hình") || t.Contains("Squad Upgrades"));
+            Assert.Contains(scoutTexts, t => t.Contains("Săn Bosman & Tự do") || t.Contains("Bosman & Free"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "08-scouting-hub.png"));
 
             var scoutTabs = scoutingView.GetVisualDescendants().OfType<TabControl>().First();
+            scoutTabs.SelectedIndex = 1;
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "25-scouting-bosman.png"));
+
             scoutTabs.SelectedIndex = 2;
             ForceLayout(shell);
             if (!string.IsNullOrEmpty(previewDir))

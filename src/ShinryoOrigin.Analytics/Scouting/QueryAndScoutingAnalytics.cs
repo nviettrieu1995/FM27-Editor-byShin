@@ -131,8 +131,43 @@ public sealed record MoneyballTarget(
     string RoleCode,
     double RoleScore,
     double CostPerPointEur,
+    string PriceLabel,
     string VerdictVi,
     string VerdictEn);
+
+public sealed record UpgradeTarget(
+    PlayerEntity Candidate,
+    double CandidateRoleScore,
+    double StarterRoleScore,
+    double ScoreDelta,
+    int Age,
+    long IndicativePriceEur,
+    string PriceLabel,
+    int MonthsLeft,
+    string VerdictVi,
+    string VerdictEn);
+
+public sealed record ContractMarketTarget(
+    PlayerEntity Player,
+    int Age,
+    int MonthsLeft,
+    bool IsFreeAgent,
+    string TopRole,
+    double TopRoleScore,
+    string PersonalityVi,
+    string PersonalityEn,
+    string StatusLabelVi,
+    string StatusLabelEn);
+
+public sealed record SimilarPlayerTarget(
+    PlayerEntity Candidate,
+    double SimilarityPct,
+    double RoleScore,
+    int Age,
+    long IndicativePriceEur,
+    string PriceLabel,
+    string HighlightVi,
+    string HighlightEn);
 
 public sealed record SquadRiskAlert(
     string Severity,
@@ -143,6 +178,39 @@ public sealed record SquadRiskAlert(
 
 public static class ScoutingAnalytics
 {
+    public static int MonthsRemaining(DateOnly expiry, DateOnly refDate) =>
+        Math.Max(0, (expiry.Year - refDate.Year) * 12 + (expiry.Month - refDate.Month));
+
+    public static long EstimateIndicativePriceEur(PlayerEntity p, DateOnly refDate)
+    {
+        if (p.AskingPriceEur > 0) return p.AskingPriceEur;
+        if (p.ClubId == 0) return 0;
+
+        int age = p.AgeAt(refDate);
+        double effAbility = p.Ca * 0.78 + p.Pa * 0.22;
+        double baseEur = effAbility switch
+        {
+            <= 100 => 400_000,
+            <= 120 => 400_000 + (effAbility - 100) * 280_000,
+            <= 140 => 6_000_000 + (effAbility - 120) * 900_000,
+            <= 160 => 24_000_000 + (effAbility - 140) * 2_100_000,
+            <= 180 => 66_000_000 + (effAbility - 160) * 3_200_000,
+            _ => 130_000_000 + (effAbility - 180) * 4_500_000,
+        };
+        double ageFactor = age <= 21 ? 1.25 : age <= 25 ? 1.12 : age <= 28 ? 0.95 : age <= 31 ? 0.60 : 0.28;
+        int monthsLeft = MonthsRemaining(p.ContractExpiry, refDate);
+        double contractFactor = monthsLeft <= 6 ? 0.15 : monthsLeft <= 12 ? 0.50 : monthsLeft <= 24 ? 0.85 : 1.0;
+        return Math.Max(100_000L, (long)Math.Round(baseEur * ageFactor * contractFactor / 100_000.0) * 100_000L);
+    }
+
+    public static string FormatPriceLabel(PlayerEntity p, DateOnly refDate, bool vi = true)
+    {
+        if (p.ClubId == 0) return vi ? "Tự do (0€)" : "Free Agent";
+        if (p.AskingPriceEur > 0) return $"€{p.AskingPriceEur / 1_000_000.0:0.0}M";
+        long est = EstimateIndicativePriceEur(p, refDate);
+        return $"~€{est / 1_000_000.0:0.0}M";
+    }
+
     public static IReadOnlyList<WonderkidCandidate> FindWonderkids(
         IEnumerable<PlayerEntity> players,
         DateOnly refDate,
@@ -164,7 +232,7 @@ public static class ScoutingAnalytics
                     p.Pa - p.Ca,
                     top?.Role.ShortLabel ?? p.PrimaryPositionCode(),
                     top?.Score ?? 0,
-                    $"€{p.AskingPriceEur / 1_000_000.0:0.0}M");
+                    FormatPriceLabel(p, refDate));
             })
             .ToArray();
     }
@@ -174,20 +242,215 @@ public static class ScoutingAnalytics
         PositionSlot slot,
         RoleDefinition role,
         double maxPriceEur = 40_000_000,
-        int limit = 60)
+        int limit = 60,
+        int excludeClubId = 0,
+        DateOnly? refDate = null,
+        int maxAge = 32)
     {
+        DateOnly effDate = refDate ?? new DateOnly(2028, 7, 1);
         return players
-            .Where(p => p.GetPos(slot) >= 15 && p.AskingPriceEur <= maxPriceEur)
+            .Where(p =>
+                (excludeClubId == 0 || p.ClubId != excludeClubId)
+                && p.GetPos(slot) >= 15
+                && p.AgeAt(effDate) <= maxAge)
             .Select(p =>
             {
-                double score = RoleEvaluator.ScoreForSlot(p, slot, role);
-                double costPerPt = score <= 0 ? 99_999_999 : p.AskingPriceEur / score;
+                long price = EstimateIndicativePriceEur(p, effDate);
+                return (Player: p, Price: price);
+            })
+            .Where(x => x.Price <= maxPriceEur)
+            .OrderByDescending(x => x.Player.Ca)
+            .ThenByDescending(x => x.Player.Pa)
+            .Take(400)
+            .Select(x =>
+            {
+                double score = RoleEvaluator.ScoreForSlot(x.Player, slot, role);
+                double costPerPt = score <= 0 ? 99_999_999 : x.Price / score;
+                string pLabel = FormatPriceLabel(x.Player, effDate);
                 string vi = score >= 74 ? "Mục tiêu Moneyball giá trị rất cao" : "Phương án xoay tua tiết kiệm";
                 string en = score >= 74 ? "High-ROI Moneyball target" : "Budget rotation value";
-                return new MoneyballTarget(p, role.ShortLabel, score, costPerPt, vi, en);
+                return new MoneyballTarget(x.Player, role.ShortLabel, score, costPerPt, pLabel, vi, en);
             })
             .Where(x => x.RoleScore >= 64)
-            .OrderByDescending(x => x.RoleScore - (x.Player.AskingPriceEur / 4_000_000.0))
+            .OrderByDescending(x => x.RoleScore - (EstimateIndicativePriceEur(x.Player, effDate) / 4_000_000.0))
+            .Take(limit)
+            .ToArray();
+    }
+
+    public static IReadOnlyList<UpgradeTarget> FindSlotUpgrades(
+        IEnumerable<PlayerEntity> allPlayers,
+        int excludeClubId,
+        PositionSlot slot,
+        RoleDefinition role,
+        PlayerEntity? currentStarter,
+        DateOnly refDate,
+        double? maxPriceEur = null,
+        int? maxAge = null,
+        bool expiringOnly = false,
+        int limit = 60)
+    {
+        double starterScore = currentStarter is not null ? RoleEvaluator.ScoreForSlot(currentStarter, slot, role) : 60.0;
+        int starterCa = currentStarter?.Ca ?? 135;
+
+        // Pre-filter fast using position & age/CA before full RoleEvaluator scoring (handles 37k players cleanly)
+        var shortlist = new List<(PlayerEntity Player, long Price, int Age, int MonthsLeft)>();
+        foreach (var p in allPlayers)
+        {
+            if (excludeClubId > 0 && p.ClubId == excludeClubId) continue;
+            if (p.GetPos(slot) < 15) continue;
+            int age = p.AgeAt(refDate);
+            if (maxAge.HasValue && age > maxAge.Value) continue;
+            int mLeft = p.ClubId == 0 ? 0 : MonthsRemaining(p.ContractExpiry, refDate);
+            if (expiringOnly && p.ClubId != 0 && mLeft > 12) continue;
+            if (p.Ca < starterCa - 16 && !(age <= 22 && p.Pa >= starterCa + 4)) continue;
+
+            long price = EstimateIndicativePriceEur(p, refDate);
+            if (maxPriceEur.HasValue && price > maxPriceEur.Value) continue;
+
+            shortlist.Add((p, price, age, mLeft));
+        }
+
+        return shortlist
+            .OrderByDescending(x => x.Player.Ca + (x.Age <= 22 ? Math.Max(0, x.Player.Pa - x.Player.Ca) * 0.45 : 0))
+            .Take(350)
+            .Select(x =>
+            {
+                double score = RoleEvaluator.ScoreForSlot(x.Player, slot, role);
+                double delta = Math.Round(score - starterScore, 1);
+                string verdictVi = delta >= 4.0
+                    ? "Nâng cấp tức thì vượt trội"
+                    : delta > 0
+                        ? "Tốt hơn đá chính hiện tại"
+                        : x.Age <= 22 && x.Player.Pa >= starterCa + 5
+                            ? "Kế cận dài hạn (PA cao)"
+                            : "Xoay tua ngang tầm";
+                string verdictEn = delta >= 4.0
+                    ? "Major instant upgrade"
+                    : delta > 0
+                        ? "Upgrade over current starter"
+                        : x.Age <= 22 && x.Player.Pa >= starterCa + 5
+                            ? "High-upside successor"
+                            : "Equal-tier rotation";
+                return new UpgradeTarget(
+                    x.Player, score, starterScore, delta, x.Age, x.Price,
+                    FormatPriceLabel(x.Player, refDate), x.MonthsLeft, verdictVi, verdictEn);
+            })
+            .Where(t => t.CandidateRoleScore >= starterScore - 2.5 || (t.Age <= 22 && t.Candidate.Pa >= starterCa + 5))
+            .OrderByDescending(t => t.ScoreDelta)
+            .ThenByDescending(t => t.Candidate.Pa)
+            .Take(limit)
+            .ToArray();
+    }
+
+    public static IReadOnlyList<ContractMarketTarget> FindBosmanAndFreeAgents(
+        IEnumerable<PlayerEntity> allPlayers,
+        int excludeClubId,
+        DateOnly refDate,
+        int maxMonthsLeft = 12,
+        PositionSlot? pos = null,
+        int minCa = 125,
+        int maxAge = 34,
+        bool freeAgentsOnly = false,
+        int limit = 100)
+    {
+        return allPlayers
+            .Where(p =>
+            {
+                if (excludeClubId > 0 && p.ClubId == excludeClubId) return false;
+                if (p.Ca < minCa || p.AgeAt(refDate) > maxAge) return false;
+                if (pos.HasValue && p.GetPos(pos.Value) < 15) return false;
+                bool isFree = p.ClubId == 0;
+                if (freeAgentsOnly) return isFree;
+                return isFree || MonthsRemaining(p.ContractExpiry, refDate) <= maxMonthsLeft;
+            })
+            .OrderByDescending(p => p.Ca)
+            .ThenByDescending(p => p.Pa)
+            .Take(limit)
+            .Select(p =>
+            {
+                bool isFree = p.ClubId == 0;
+                int mLeft = isFree ? 0 : MonthsRemaining(p.ContractExpiry, refDate);
+                var top = RoleEvaluator.TopRoles(p, 1).FirstOrDefault();
+                var arch = PersonalityClassifier.Classify(p);
+                string sVi = isFree ? "Tự do (0€)" : mLeft <= 6 ? $"Bosman miễn phí ({mLeft}th)" : $"Còn {mLeft} tháng (Ép giá)";
+                string sEn = isFree ? "Free Agent (€0)" : mLeft <= 6 ? $"Free Bosman ({mLeft}m)" : $"{mLeft}m left (Cut-price)";
+                return new ContractMarketTarget(
+                    p, p.AgeAt(refDate), mLeft, isFree,
+                    top?.Role.ShortLabel ?? p.PrimaryPositionCode(),
+                    top?.Score ?? 0,
+                    arch.NameVi, arch.NameEn,
+                    sVi, sEn);
+            })
+            .ToArray();
+    }
+
+    public static IReadOnlyList<SimilarPlayerTarget> FindSimilarPlayers(
+        PlayerEntity template,
+        IEnumerable<PlayerEntity> allPlayers,
+        DateOnly refDate,
+        bool excludeSameClub = true,
+        int? maxAge = null,
+        double? maxPriceEur = null,
+        int limit = 50)
+    {
+        var topRoleScore = RoleEvaluator.TopRoles(template, 1).FirstOrDefault();
+        PositionSlot slot = Enum.GetValues<PositionSlot>().OrderByDescending(sl => template.GetPos(sl)).FirstOrDefault();
+        RoleDefinition role = topRoleScore?.Role ?? RoleCatalog.DefaultForSlot(slot);
+        bool isGk = slot == PositionSlot.Goalkeeper;
+        IReadOnlyList<Attr> attrs = isGk ? EnumCatalog.GoalkeeperAttrs : EnumCatalog.StandardPlayerAttrs;
+        var priSet = role.Primary.ToHashSet();
+        var secSet = role.Secondary.ToHashSet();
+
+        // Precompute weights once
+        double totalWeight = 0;
+        var weights = new double[attrs.Count];
+        for (int i = 0; i < attrs.Count; i++)
+        {
+            Attr a = attrs[i];
+            double w = priSet.Contains(a) ? 2.5 : (secSet.Contains(a) ? 1.5 : 1.0);
+            weights[i] = w;
+            totalWeight += w;
+        }
+
+        int templateAge = template.AgeAt(refDate);
+        var results = new List<SimilarPlayerTarget>();
+
+        foreach (var p in allPlayers)
+        {
+            if (p.Id == template.Id) continue;
+            if (excludeSameClub && template.ClubId > 0 && p.ClubId == template.ClubId) continue;
+            if (p.GetPos(slot) < 13) continue;
+            int age = p.AgeAt(refDate);
+            if (maxAge.HasValue && age > maxAge.Value) continue;
+            if (p.Ca < Math.Max(105, template.Ca - 28)) continue;
+
+            long price = EstimateIndicativePriceEur(p, refDate);
+            if (maxPriceEur.HasValue && price > maxPriceEur.Value) continue;
+
+            double weightedDiff = 0;
+            for (int i = 0; i < attrs.Count; i++)
+            {
+                Attr a = attrs[i];
+                weightedDiff += weights[i] * Math.Abs(p.GetAttr(a) - template.GetAttr(a));
+            }
+            double meanAbsDiff = totalWeight > 0 ? weightedDiff / totalWeight : 0;
+            double sim = Math.Clamp(100.0 * (1.0 - meanAbsDiff / 19.0) + (p.GetPos(slot) >= 18 ? 1.5 : -2.5), 0, 99.5);
+            double roleScore = RoleEvaluator.ScoreForSlot(p, slot, role);
+
+            int ageDiff = templateAge - age;
+            string hiVi = ageDiff >= 2
+                ? $"Trẻ hơn {ageDiff} tuổi · PA {(p.Pa >= template.Pa ? $"+{p.Pa - template.Pa}" : $"{p.Pa}")}"
+                : $"Cùng DNA vai trò {role.ShortLabel}";
+            string hiEn = ageDiff >= 2
+                ? $"{ageDiff}y younger · PA {(p.Pa >= template.Pa ? $"+{p.Pa - template.Pa}" : $"{p.Pa}")}"
+                : $"Matches {role.ShortLabel} DNA";
+
+            results.Add(new SimilarPlayerTarget(p, Math.Round(sim, 1), roleScore, age, price, FormatPriceLabel(p, refDate), hiVi, hiEn));
+        }
+
+        return results
+            .OrderByDescending(r => r.SimilarityPct)
+            .ThenByDescending(r => r.RoleScore)
             .Take(limit)
             .ToArray();
     }
