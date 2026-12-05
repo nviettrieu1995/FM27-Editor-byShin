@@ -11,6 +11,7 @@ namespace ShinryoOrigin.Desktop.Controls;
 public sealed class PositionMapControl : Border
 {
     readonly PositionPitchCanvas _canvas = new();
+    readonly Border _innerPitch = new() { CornerRadius = new CornerRadius(8), ClipToBounds = true };
 
     public PositionMapControl(double width = 376, double height = 458)
     {
@@ -18,11 +19,8 @@ public sealed class PositionMapControl : Border
         Height = height;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Top;
-        Background = new SolidColorBrush(Color.Parse("#0E3B23"));
-        BorderBrush = new SolidColorBrush(Color.Parse("#1E6B42"));
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(10);
-        ClipToBounds = true;
+        CornerRadius = new CornerRadius(12);
 
         var legend = new Border
         {
@@ -49,7 +47,32 @@ public sealed class PositionMapControl : Border
         root.Children.Add(_canvas);
         Grid.SetRow(legend, 1);
         root.Children.Add(legend);
-        Child = root;
+        _innerPitch.Child = root;
+        Child = _innerPitch;
+        ApplyThemeChrome();
+        AttachedToVisualTree += (_, _) => OriginTheme.ThemeChanged += ApplyThemeChrome;
+        DetachedFromVisualTree += (_, _) => OriginTheme.ThemeChanged -= ApplyThemeChrome;
+    }
+
+    void ApplyThemeChrome()
+    {
+        if (OriginTheme.IsDark)
+        {
+            Background = new SolidColorBrush(Color.Parse("#0E3B23"));
+            BorderBrush = new SolidColorBrush(Color.Parse("#1D4F35"));
+            Padding = new Thickness(0);
+            CornerRadius = new CornerRadius(10);
+            _innerPitch.Background = Brushes.Transparent;
+        }
+        else
+        {
+            Background = new SolidColorBrush(Color.Parse("#E6EFEA"));
+            BorderBrush = new SolidColorBrush(Color.Parse("#C2D6CC"));
+            Padding = new Thickness(6);
+            CornerRadius = new CornerRadius(12);
+            _innerPitch.Background = new SolidColorBrush(Color.Parse("#165332"));
+        }
+        _canvas.InvalidateVisual();
     }
 
     public void SetPlayer(PlayerEntity player)
@@ -111,8 +134,8 @@ public sealed class PositionMapControl : Border
 
             int bands = 10;
             double bandH = h / bands;
-            var stripeA = new SolidColorBrush(Color.Parse("#11472A"));
-            var stripeB = new SolidColorBrush(Color.Parse("#0D3B22"));
+            var stripeA = new SolidColorBrush(Color.Parse(OriginTheme.IsDark ? "#11472A" : "#1B613C"));
+            var stripeB = new SolidColorBrush(Color.Parse(OriginTheme.IsDark ? "#0D3B22" : "#165332"));
             for (int i = 0; i < bands; i++)
                 context.DrawRectangle(i % 2 == 0 ? stripeA : stripeB, null, new Rect(0, i * bandH, w, bandH + 1));
 

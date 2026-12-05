@@ -95,15 +95,14 @@ public sealed class PlayersBrowserView : UserControl
                 },
             });
 
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 136 });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(68) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(54) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(98) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc tịch"), Binding = new Binding(nameof(PlayerRowVm.Nation)), Width = new DataGridLength(98) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding(nameof(PlayerRowVm.Ca)), Width = new DataGridLength(52) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding(nameof(PlayerRowVm.Pa)), Width = new DataGridLength(52) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding(nameof(PlayerRowVm.ValueText)), Width = new DataGridLength(78) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Wage/wk", "Lương/tuần"), Binding = new Binding(nameof(PlayerRowVm.WageText)), Width = new DataGridLength(96) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 148 });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(84) });
+        _grid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(PlayerRowVm.Age), 68));
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(108) });
+        _grid.Columns.Add(OriginTheme.NumericColumn("CA", nameof(PlayerRowVm.Ca), 64));
+        _grid.Columns.Add(OriginTheme.NumericColumn("PA", nameof(PlayerRowVm.Pa), 64));
+        _grid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Value", "Giá"), nameof(PlayerRowVm.ValueText), 92));
+        _grid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Wage/w", "Lương/w"), nameof(PlayerRowVm.WageText), 106));
 
         _grid.SelectionChanged += (_, _) =>
         {

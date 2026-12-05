@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -13,31 +15,40 @@ public static class OriginTheme
     public static UiThemeMode Mode { get; private set; } = UiThemeMode.Dark;
     public static bool IsDark => Mode == UiThemeMode.Dark;
 
-    // Spacing & typography scale tokens (8px structural grid)
+    // Spacing & 6-step typography scale tokens (8px structural grid)
+    public static FontFamily UiFont { get; } = new("Segoe UI Variable, Segoe UI, Inter, $Default");
+    public const double TypeXs = 11.0;
+    public const double TypeSm = 12.0;
+    public const double TypeBody = 13.0;
+    public const double TypeSubhead = 15.0;
+    public const double TypeTitle = 20.0;
+    public const double TypeHero = 30.0;
+
     public static Thickness PageMargin { get; } = new(24, 20, 24, 24);
     public static Thickness CardPadding { get; } = new(18, 16);
     public const double SectionSpacing = 18.0;
     public const double GridGutter = 16.0;
 
-    public static SolidColorBrush CanvasBg { get; } = new(Color.Parse("#0B0F17"));
-    public static SolidColorBrush RailBg { get; } = new(Color.Parse("#0F141F"));
-    public static SolidColorBrush SurfaceBg { get; } = new(Color.Parse("#121826"));
-    public static SolidColorBrush CardBg { get; } = new(Color.Parse("#161E2E"));
-    public static SolidColorBrush CardElevatedBg { get; } = new(Color.Parse("#1B2538"));
-    public static SolidColorBrush HoverBg { get; } = new(Color.Parse("#222F47"));
-    public static SolidColorBrush NavActiveBg { get; } = new(Color.Parse("#172B44"));
-    public static SolidColorBrush BorderSubtle { get; } = new(Color.Parse("#222E44"));
+    public static SolidColorBrush CanvasBg { get; } = new(Color.Parse("#0C0E12"));
+    public static SolidColorBrush RailBg { get; } = new(Color.Parse("#12151B"));
+    public static SolidColorBrush SurfaceBg { get; } = new(Color.Parse("#141820"));
+    public static SolidColorBrush CardBg { get; } = new(Color.Parse("#171B23"));
+    public static SolidColorBrush CardElevatedBg { get; } = new(Color.Parse("#1F2530"));
+    public static SolidColorBrush HoverBg { get; } = new(Color.Parse("#252C38"));
+    public static SolidColorBrush NavActiveBg { get; } = new(Color.Parse("#1B2532"));
+    public static SolidColorBrush RowSelectedBg { get; } = new(Color.FromArgb(41, 56, 189, 248));
+    public static SolidColorBrush BorderSubtle { get; } = new(Color.Parse("#232834"));
     public static SolidColorBrush BorderFocus { get; } = new(Color.Parse("#38BDF8"));
 
-    public static SolidColorBrush TextPrimary { get; } = new(Color.Parse("#F8FAFC"));
-    public static SolidColorBrush TextSecondary { get; } = new(Color.Parse("#CBD5E1"));
-    public static SolidColorBrush TextMuted { get; } = new(Color.Parse("#94A3B8"));
+    public static SolidColorBrush TextPrimary { get; } = new(Color.Parse("#F3F5F8"));
+    public static SolidColorBrush TextSecondary { get; } = new(Color.Parse("#C4CCD8"));
+    public static SolidColorBrush TextMuted { get; } = new(Color.Parse("#8B95A5"));
 
     public static SolidColorBrush AccentCyan { get; } = new(Color.Parse("#38BDF8"));
-    public static SolidColorBrush AccentEmerald { get; } = new(Color.Parse("#10B981"));
-    public static SolidColorBrush AccentAmber { get; } = new(Color.Parse("#F59E0B"));
-    public static SolidColorBrush AccentRed { get; } = new(Color.Parse("#EF4444"));
-    public static SolidColorBrush AccentViolet { get; } = new(Color.Parse("#818CF8"));
+    public static SolidColorBrush AccentEmerald { get; } = new(Color.Parse("#22B07D"));
+    public static SolidColorBrush AccentAmber { get; } = new(Color.Parse("#E09F3E"));
+    public static SolidColorBrush AccentRed { get; } = new(Color.Parse("#E05A5A"));
+    public static SolidColorBrush AccentViolet { get; } = new(Color.Parse("#8B8CF2"));
 
     public static event Action? ThemeChanged;
 
@@ -45,8 +56,36 @@ public static class OriginTheme
     {
         OffsetY = 4,
         Blur = 14,
-        Color = IsDark ? Color.FromArgb(56, 0, 0, 0) : Color.FromArgb(16, 15, 23, 42),
+        Color = IsDark ? Color.FromArgb(52, 0, 0, 0) : Color.FromArgb(14, 15, 23, 42),
     });
+
+    static void SyncAppResources()
+    {
+        if (Application.Current is not { } app) return;
+
+        var sky = AccentCyan.Color;
+        var skyHover = IsDark ? Color.Parse("#38BDF8") : Color.Parse("#0EA5E9");
+        var skyPressed = Color.Parse("#0284C7");
+        app.Resources["SystemAccentColor"] = sky;
+        app.Resources["AccentButtonBackground"] = new SolidColorBrush(skyPressed);
+        app.Resources["AccentButtonBackgroundPointerOver"] = new SolidColorBrush(skyHover);
+        app.Resources["AccentButtonBackgroundPressed"] = new SolidColorBrush(skyPressed);
+
+        var selColor = RowSelectedBg.Color;
+        var hoverColor = Color.FromArgb(IsDark ? (byte)22 : (byte)18, sky.R, sky.G, sky.B);
+        app.Resources["DataGridRowSelectedBackgroundColor"] = selColor;
+        app.Resources["DataGridRowSelectedUnfocusedBackgroundColor"] = selColor;
+        app.Resources["DataGridRowSelectedHoveredBackgroundColor"] = selColor;
+        app.Resources["DataGridRowSelectedHoveredUnfocusedBackgroundColor"] = selColor;
+        app.Resources["DataGridRowHoveredBackgroundColor"] = hoverColor;
+        app.Resources["DataGridRowSelectedBackgroundBrush"] = RowSelectedBg;
+        app.Resources["DataGridRowSelectedUnfocusedBackgroundBrush"] = RowSelectedBg;
+        app.Resources["DataGridRowSelectedHoveredBackgroundBrush"] = RowSelectedBg;
+        app.Resources["DataGridRowSelectedHoveredUnfocusedBackgroundBrush"] = RowSelectedBg;
+        app.Resources["DataGridRowHoveredBackgroundBrush"] = new SolidColorBrush(hoverColor);
+        app.Resources["DataGridCellFocusVisualPrimaryBrush"] = Brushes.Transparent;
+        app.Resources["DataGridCellFocusVisualSecondaryBrush"] = Brushes.Transparent;
+    }
 
     public static void SetMode(UiThemeMode mode)
     {
@@ -56,36 +95,38 @@ public static class OriginTheme
 
         if (mode == UiThemeMode.Dark)
         {
-            CanvasBg.Color = Color.Parse("#0B0F17");
-            RailBg.Color = Color.Parse("#0F141F");
-            SurfaceBg.Color = Color.Parse("#121826");
-            CardBg.Color = Color.Parse("#161E2E");
-            CardElevatedBg.Color = Color.Parse("#1B2538");
-            HoverBg.Color = Color.Parse("#222F47");
-            NavActiveBg.Color = Color.Parse("#172B44");
-            BorderSubtle.Color = Color.Parse("#222E44");
-            TextPrimary.Color = Color.Parse("#F8FAFC");
-            TextSecondary.Color = Color.Parse("#CBD5E1");
-            TextMuted.Color = Color.Parse("#94A3B8");
+            CanvasBg.Color = Color.Parse("#0C0E12");
+            RailBg.Color = Color.Parse("#12151B");
+            SurfaceBg.Color = Color.Parse("#141820");
+            CardBg.Color = Color.Parse("#171B23");
+            CardElevatedBg.Color = Color.Parse("#1F2530");
+            HoverBg.Color = Color.Parse("#252C38");
+            NavActiveBg.Color = Color.Parse("#1B2532");
+            RowSelectedBg.Color = Color.FromArgb(41, 56, 189, 248);
+            BorderSubtle.Color = Color.Parse("#232834");
+            TextPrimary.Color = Color.Parse("#F3F5F8");
+            TextSecondary.Color = Color.Parse("#C4CCD8");
+            TextMuted.Color = Color.Parse("#8B95A5");
             AccentCyan.Color = Color.Parse("#38BDF8");
-            AccentEmerald.Color = Color.Parse("#10B981");
-            AccentAmber.Color = Color.Parse("#F59E0B");
-            AccentRed.Color = Color.Parse("#EF4444");
-            AccentViolet.Color = Color.Parse("#818CF8");
+            AccentEmerald.Color = Color.Parse("#22B07D");
+            AccentAmber.Color = Color.Parse("#E09F3E");
+            AccentRed.Color = Color.Parse("#E05A5A");
+            AccentViolet.Color = Color.Parse("#8B8CF2");
         }
         else
         {
-            CanvasBg.Color = Color.Parse("#F1F5F9");
-            RailBg.Color = Color.Parse("#E2E8F0");
+            CanvasBg.Color = Color.Parse("#F3F5F8");
+            RailBg.Color = Color.Parse("#E9EEF4");
             SurfaceBg.Color = Color.Parse("#F8FAFC");
             CardBg.Color = Color.Parse("#FFFFFF");
             CardElevatedBg.Color = Color.Parse("#FFFFFF");
-            HoverBg.Color = Color.Parse("#E2E8F0");
-            NavActiveBg.Color = Color.Parse("#DBEAFE");
-            BorderSubtle.Color = Color.Parse("#CBD5E1");
+            HoverBg.Color = Color.Parse("#E4EAF2");
+            NavActiveBg.Color = Color.Parse("#E0F2FE");
+            RowSelectedBg.Color = Color.FromArgb(36, 2, 132, 199);
+            BorderSubtle.Color = Color.Parse("#D8E0EA");
             TextPrimary.Color = Color.Parse("#0F172A");
             TextSecondary.Color = Color.Parse("#334155");
-            TextMuted.Color = Color.Parse("#475569");
+            TextMuted.Color = Color.Parse("#526074");
             AccentCyan.Color = Color.Parse("#0284C7");
             AccentEmerald.Color = Color.Parse("#059669");
             AccentAmber.Color = Color.Parse("#B45309");
@@ -93,21 +134,22 @@ public static class OriginTheme
             AccentViolet.Color = Color.Parse("#4F46E5");
         }
 
+        SyncAppResources();
         ThemeChanged?.Invoke();
     }
 
     public static void ApplyGlobalStyles(Styles styles)
     {
-        if (Application.Current is { } app)
-        {
-            var sky = Color.Parse("#0EA5E9");
-            var skyHover = Color.Parse("#38BDF8");
-            var skyPressed = Color.Parse("#0284C7");
-            app.Resources["SystemAccentColor"] = sky;
-            app.Resources["AccentButtonBackground"] = new SolidColorBrush(skyPressed);
-            app.Resources["AccentButtonBackgroundPointerOver"] = new SolidColorBrush(sky);
-            app.Resources["AccentButtonBackgroundPressed"] = new SolidColorBrush(skyHover);
-        }
+        SyncAppResources();
+
+        var tbFont = new Style(x => x.OfType<TextBlock>());
+        tbFont.Setters.Add(new Setter(TextBlock.FontFamilyProperty, UiFont));
+        styles.Add(tbFont);
+
+        var ctrlFont = new Style(x => x.OfType<TemplatedControl>());
+        ctrlFont.Setters.Add(new Setter(TemplatedControl.FontFamilyProperty, UiFont));
+        styles.Add(ctrlFont);
+
         var btn = new Style(x => x.OfType<Button>());
         btn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         btn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, CardElevatedBg));
@@ -115,7 +157,7 @@ public static class OriginTheme
         btn.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)));
         btn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
         btn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 6)));
-        btn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 12.5));
+        btn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeBody));
         btn.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.Medium));
         styles.Add(btn);
 
@@ -123,6 +165,13 @@ public static class OriginTheme
         btnHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, HoverBg));
         btnHover.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderFocus));
         styles.Add(btnHover);
+
+        var btnDisabled = new Style(x => x.OfType<Button>().Class(":disabled"));
+        btnDisabled.Setters.Add(new Setter(Visual.OpacityProperty, 0.45));
+        btnDisabled.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
+        btnDisabled.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
+        btnDisabled.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextMuted));
+        styles.Add(btnDisabled);
 
         var ghostBtn = new Style(x => x.OfType<Button>().Class("ghost"));
         ghostBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent));
@@ -139,6 +188,13 @@ public static class OriginTheme
         ghostHover.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
         styles.Add(ghostHover);
 
+        var ghostDisabled = new Style(x => x.OfType<Button>().Class("ghost").Class(":disabled"));
+        ghostDisabled.Setters.Add(new Setter(Visual.OpacityProperty, 0.42));
+        ghostDisabled.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent));
+        ghostDisabled.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, Brushes.Transparent));
+        ghostDisabled.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextMuted));
+        styles.Add(ghostDisabled);
+
         var accentBtn = new Style(x => x.OfType<Button>().Class("accent"));
         accentBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0284C7"))));
         accentBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new SolidColorBrush(Color.Parse("#38BDF8"))));
@@ -151,9 +207,13 @@ public static class OriginTheme
         accentHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0EA5E9"))));
         styles.Add(accentHover);
 
+        var accentDisabled = new Style(x => x.OfType<Button>().Class("accent").Class(":disabled"));
+        accentDisabled.Setters.Add(new Setter(Visual.OpacityProperty, 0.45));
+        styles.Add(accentDisabled);
+
         var emeraldBtn = new Style(x => x.OfType<Button>().Class("primary-emerald"));
         emeraldBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#059669"))));
-        emeraldBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new SolidColorBrush(Color.Parse("#10B981"))));
+        emeraldBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new SolidColorBrush(Color.Parse("#22B07D"))));
         emeraldBtn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, Brushes.White));
         emeraldBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         emeraldBtn.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
@@ -163,13 +223,17 @@ public static class OriginTheme
         emeraldHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#10B981"))));
         styles.Add(emeraldHover);
 
+        var emeraldDisabled = new Style(x => x.OfType<Button>().Class("primary-emerald").Class(":disabled"));
+        emeraldDisabled.Setters.Add(new Setter(Visual.OpacityProperty, 0.45));
+        styles.Add(emeraldDisabled);
+
         var navBtn = new Style(x => x.OfType<Button>().Class("nav-btn"));
         navBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent));
         navBtn.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)));
         navBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         navBtn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextSecondary));
         navBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 8)));
-        navBtn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 13.0));
+        navBtn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeBody));
         styles.Add(navBtn);
 
         var navHover = new Style(x => x.OfType<Button>().Class("nav-btn").Class(":pointerover"));
@@ -187,7 +251,7 @@ public static class OriginTheme
         var chipBtn = new Style(x => x.OfType<Button>().Class("chip"));
         chipBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(14)));
         chipBtn.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(11, 4)));
-        chipBtn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 11.5));
+        chipBtn.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeXs));
         chipBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
         chipBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
         styles.Add(chipBtn);
@@ -247,7 +311,9 @@ public static class OriginTheme
         var dgRow = new Style(x => x.OfType<DataGridRow>());
         dgRow.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, CardBg));
         dgRow.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
-        dgRow.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 12.5));
+        dgRow.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, Brushes.Transparent));
+        dgRow.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(2, 0, 0, 0)));
+        dgRow.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeBody));
         styles.Add(dgRow);
 
         var dgRowHover = new Style(x => x.OfType<DataGridRow>().Class(":pointerover"));
@@ -255,16 +321,24 @@ public static class OriginTheme
         styles.Add(dgRowHover);
 
         var dgRowSel = new Style(x => x.OfType<DataGridRow>().Class(":selected"));
-        dgRowSel.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, NavActiveBg));
+        dgRowSel.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, RowSelectedBg));
+        dgRowSel.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, AccentCyan));
+        dgRowSel.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(2, 0, 0, 0)));
+        dgRowSel.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextPrimary));
         styles.Add(dgRowSel);
+
+        var dgRowSelBgRect = new Style(x => x.OfType<DataGridRow>().Class(":selected").Template().OfType<Avalonia.Controls.Shapes.Rectangle>().Name("BackgroundRectangle"));
+        dgRowSelBgRect.Setters.Add(new Setter(Avalonia.Controls.Shapes.Shape.FillProperty, RowSelectedBg));
+        dgRowSelBgRect.Setters.Add(new Setter(Visual.OpacityProperty, 1.0));
+        styles.Add(dgRowSelBgRect);
 
         var dgHdr = new Style(x => x.OfType<DataGridColumnHeader>());
         dgHdr.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, RailBg));
         dgHdr.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, TextMuted));
-        dgHdr.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, 11.5));
+        dgHdr.Setters.Add(new Setter(TemplatedControl.FontSizeProperty, TypeXs));
         dgHdr.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
-        dgHdr.Setters.Add(new Setter(Layoutable.MinHeightProperty, 36.0));
-        dgHdr.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(8, 0)));
+        dgHdr.Setters.Add(new Setter(Layoutable.MinHeightProperty, 34.0));
+        dgHdr.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(6, 0)));
         styles.Add(dgHdr);
 
         var textBox = new Style(x => x.OfType<TextBox>());
@@ -310,7 +384,7 @@ public static class OriginTheme
         var titleBlock = new TextBlock
         {
             Text = title,
-            FontSize = 22,
+            FontSize = TypeTitle,
             FontWeight = FontWeight.Bold,
             Foreground = TextPrimary,
             LetterSpacing = -0.2,
@@ -328,7 +402,7 @@ public static class OriginTheme
             leftStack.Children.Add(new TextBlock
             {
                 Text = subtitle,
-                FontSize = 13,
+                FontSize = TypeBody,
                 Foreground = TextMuted,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
@@ -394,7 +468,7 @@ public static class OriginTheme
         var titleBlock = new TextBlock
         {
             Text = title,
-            FontSize = 14.5,
+            FontSize = TypeSubhead,
             FontWeight = FontWeight.SemiBold,
             Foreground = TextPrimary,
             VerticalAlignment = VerticalAlignment.Center,
@@ -408,7 +482,7 @@ public static class OriginTheme
         }
 
         IBrush border = accentBorder is SolidColorBrush sc
-            ? new SolidColorBrush(sc.Color, 0.45)
+            ? new SolidColorBrush(sc.Color, 0.30)
             : BorderSubtle;
 
         return new Border
@@ -434,7 +508,7 @@ public static class OriginTheme
         var eyebrowBlock = new TextBlock
         {
             Text = eyebrow.ToUpperInvariant(),
-            FontSize = 11,
+            FontSize = TypeXs,
             FontWeight = FontWeight.Bold,
             LetterSpacing = 0.7,
             Foreground = accent,
@@ -462,7 +536,7 @@ public static class OriginTheme
         return new Border
         {
             Background = heroBg,
-            BorderBrush = new SolidColorBrush(c, 0.45),
+            BorderBrush = new SolidColorBrush(c, 0.28),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(20, 18),
@@ -510,13 +584,13 @@ public static class OriginTheme
         };
     }
 
-    public static Border Pill(string text, IBrush color, double fontSize = 11.5)
+    public static Border Pill(string text, IBrush color, double fontSize = TypeXs)
     {
         var c = ((SolidColorBrush)color).Color;
         return new Border
         {
-            Background = new SolidColorBrush(c, 0.14),
-            BorderBrush = new SolidColorBrush(c, 0.55),
+            Background = new SolidColorBrush(c, 0.11),
+            BorderBrush = new SolidColorBrush(c, 0.36),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(8, 3),
@@ -549,12 +623,12 @@ public static class OriginTheme
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Margin = new Thickness(0, 0, 0, 2),
                 },
-                new TextBlock { Text = label.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = TextMuted, LetterSpacing = 0.5 },
-                new TextBlock { Text = value, FontSize = 23, FontWeight = FontWeight.Bold, Foreground = accent, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = label.ToUpperInvariant(), FontSize = TypeXs, FontWeight = FontWeight.SemiBold, Foreground = TextMuted, LetterSpacing = 0.5 },
+                new TextBlock { Text = value, FontSize = TypeTitle, FontWeight = FontWeight.Bold, Foreground = accent, TextTrimming = TextTrimming.CharacterEllipsis },
             },
         };
         if (!string.IsNullOrWhiteSpace(subtext))
-            sp.Children.Add(new TextBlock { Text = subtext, FontSize = 12, Foreground = TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
+            sp.Children.Add(new TextBlock { Text = subtext, FontSize = TypeSm, Foreground = TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
 
         return new Border
         {
@@ -567,6 +641,24 @@ public static class OriginTheme
             Child = sp,
         };
     }
+
+    public static DataGridTemplateColumn NumericColumn(string header, string bindingPath, double width) => new()
+    {
+        Header = header,
+        SortMemberPath = bindingPath,
+        Width = new DataGridLength(width),
+        IsReadOnly = true,
+        CellTemplate = new FuncDataTemplate<object?>((_, _) => new TextBlock
+        {
+            FontSize = TypeBody,
+            TextAlignment = TextAlignment.Right,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 12, 0),
+            Foreground = TextPrimary,
+            [!TextBlock.TextProperty] = new Binding(bindingPath),
+        }),
+    };
 
     public static Border AvatarMonogram(string name, string subBadge, IBrush ringBrush, double size = 44)
     {

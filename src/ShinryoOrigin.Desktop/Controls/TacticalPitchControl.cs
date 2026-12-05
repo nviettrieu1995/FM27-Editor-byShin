@@ -12,6 +12,7 @@ public sealed class TacticalPitchControl : Border
 {
     readonly Canvas _overlay = new();
     readonly PitchLinesBackground _bg = new();
+    readonly Border _innerPitch = new() { CornerRadius = new CornerRadius(8), ClipToBounds = true };
     IReadOnlyList<SlotAssignment> _lastPicks = [];
     int _selectedSlotIndex = -1;
     Action<int>? _onSelectSlot;
@@ -19,11 +20,8 @@ public sealed class TacticalPitchControl : Border
 
     public TacticalPitchControl(double pitchHeight = 500, double pitchWidth = 456)
     {
-        Background = new SolidColorBrush(Color.Parse("#0E3B23"));
-        BorderBrush = new SolidColorBrush(Color.Parse("#1E6B42"));
+        CornerRadius = new CornerRadius(12);
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(8);
-        ClipToBounds = true;
         Width = pitchWidth;
         Height = pitchHeight;
         MinHeight = pitchHeight;
@@ -32,8 +30,33 @@ public sealed class TacticalPitchControl : Border
         VerticalAlignment = VerticalAlignment.Center;
 
         var host = new Grid { Children = { _bg, _overlay } };
-        Child = host;
-        SizeChanged += (_, e) => LayoutNodes(e.NewSize.Width, e.NewSize.Height);
+        _innerPitch.Child = host;
+        Child = _innerPitch;
+        ApplyThemeChrome();
+        AttachedToVisualTree += (_, _) => OriginTheme.ThemeChanged += ApplyThemeChrome;
+        DetachedFromVisualTree += (_, _) => OriginTheme.ThemeChanged -= ApplyThemeChrome;
+        host.SizeChanged += (_, e) => LayoutNodes(e.NewSize.Width, e.NewSize.Height);
+    }
+
+    void ApplyThemeChrome()
+    {
+        if (OriginTheme.IsDark)
+        {
+            Background = new SolidColorBrush(Color.Parse("#0E3B23"));
+            BorderBrush = new SolidColorBrush(Color.Parse("#1D4F35"));
+            Padding = new Thickness(0);
+            CornerRadius = new CornerRadius(8);
+            _innerPitch.Background = Brushes.Transparent;
+        }
+        else
+        {
+            Background = new SolidColorBrush(Color.Parse("#E6EFEA"));
+            BorderBrush = new SolidColorBrush(Color.Parse("#C2D6CC"));
+            Padding = new Thickness(7);
+            CornerRadius = new CornerRadius(12);
+            _innerPitch.Background = new SolidColorBrush(Color.Parse("#165332"));
+        }
+        _bg.InvalidateVisual();
     }
 
     public void RenderAssignments(
@@ -46,7 +69,9 @@ public sealed class TacticalPitchControl : Border
         _selectedSlotIndex = selectedSlotIndex;
         _onSelectSlot = onSelectSlot;
         _showPlayerNames = showPlayerNames;
-        LayoutNodes(Bounds.Width, Bounds.Height);
+        double w = _overlay.Bounds.Width > 10 ? _overlay.Bounds.Width : Bounds.Width;
+        double h = _overlay.Bounds.Height > 10 ? _overlay.Bounds.Height : Bounds.Height;
+        LayoutNodes(w, h);
     }
 
     void LayoutNodes(double w, double h)
@@ -248,8 +273,8 @@ public sealed class TacticalPitchControl : Border
 
             int bands = 10;
             double bandH = h / bands;
-            var stripeA = new SolidColorBrush(Color.Parse("#11472A"));
-            var stripeB = new SolidColorBrush(Color.Parse("#0D3B22"));
+            var stripeA = new SolidColorBrush(Color.Parse(OriginTheme.IsDark ? "#11472A" : "#1B613C"));
+            var stripeB = new SolidColorBrush(Color.Parse(OriginTheme.IsDark ? "#0D3B22" : "#165332"));
             for (int i = 0; i < bands; i++)
                 context.DrawRectangle(i % 2 == 0 ? stripeA : stripeB, null, new Rect(0, i * bandH, w, bandH + 1));
 

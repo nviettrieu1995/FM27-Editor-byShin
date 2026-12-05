@@ -21,7 +21,7 @@ public sealed class PlayerSpotlightCard : Border
         BorderBrush = OriginTheme.BorderSubtle;
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(12);
-        Padding = new Thickness(18, 16);
+        Padding = new Thickness(16, 12);
         BoxShadow = OriginTheme.CardShadow();
         VerticalAlignment = VerticalAlignment.Stretch;
     }
@@ -58,8 +58,8 @@ public sealed class PlayerSpotlightCard : Border
             : player.ClubName.ToUpperInvariant();
 
         // 1. Header Identity Cluster
-        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12 };
-        headGrid.Children.Add(new PlayerPortraitControl(player, tierBrush, 72, showPositionBadge: true));
+        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+        headGrid.Children.Add(new PlayerPortraitControl(player, tierBrush, 62, showPositionBadge: true));
 
         var idMeta = new StackPanel
         {
@@ -163,19 +163,21 @@ public sealed class PlayerSpotlightCard : Border
             ],
             MaxScale = 20.0,
             PrimaryColor = tierColor,
-            MinHeight = 158,
+            Height = 138,
+            MinHeight = 132,
+            MaxHeight = 142,
         };
 
         // 4. Top 3 FM27 Role Suitability
         var rolesStack = new StackPanel
         {
-            Spacing = 5,
+            Spacing = 3,
             Children =
             {
                 new TextBlock
                 {
                     Text = Loc.T("TOP 3 FM27 ROLES", "TOP 3 VAI TRÒ FM27"),
-                    FontSize = 10,
+                    FontSize = OriginTheme.TypeXs,
                     FontWeight = FontWeight.Bold,
                     Foreground = OriginTheme.TextMuted,
                     LetterSpacing = 0.6,
@@ -190,7 +192,8 @@ public sealed class PlayerSpotlightCard : Border
                 $"{r.Score:0.0} {r.Grade}",
                 100,
                 OriginTheme.ScoreBrush(r.Score),
-                86));
+                80,
+                rowMinHeight: 21));
         }
 
         // 5. Personality & Quick Actions Footer
@@ -200,7 +203,7 @@ public sealed class PlayerSpotlightCard : Border
         var wageTxt = new TextBlock
         {
             Text = $"€{player.WageWeeklyEur:N0}/w",
-            FontSize = 11.5,
+            FontSize = OriginTheme.TypeXs,
             FontWeight = FontWeight.SemiBold,
             Foreground = OriginTheme.TextMuted,
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -210,46 +213,48 @@ public sealed class PlayerSpotlightCard : Border
         personalityRow.Children.Add(wageTxt);
 
         var actions = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-        var openBtn = new Button { Content = Loc.T("Open Profile", "Mở hồ sơ"), Height = 28, Classes = { "accent" } };
+        var openBtn = new Button { Content = Loc.T("Open Profile", "Mở hồ sơ"), Height = 28, Padding = new Thickness(10, 4), Classes = { "accent" } };
         openBtn.Click += (_, _) => onOpenProfile(player);
         actions.Children.Add(openBtn);
 
         if (onAddShortlist is not null)
         {
-            var slBtn = new Button { Content = Loc.T("+ Shortlist", "+ Shortlist"), Height = 28 };
+            var slBtn = new Button { Content = Loc.T("+ Shortlist", "+ Shortlist"), Height = 28, Padding = new Thickness(10, 4) };
             slBtn.Click += (_, _) => onAddShortlist(player);
             actions.Children.Add(slBtn);
         }
         if (onCompareVs is not null)
         {
-            var cmpBtn = new Button { Content = Loc.T("Compare", "So sánh"), Height = 28 };
+            var cmpBtn = new Button { Content = Loc.T("Compare", "So sánh"), Height = 28, Padding = new Thickness(10, 4) };
             cmpBtn.Click += (_, _) => onCompareVs(player);
             actions.Children.Add(cmpBtn);
         }
+
+        static Border CompactDivider() => new() { Height = 1, Background = OriginTheme.BorderSubtle, Margin = new Thickness(0, 1) };
 
         Child = new ScrollViewer
         {
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             Content = new StackPanel
             {
-                Spacing = 12,
+                Spacing = 8,
                 Children =
                 {
                     new TextBlock
                     {
                         Text = Loc.T("PLAYER SPOTLIGHT", "CHI TIẾT CẦU THỦ"),
-                        FontSize = 10.5,
+                        FontSize = OriginTheme.TypeXs,
                         FontWeight = FontWeight.Bold,
                         LetterSpacing = 0.7,
                         Foreground = OriginTheme.AccentCyan,
                     },
                     headGrid,
                     kpiStrip,
-                    OriginTheme.SectionDivider(),
+                    CompactDivider(),
                     radar,
-                    OriginTheme.SectionDivider(),
+                    CompactDivider(),
                     rolesStack,
-                    OriginTheme.SectionDivider(),
+                    CompactDivider(),
                     personalityRow,
                     actions,
                 },

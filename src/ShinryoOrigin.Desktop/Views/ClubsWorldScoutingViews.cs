@@ -72,28 +72,28 @@ public sealed class ClubsAndWorldView : UserControl
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Name", "Họ tên"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 175 });
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("Role"), Width = new DataGridLength(135) });
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(135) });
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding("Ca"), Width = new DataGridLength(60) });
-        staffGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(60) });
+        staffGrid.Columns.Add(OriginTheme.NumericColumn("CA", "Ca", 64));
+        staffGrid.Columns.Add(OriginTheme.NumericColumn("PA", "Pa", 64));
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pref Formation", "Sơ đồ ưa thích"), Binding = new Binding("Formation"), Width = new DataGridLength(125) });
 
         var compGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
         compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Competition", "Tên giải đấu"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 210 });
         compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(105) });
         compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Nation"), Width = new DataGridLength(195) });
-        compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Reputation", "Danh tiếng"), Binding = new Binding("Reputation"), Width = new DataGridLength(125) });
+        compGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Reputation", "Danh tiếng"), "Reputation", 125));
 
         var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
         natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 200 });
         natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(95) });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Youth Rating", "Chỉ số đào tạo trẻ"), Binding = new Binding("YouthRating"), Width = new DataGridLength(160) });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Rank", "Hạng FIFA"), Binding = new Binding("FifaRanking"), Width = new DataGridLength(125) });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Points", "Điểm FIFA"), Binding = new Binding("FifaPoints"), Width = new DataGridLength(130) });
+        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Youth Rating", "Chỉ số đào tạo trẻ"), "YouthRating", 160));
+        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("FIFA Rank", "Hạng FIFA"), "FifaRanking", 125));
+        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("FIFA Points", "Điểm FIFA"), "FifaPoints", 130));
 
         var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
         stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stadium", "Tên sân vận động"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 220 });
         stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB chủ quản"), Binding = new Binding("Club"), Width = new DataGridLength(200) });
-        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Capacity", "Sức chứa"), Binding = new Binding("Capacity"), Width = new DataGridLength(135) });
-        stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Seating", "Ghế ngồi"), Binding = new Binding("Seating"), Width = new DataGridLength(135) });
+        stadGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Capacity", "Sức chứa"), "Capacity", 135));
+        stadGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Seating", "Ghế ngồi"), "Seating", 135));
 
         var tabs = new TabControl();
         var staffSpotlightHost = new Border
@@ -1301,11 +1301,11 @@ public sealed class ScoutingHubView : UserControl
 
         var upgGrid = MakeGrid();
         upgGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Target", "Mục tiêu"), Binding = new Binding(nameof(UpgradeRowVm.Name)), Width = new DataGridLength(1.05, DataGridLengthUnitType.Star), MinWidth = 155 });
-        upgGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(UpgradeRowVm.Club)), Width = new DataGridLength(96) });
-        upgGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Score (+Δ)", "Điểm (+Δ)"), Binding = new Binding(nameof(UpgradeRowVm.ScoreText)), Width = new DataGridLength(112) });
-        upgGrid.Columns.Add(new DataGridTextColumn { Header = "CA/PA", Binding = new Binding(nameof(UpgradeRowVm.CaPa)), Width = new DataGridLength(84) });
-        upgGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Est. €", "Giá €"), Binding = new Binding(nameof(UpgradeRowVm.PriceText)), Width = new DataGridLength(88) });
-        upgGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding(nameof(UpgradeRowVm.Verdict)), Width = new DataGridLength(1.15, DataGridLengthUnitType.Star), MinWidth = 180 });
+        upgGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(UpgradeRowVm.Club)), Width = new DataGridLength(104) });
+        upgGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Score (+Δ)", "Điểm (+Δ)"), nameof(UpgradeRowVm.ScoreText), 112));
+        upgGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(UpgradeRowVm.CaPa), 84));
+        upgGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. €", "Giá €"), nameof(UpgradeRowVm.PriceText), 88));
+        upgGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding(nameof(UpgradeRowVm.Verdict)), Width = new DataGridLength(1.15, DataGridLengthUnitType.Star), MinWidth = 175 });
 
         UpgradeRowVm[] currentUpgradeRows = [];
 
@@ -1503,11 +1503,11 @@ public sealed class ScoutingHubView : UserControl
 
         var bosGrid = MakeGrid();
         bosGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(BosmanRowVm.Name)), Width = new DataGridLength(1.1, DataGridLengthUnitType.Star), MinWidth = 165 });
-        bosGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(BosmanRowVm.Club)), Width = new DataGridLength(96) });
-        bosGrid.Columns.Add(new DataGridTextColumn { Header = "CA/PA", Binding = new Binding(nameof(BosmanRowVm.CaPa)), Width = new DataGridLength(84) });
+        bosGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(BosmanRowVm.Club)), Width = new DataGridLength(104) });
+        bosGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(BosmanRowVm.CaPa), 84));
         bosGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding(nameof(BosmanRowVm.RoleText)), Width = new DataGridLength(112) });
-        bosGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Wage/w", "Lương/w"), Binding = new Binding(nameof(BosmanRowVm.WageText)), Width = new DataGridLength(94) });
-        bosGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Contract", "Hợp đồng"), Binding = new Binding(nameof(BosmanRowVm.StatusText)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 160 });
+        bosGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Wage/w", "Lương/w"), nameof(BosmanRowVm.WageText), 94));
+        bosGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Contract", "Hợp đồng"), Binding = new Binding(nameof(BosmanRowVm.StatusText)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 155 });
 
         BosmanRowVm[] currentBosRows = [];
         void RefreshBosman()
@@ -1596,18 +1596,18 @@ public sealed class ScoutingHubView : UserControl
         var mbTableHost = new ContentControl();
 
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(MoneyballRowVm.Name)), Width = new DataGridLength(0.95, DataGridLengthUnitType.Star), MinWidth = 140 });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(MoneyballRowVm.Club)), Width = new DataGridLength(100) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(MoneyballRowVm.Club)), Width = new DataGridLength(104) });
         mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding(nameof(MoneyballRowVm.RoleCode)), Width = new DataGridLength(88) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Score", "Điểm"), Binding = new Binding(nameof(MoneyballRowVm.RoleScore)), Width = new DataGridLength(78) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Est. €", "Giá €"), Binding = new Binding(nameof(MoneyballRowVm.Price)), Width = new DataGridLength(88) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding(nameof(MoneyballRowVm.Verdict)), Width = new DataGridLength(1.1, DataGridLengthUnitType.Star), MinWidth = 185 });
+        mbGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Score", "Điểm"), nameof(MoneyballRowVm.RoleScore), 78));
+        mbGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. €", "Giá €"), nameof(MoneyballRowVm.Price), 88));
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding(nameof(MoneyballRowVm.Verdict)), Width = new DataGridLength(1.1, DataGridLengthUnitType.Star), MinWidth = 180 });
 
         cloneGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Clone Target", "Bản sao"), Binding = new Binding(nameof(CloneRowVm.Name)), Width = new DataGridLength(1.05, DataGridLengthUnitType.Star), MinWidth = 155 });
-        cloneGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(CloneRowVm.Club)), Width = new DataGridLength(96) });
-        cloneGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("DNA Match", "% Giống"), Binding = new Binding(nameof(CloneRowVm.SimText)), Width = new DataGridLength(92) });
-        cloneGrid.Columns.Add(new DataGridTextColumn { Header = "CA/PA", Binding = new Binding(nameof(CloneRowVm.CaPa)), Width = new DataGridLength(84) });
-        cloneGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Est. €", "Giá €"), Binding = new Binding(nameof(CloneRowVm.Price)), Width = new DataGridLength(88) });
-        cloneGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Key Edge", "Điểm nổi bật"), Binding = new Binding(nameof(CloneRowVm.Highlight)), Width = new DataGridLength(1.15, DataGridLengthUnitType.Star), MinWidth = 175 });
+        cloneGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(CloneRowVm.Club)), Width = new DataGridLength(104) });
+        cloneGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("DNA Match", "% Giống"), nameof(CloneRowVm.SimText), 92));
+        cloneGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(CloneRowVm.CaPa), 84));
+        cloneGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. €", "Giá €"), nameof(CloneRowVm.Price), 88));
+        cloneGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Key Edge", "Điểm nổi bật"), Binding = new Binding(nameof(CloneRowVm.Highlight)), Width = new DataGridLength(1.15, DataGridLengthUnitType.Star), MinWidth = 170 });
 
         var posCombo = new ComboBox { ItemsSource = Enum.GetValues<PositionSlot>(), SelectedItem = PositionSlot.Striker, MinWidth = 155, Height = 30 };
         posCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
@@ -1780,11 +1780,11 @@ public sealed class ScoutingHubView : UserControl
         wkGrid.MinHeight = 250;
         wkGrid.MaxHeight = 290;
         wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(WonderkidRowVm.Name)), Width = new DataGridLength(1.05, DataGridLengthUnitType.Star), MinWidth = 155 });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(WonderkidRowVm.Club)), Width = new DataGridLength(96) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("CA/PA (+Room)", "CA/PA (+Dư)"), Binding = new Binding(nameof(WonderkidRowVm.CaPaRoom)), Width = new DataGridLength(122) });
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(WonderkidRowVm.Club)), Width = new DataGridLength(104) });
+        wkGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("CA/PA (+Room)", "CA/PA (+Dư)"), nameof(WonderkidRowVm.CaPaRoom), 122));
         wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Personality", "Tính cách"), Binding = new Binding(nameof(WonderkidRowVm.Personality)), Width = new DataGridLength(132) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Est. €", "Giá €"), Binding = new Binding(nameof(WonderkidRowVm.ValueLabel)), Width = new DataGridLength(88) });
-        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding(nameof(WonderkidRowVm.TopRole)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 110 });
+        wkGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. €", "Giá €"), nameof(WonderkidRowVm.ValueLabel), 88));
+        wkGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding(nameof(WonderkidRowVm.TopRole)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 106 });
 
         WonderkidRowVm[] currentWkRows = [];
         void RefreshWonderkids()

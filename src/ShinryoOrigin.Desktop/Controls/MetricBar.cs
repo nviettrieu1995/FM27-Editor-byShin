@@ -32,7 +32,7 @@ public sealed class MetricBar : Control
         var bounds = new Rect(0, 0, Bounds.Width, Bounds.Height);
         if (bounds.Width <= 1 || bounds.Height <= 1) return;
 
-        var trackColor = OriginTheme.IsDark ? Color.Parse("#1F2A3E") : Color.Parse("#E2E8F0");
+        var trackColor = OriginTheme.IsDark ? Color.Parse("#252B36") : Color.Parse("#E2E8F0");
         context.DrawRectangle(new SolidColorBrush(trackColor), null, bounds, 4, 4);
 
         double ratio = Math.Clamp(Value / MaxValue, 0, 1);
@@ -41,18 +41,18 @@ public sealed class MetricBar : Control
             context.DrawRectangle(FillBrush, null, new Rect(0, 0, fillW, bounds.Height), 4, 4);
     }
 
-    public static Grid Row(string label, double value, string? rightText = null, double maxValue = 100, IBrush? barBrush = null, double labelWidth = 175)
+    public static Grid Row(string label, double value, string? rightText = null, double maxValue = 100, IBrush? barBrush = null, double labelWidth = 175, double rowMinHeight = 26)
     {
         var g = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions($"{labelWidth},*,Auto"),
             ColumnSpacing = 12,
-            MinHeight = 26,
+            MinHeight = rowMinHeight,
         };
         var lbl = new TextBlock
         {
             Text = label,
-            FontSize = 13,
+            FontSize = OriginTheme.TypeSm,
             Foreground = OriginTheme.TextSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -61,7 +61,7 @@ public sealed class MetricBar : Control
         var valTxt = new TextBlock
         {
             Text = rightText ?? $"{value:0.0}",
-            FontSize = 13,
+            FontSize = OriginTheme.TypeBody,
             FontWeight = FontWeight.SemiBold,
             Foreground = barBrush ?? OriginTheme.TextPrimary,
             VerticalAlignment = VerticalAlignment.Center,
