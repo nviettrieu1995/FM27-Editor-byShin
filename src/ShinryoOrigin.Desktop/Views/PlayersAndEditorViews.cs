@@ -823,7 +823,7 @@ public sealed class PlayerProfileEditorView : UserControl
         };
 
         // Positions (14) tab with live 2D PositionMapControl
-        var posMap = new PositionMapControl(380);
+        var posMap = new PositionMapControl(376, 458);
         posMap.SetPlayer(_player);
         var posWrap = new WrapPanel { ItemSpacing = 10, LineSpacing = 8 };
         var naturalSummaryWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -846,13 +846,23 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             int cur = _player.GetPos(slot);
             var famPill = OriginTheme.Pill(EnumCatalog.ShortPosCode(slot), OriginTheme.ScoreBrush(cur * 5.0), 11.5);
-            var posNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = cur, FormatString = "0", Width = 54, Height = 28, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2) };
+            var posNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = cur, FormatString = "0", Width = 54, Height = 28, MinHeight = 28, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2) };
             PositionSlot capturedSlot = slot;
+            void RefreshPosPill(byte v)
+            {
+                var br = OriginTheme.ScoreBrush(v * 5.0);
+                var col = ((SolidColorBrush)br).Color;
+                famPill.Background = new SolidColorBrush(col, 0.14);
+                famPill.BorderBrush = new SolidColorBrush(col, 0.55);
+                if (famPill.Child is TextBlock tb) tb.Foreground = br;
+            }
             posNud.ValueChanged += (_, _) =>
             {
                 if (posNud.Value is decimal d)
                 {
-                    _player.Positions[(int)capturedSlot] = (byte)Math.Clamp((int)d, 1, 20);
+                    byte v = (byte)Math.Clamp((int)d, 1, 20);
+                    _player.Positions[(int)capturedSlot] = v;
+                    RefreshPosPill(v);
                     posMap.SetPlayer(_player);
                     RefreshNaturalSummary();
                 }
@@ -898,7 +908,7 @@ public sealed class PlayerProfileEditorView : UserControl
         var presetWbBtn = new Button { Content = Loc.T("Wingbacks (WBL/WBR)", "Hậu vệ biên (WBL/WBR)"), Classes = { "chip" }, Height = 26 };
         presetWbBtn.Click += (_, _) => ApplyPosPreset([PositionSlot.WingBackLeft, PositionSlot.WingBackRight], "Wingbacks set to 20.", "Đã đặt WBL/WBR = 20.");
 
-        var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("1.05*,1.15*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
         posSplit.Children.Add(OriginTheme.Card(Loc.T("2D Position Familiarity Pitch", "Bản đồ 14 vị trí trên sân"), posMap));
         var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity (1-20)", "Chỉnh độ quen 14 vị trí (1-20)"), new StackPanel
         {
