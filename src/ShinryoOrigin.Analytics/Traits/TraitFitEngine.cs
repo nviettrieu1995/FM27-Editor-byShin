@@ -50,7 +50,7 @@ public sealed record TraitAuditReport(
             : $"{SynergisticCount} fit · {NeutralCount} neutral · {ConflictCount} conflict");
 }
 
-/// <summary>Analyzes all 48 Player Traits against tactical slot, specific role duty, preset, and attributes.</summary>
+/// <summary>Analyzes all 63 Player Traits against tactical slot, specific role duty, preset, and attributes.</summary>
 public static class TraitFitEngine
 {
     public static TraitCategory CategoryOf(TraitFlag trait) => trait switch
@@ -58,20 +58,26 @@ public static class TraitFitEngine
         TraitFlag.GetsIntoOppositionArea or TraitFlag.ArrivesLateInOppositionArea or TraitFlag.MovesIntoChannels
             or TraitFlag.GetsForwardWheneverPossible or TraitFlag.StaysBackAtAllTimes or TraitFlag.ComesDeepToGetBall
             or TraitFlag.HugsLine or TraitFlag.CutsInsideFromBothWings or TraitFlag.CutsInsideFromLeftWing
-            or TraitFlag.CutsInsideFromRightWing or TraitFlag.BringsBallOutOfDefence => TraitCategory.Movement,
+            or TraitFlag.CutsInsideFromRightWing or TraitFlag.BringsBallOutOfDefence
+            or TraitFlag.LikesToBeatOffsideTrap or TraitFlag.PlaysWithBackToGoal
+            or TraitFlag.DoesNotMoveIntoChannels => TraitCategory.Movement,
 
         TraitFlag.ShootsFromDistance or TraitFlag.ShootsWithPower or TraitFlag.PlacesShots or TraitFlag.CurlsBall
             or TraitFlag.LikesToRoundKeeper or TraitFlag.LikesToLobKeeper or TraitFlag.AttemptsOverheadKicks
-            or TraitFlag.LooksForPassRatherThanAttemptingToScore or TraitFlag.TriesFirstTimeShots => TraitCategory.Finishing,
+            or TraitFlag.LooksForPassRatherThanAttemptingToScore or TraitFlag.TriesFirstTimeShots
+            or TraitFlag.RefrainsFromTakingLongShots => TraitCategory.Finishing,
 
         TraitFlag.PlaysShortSimplePasses or TraitFlag.TriesKillerBallsOften or TraitFlag.PlaysOneTwos
             or TraitFlag.DictatesTempo or TraitFlag.StopsPlay or TraitFlag.PlaysNoThroughBalls
             or TraitFlag.TriesLongRangePasses or TraitFlag.SwitchesBallToOtherFlank or TraitFlag.PlaysWayOutOfTrouble
-            or TraitFlag.UsesOutsideOfBoot => TraitCategory.Passing,
+            or TraitFlag.UsesOutsideOfBoot or TraitFlag.LikesBallPlayedIntoFeet or TraitFlag.CrossesEarly
+            or TraitFlag.UsesLongThrowToStartCounterAttacks or TraitFlag.PlaysBallWithFeet => TraitCategory.Passing,
 
         TraitFlag.RunsWithBallDownLeft or TraitFlag.RunsWithBallDownRight or TraitFlag.RunsWithBallThroughCentre
             or TraitFlag.LikesToBeatOpponentRepeatedly or TraitFlag.KnocksBallPastOpponent or TraitFlag.RunsWithBallOften
-            or TraitFlag.RunsWithBallRarely => TraitCategory.DribblingAndWide,
+            or TraitFlag.RunsWithBallRarely or TraitFlag.MovesBallToRightFootBeforeDribbleAttempt
+            or TraitFlag.MovesBallToLeftFootBeforeDribbleAttempt or TraitFlag.DwellsOnBall
+            or TraitFlag.TriesTricks => TraitCategory.DribblingAndWide,
 
         TraitFlag.DivesIntoTackles or TraitFlag.DoesNotDiveIntoTackles or TraitFlag.MarksOpponentTightly => TraitCategory.Defending,
 
@@ -90,7 +96,7 @@ public static class TraitFitEngine
 
     public static IReadOnlyList<TraitFlag> MutuallyExclusivePartners(TraitFlag trait) => trait switch
     {
-        TraitFlag.GetsForwardWheneverPossible => [TraitFlag.StaysBackAtAllTimes],
+        TraitFlag.GetsForwardWheneverPossible => [TraitFlag.StaysBackAtAllTimes, TraitFlag.PlaysWithBackToGoal],
         TraitFlag.StaysBackAtAllTimes => [TraitFlag.GetsForwardWheneverPossible],
         TraitFlag.RunsWithBallOften => [TraitFlag.RunsWithBallRarely],
         TraitFlag.RunsWithBallRarely => [TraitFlag.RunsWithBallOften],
@@ -108,6 +114,15 @@ public static class TraitFitEngine
         TraitFlag.HugsLine => [TraitFlag.CutsInsideFromLeftWing, TraitFlag.CutsInsideFromRightWing, TraitFlag.CutsInsideFromBothWings],
         TraitFlag.AvoidsUsingWeakerFoot => [TraitFlag.AttemptsToDevelopWeakerFoot],
         TraitFlag.AttemptsToDevelopWeakerFoot => [TraitFlag.AvoidsUsingWeakerFoot],
+        TraitFlag.MovesIntoChannels => [TraitFlag.DoesNotMoveIntoChannels],
+        TraitFlag.DoesNotMoveIntoChannels => [TraitFlag.MovesIntoChannels],
+        TraitFlag.ShootsFromDistance => [TraitFlag.RefrainsFromTakingLongShots],
+        TraitFlag.RefrainsFromTakingLongShots => [TraitFlag.ShootsFromDistance],
+        TraitFlag.MovesBallToRightFootBeforeDribbleAttempt => [TraitFlag.MovesBallToLeftFootBeforeDribbleAttempt],
+        TraitFlag.MovesBallToLeftFootBeforeDribbleAttempt => [TraitFlag.MovesBallToRightFootBeforeDribbleAttempt],
+        TraitFlag.LikesToBeatOffsideTrap => [TraitFlag.ComesDeepToGetBall],
+        TraitFlag.ComesDeepToGetBall => [TraitFlag.LikesToBeatOffsideTrap],
+        TraitFlag.PlaysWithBackToGoal => [TraitFlag.GetsForwardWheneverPossible],
         _ => [],
     };
 
@@ -209,6 +224,27 @@ public static class TraitFitEngine
             TraitFlag.PossessesLongFlatThrow => player.GetAttr(Attr.LongThrows) >= 14
                 ? ("Backed by high Long Throws", "Ném biên dài cao phát huy tối đa")
                 : player.GetAttr(Attr.LongThrows) <= 9 ? ("Low Long Throws attribute", "Chỉ số Ném biên dài thấp") : (null, null),
+            TraitFlag.LikesToBeatOffsideTrap => Ready(Attr.OffTheBall, Attr.Anticipation, Attr.Pace)
+                ? ("Elite Off the Ball, Anticipation & Pace", "Chạy chỗ, Phán đoán & Tốc độ cực hợp phá bẫy")
+                : Weak(Attr.OffTheBall, Attr.Anticipation) ? ("Needs higher Off the Ball/Anticipation", "Chạy chỗ & Phán đoán còn thấp") : (null, null),
+            TraitFlag.CrossesEarly => player.GetAttr(Attr.Crossing) >= 14
+                ? ("Strong Crossing quality", "Chỉ số Tạt bóng tốt để tạt sớm")
+                : player.GetAttr(Attr.Crossing) <= 9 ? ("Low Crossing attribute", "Chỉ số Tạt bóng còn thấp") : (null, null),
+            TraitFlag.UsesLongThrowToStartCounterAttacks => player.GetAttr(Attr.Throwing) >= 14
+                ? ("High GK Throwing backs counter launches", "Ném bóng TM cao, phát động phản công rất chuẩn")
+                : player.GetAttr(Attr.Throwing) <= 9 ? ("Low GK Throwing attribute", "Chỉ số Ném bóng TM còn thấp") : (null, null),
+            TraitFlag.PlaysBallWithFeet => Ready(Attr.FirstTouch, Attr.Passing, Attr.Kicking)
+                ? ("Calm First Touch, Passing & Kicking", "Bước một, Chuyền & Phát bóng tốt")
+                : Weak(Attr.FirstTouch, Attr.Passing) ? ("Risky footwork attributes", "Bước một & Chuyền bóng còn hạn chế") : (null, null),
+            TraitFlag.DemandsToTakeFreeKicks => player.GetAttr(Attr.FreeKicks) >= 14
+                ? ("Backed by strong Free Kick Taking", "Đá phạt tốt, xứng đáng nhận sút phạt")
+                : player.GetAttr(Attr.FreeKicks) <= 9 ? ("Low Free Kick accuracy", "Chỉ số Đá phạt thấp") : (null, null),
+            TraitFlag.DemandsToTakePenalties => player.GetAttr(Attr.PenaltyTaking) >= 14
+                ? ("Backed by high Penalty Taking", "Phạt đền cao, đáng tin cậy trên chấm 11m")
+                : player.GetAttr(Attr.PenaltyTaking) <= 9 ? ("Low Penalty Taking", "Chỉ số Phạt đền còn thấp") : (null, null),
+            TraitFlag.TriesTricks => Ready(Attr.Flair, Attr.Dribbling)
+                ? ("High Flair & Dribbling supports tricks", "Ngẫu hứng & Rê bóng cao tạo đột biến")
+                : Weak(Attr.Flair, Attr.Dribbling) ? ("Needs higher Flair/Dribbling", "Ngẫu hứng & Rê bóng còn thấp") : (null, null),
             _ => (null, null),
         };
     }
@@ -241,13 +277,17 @@ public static class TraitFitEngine
         {
             return trait switch
             {
-                TraitFlag.PlaysShortSimplePasses when role.Code is "SK" or "BPK" =>
-                    (TraitFitLevel.Synergistic, "Clean short distribution for Sweeper/Ball-Playing Keeper.", "Rất hợp Thủ môn quét / Thủ môn kiến tạo triển khai ngắn."),
+                TraitFlag.PlaysShortSimplePasses or TraitFlag.PlaysBallWithFeet when role.Code is "SK" or "BPK" =>
+                    (TraitFitLevel.Synergistic, "Clean short distribution & footwork for Sweeper/Ball-Playing Keeper.", "Rất hợp Thủ môn quét / Thủ môn kiến tạo triển khai bóng bằng chân."),
+                TraitFlag.PlaysBallWithFeet =>
+                    (TraitFitLevel.Neutral, "Comfortable distributing with feet under light pressure.", "Chủ động xử lý bóng bằng chân."),
                 TraitFlag.PlaysWayOutOfTrouble when role.Code is "SK" or "BPK" =>
                     (TraitFitLevel.Synergistic, "Calm under striker press when playing from the back.", "Bình tĩnh phối hợp thoát pressing từ vòng cấm."),
-                TraitFlag.TriesLongRangePasses or TraitFlag.SwitchesBallToOtherFlank when role.Code == "BPK" || (role.Code == "SK" && role.Duty != RoleDuty.Defend) =>
-                    (TraitFitLevel.Synergistic, "Launches accurate long counters or diagonal switches.", "Phát bóng dài chuyển trạng thái cực tốt cho BPK / SK."),
-                TraitFlag.AvoidsUsingWeakerFoot or TraitFlag.AttemptsToDevelopWeakerFoot or TraitFlag.DictatesTempo or TraitFlag.GetsCrowdGoing =>
+                TraitFlag.TriesLongRangePasses or TraitFlag.SwitchesBallToOtherFlank or TraitFlag.UsesLongThrowToStartCounterAttacks
+                    when trait == TraitFlag.UsesLongThrowToStartCounterAttacks || role.Code == "BPK" || (role.Code == "SK" && role.Duty != RoleDuty.Defend) =>
+                    (TraitFitLevel.Synergistic, "Launches accurate long counters or diagonal switches.", "Phát bóng / ném bóng dài chuyển trạng thái cực tốt cho TM."),
+                TraitFlag.AvoidsUsingWeakerFoot or TraitFlag.AttemptsToDevelopWeakerFoot or TraitFlag.DictatesTempo
+                    or TraitFlag.GetsCrowdGoing or TraitFlag.PlayFootballForAsLongAsPossible =>
                     (TraitFitLevel.Neutral, "Workable keeper habit.", "Thói quen chấp nhận được với thủ môn."),
                 TraitFlag.ArguesWithOfficials or TraitFlag.WindsUpOpponents =>
                     (TraitFitLevel.Conflict, "Disciplinary card risk in the penalty area.", "Rủi ro thẻ phạt / tâm lý không cần thiết trong vòng cấm."),
@@ -534,6 +574,71 @@ public static class TraitFitEngine
 
             case TraitFlag.GetsCrowdGoing:
                 return (TraitFitLevel.Neutral, "Positive mentality boost during key home moments.", "Khích lệ tinh thần đội và khán giả sân nhà.");
+
+            case TraitFlag.LikesToBeatOffsideTrap:
+                if (isSpearheadSt || isPressSt || isCompleteSt || role.Code is "IF" or "RMD")
+                    return (TraitFitLevel.Synergistic, "Times runs onto the last defender's shoulder to spring through on goal.", "Căn nhịp phá bẫy việt vị cực bén cho mũi nhọn tốc độ.");
+                if (isCb || role.Code is "A" or "HB" or "DLP" or "DLF" or "F9")
+                    return (TraitFitLevel.Conflict, "Clashes with deep-lying buildup or defensive holding positioning.", "Xung đột nhiệm vụ lùi sâu làm bóng hoặc giữ chốt phòng ngự.");
+                return (TraitFitLevel.Neutral, "Looks to time runs behind defensive high lines.", "Chủ động rình rập thoát xuống sau lưng hàng thủ.");
+
+            case TraitFlag.PlaysWithBackToGoal:
+                if (isTargetSt || (isLinkSt && role.Code == "DLF"))
+                    return (TraitFitLevel.Synergistic, "Shields the ball upfield and brings runners into play effectively.", "Tì đè quay lưng làm tường cực tốt cho đồng đội băng lên.");
+                if (isSpearheadSt || role.Code is "W" or "WB" or "CWB" or "IF" or "RMD")
+                    return (TraitFitLevel.Conflict, "Slows forward turns and breaks vertical runs behind defences.", "Làm chậm nhịp xoay người dứt điểm và bứt tốc sau lưng hàng thủ.");
+                return (TraitFitLevel.Neutral, "Hold-up link play under pressure.", "Ưu tiên giữ bóng làm tường.");
+
+            case TraitFlag.DoesNotMoveIntoChannels:
+                if (role.Code is "P" or "TF")
+                    return (TraitFitLevel.Synergistic, "Keeps striker locked between the goalposts as central focal point.", "Giữ vị trí cắm trung tâm, luôn túc trực trong vòng cấm.");
+                if (role.Code is "AF" or "CF" or "PF" or "MEZ" or "SS")
+                    return (TraitFitLevel.Conflict, "Prevents drifting into half-spaces expected of mobile forwards/Mezzalas.", "Hạn chế khả năng dạt nách tìm khoảng trống của vai trò cơ động.");
+                return (TraitFitLevel.Neutral, "Stays central rather than drifting wide.", "Ít dạt biên, giữ trục trung tâm.");
+
+            case TraitFlag.UsesLongThrowToStartCounterAttacks:
+            case TraitFlag.PlaysBallWithFeet:
+                return (TraitFitLevel.Conflict, "Goalkeeper-only distribution trait—no benefit for outfield players.", "Trait chuyên biệt cho Thủ môn, không hợp cầu thủ tuyến trên.");
+
+            case TraitFlag.RefrainsFromTakingLongShots:
+                if (isCb || role.Code is "A" or "HB" or "P" or "CD" or "NCB" or "BPD")
+                    return (TraitFitLevel.Synergistic, "Prevents low-xG speculative blasts and keeps attacks patient.", "Giữ kỷ luật, tránh sút xa cầu may làm mất nhịp lên bóng.");
+                if (role.Code is "AM" or "AP" or "MEZ" or "RPM")
+                    return (TraitFitLevel.Conflict, "May pass up open 20-yard shooting lanes outside deep blocks.", "Có thể bỏ lỡ cơ hội nã đại bác khi gặp khối thủ lùi sâu.");
+                return (TraitFitLevel.Neutral, "Prefers working closer before shooting.", "Ưu tiên đưa bóng áp sát vòng cấm trước khi sút.");
+
+            case TraitFlag.CrossesEarly:
+                if (isWide && role.Code is "FB" or "WB" or "CWB" or "W" or "WM")
+                    return (TraitFitLevel.Synergistic, "Whips early deliveries into channels before opposition defence sets.", "Tạt sớm ngay khi có góc mở, cực hợp tấn công chuyển trạng thái.");
+                if (isCb || isSt || isAmc)
+                    return (TraitFitLevel.Conflict, "Central zone players rarely benefit from rushing wide early crosses.", "Cầu thủ trục giữa ít có góc tạt sớm hiệu quả.");
+                return (TraitFitLevel.Neutral, "Early delivery from wide areas.", "Tích cực tạt bóng sớm từ biên.");
+
+            case TraitFlag.LikesBallPlayedIntoFeet:
+                if (isLinkSt || isPlaymaker || role.Code is "AM" or "IW" or "IF")
+                    return (TraitFitLevel.Synergistic, "Receives crisp passes into feet to combine or turn inside tight pockets.", "Nhận bóng thẳng vào chân rất hợp lối chơi phối hợp kiểm soát.");
+                if (isSpearheadSt || role.Code == "RMD")
+                    return (TraitFitLevel.Conflict, "Reduces hunger for through-balls into space behind the back line.", "Làm giảm xu hướng bứt tốc đón chọc khe sau lưng hậu vệ.");
+                return (TraitFitLevel.Neutral, "Shows to feet rather than space.", "Thích nhận bóng sệt vào chân.");
+
+            case TraitFlag.TriesTricks:
+                if (role.Code is "W" or "IF" or "IW" or "T" or "AM" or "SS" or "CF")
+                    return (TraitFitLevel.Synergistic, "Adds unpredictable 1v1 flair to unlock compact low blocks.", "Tăng độ đột biến 1v1 để khoan phá hàng thủ dày đặc.");
+                if (isCb || role.Code is "A" or "HB" or "NCB")
+                    return (TraitFitLevel.Conflict, "Unnecessary showboating in deep defensive zones risks turnover goals.", "Quá mạo hiểm khi biểu diễn kỹ thuật ở chốt chặn tuyến dưới.");
+                return (TraitFitLevel.Neutral, "High-flair skill moves.", "Hay sử dụng động tác kỹ thuật.");
+
+            case TraitFlag.DwellsOnBall:
+                if (isFastCounter || isCb || isSpearheadSt || role.Code is "A" or "HB")
+                    return (TraitFitLevel.Conflict, "Delays release—raises dispossession risk under high pressing.", "Giữ bóng quá lâu dễ làm lỡ nhịp phản công và bị cướp bóng.");
+                return (TraitFitLevel.Neutral, "Slows release to hold possession.", "Giữ bóng đợi phương án chuyền.");
+
+            case TraitFlag.MovesBallToRightFootBeforeDribbleAttempt:
+            case TraitFlag.MovesBallToLeftFootBeforeDribbleAttempt:
+            case TraitFlag.DemandsToTakeFreeKicks:
+            case TraitFlag.DemandsToTakePenalties:
+            case TraitFlag.PlayFootballForAsLongAsPossible:
+                return (TraitFitLevel.Neutral, "Personal technical/career habit.", "Thói quen kỹ thuật / nghề nghiệp cá nhân.");
 
             default:
                 return (TraitFitLevel.Neutral, "Situational tactical habit.", "Thói quen thi đấu tùy tình huống.");

@@ -769,7 +769,7 @@ public sealed class PlayerProfileEditorView : UserControl
             });
         }
 
-        // Role-Aware Trait Advisor & Filter Workbench (48 Traits)
+        // Role-Aware Trait Advisor & Filter Workbench (63 FM27 Traits)
         PositionSlot defaultTraitSlot = Enum.GetValues<PositionSlot>()
             .OrderByDescending(sl => _player.GetPos(sl))
             .FirstOrDefault();
@@ -838,7 +838,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
         var categoryOptions = new (int Idx, TraitCategory? Cat, string En, string Vi)[]
         {
-            (0, null, "All Categories (48)", "Tất cả nhóm (48)"),
+            (0, null, $"All Categories ({EnumCatalog.AllTraits.Count})", $"Tất cả nhóm ({EnumCatalog.AllTraits.Count})"),
             (1, TraitCategory.Movement, "Movement & Positioning", "Di chuyển & Vị trí"),
             (2, TraitCategory.Finishing, "Finishing", "Dứt điểm"),
             (3, TraitCategory.Passing, "Passing & Tempo", "Chuyền & Nhịp độ"),
@@ -2637,7 +2637,7 @@ public sealed class PlayerProfileEditorView : UserControl
         tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrToolbar, attrGrid } } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = posSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody, traitCountBadge) } });
+        tabs.Items.Add(new TabItem { Header = Loc.T($"Player Traits ({EnumCatalog.AllTraits.Count})", $"Tuyệt kỹ / Traits ({EnumCatalog.AllTraits.Count})"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody, traitCountBadge) } });
         tabs.Items.Add(new TabItem
         {
             Header = Loc.T("Scouting Notes", "Ghi chú"),

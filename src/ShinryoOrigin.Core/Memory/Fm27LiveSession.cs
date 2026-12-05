@@ -47,6 +47,7 @@ public sealed class Fm27LiveSession : IDisposable
             bool needsCalibration = matched is null ||
                                     (matched.PersonTableRva == 0 && matched.PlayerListRva == 0) ||
                                     (matched.PersonTableRva != 0 && catalog.Abi.PlayerCa == 0) ||
+                                    (matched.PersonTableRva != 0 && catalog.Abi.PlayerPreferredMoves == 0) ||
                                     (matched.PersonTableRva != 0 && (matched.TacticsManagerRva == 0 || matched.PlayFixtureManagerRva == 0));
 
             if (needsCalibration && autoCalibrate)
@@ -341,9 +342,7 @@ public sealed class Fm27LiveSession : IDisposable
                     AskingPriceEur = Abi.PlayerAskingPrice > 0 && Abi.PlayerAskingPrice + 4 <= (uint)subStart
                         ? Math.Max(0, BinaryPrimitives.ReadInt32LittleEndian(buf.AsSpan((int)Abi.PlayerAskingPrice, 4)))
                         : 0,
-                    Traits = Abi.PlayerPreferredMoves > 0 && Abi.PlayerPreferredMoves + 8 <= (uint)subStart
-                        ? (TraitFlag)BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)Abi.PlayerPreferredMoves, 8))
-                        : TraitFlag.None,
+                    Traits = ReadTraitsFromBuffer(buf, subStart, basePlayerSubOff, Abi.PlayerPreferredMoves),
                     WageWeeklyEur = wage,
                     ContractStarted = started,
                     ContractExpiry = expiry,
@@ -420,6 +419,16 @@ public sealed class Fm27LiveSession : IDisposable
         }
 
         return snapshot;
+    }
+
+    static TraitFlag ReadTraitsFromBuffer(byte[] buf, int subStart, uint basePlayerSubOff, uint ppmOff)
+    {
+        if (ppmOff == 0) return TraitFlag.None;
+        int idx = basePlayerSubOff > 0 && ppmOff >= basePlayerSubOff
+            ? subStart + (int)(ppmOff - basePlayerSubOff)
+            : (int)ppmOff;
+        if (idx < 0 || idx + 8 > buf.Length) return TraitFlag.None;
+        return (TraitFlag)BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(idx, 8));
     }
 
     static uint SafeRel(uint fullOff, uint baseSubOff, uint fallback) =>
@@ -1250,8 +1259,15 @@ public sealed class Fm27LiveSession : IDisposable
 
     public void WritePlayerTraits(PlayerEntity player, TransactionLedger ledger, TraitFlag newTraits)
     {
-        if (newTraits != player.Traits && player.Address >= 0x10000 && Abi.PlayerPreferredMoves > 0)
-            ledger.Record(player.Address + Abi.PlayerPreferredMoves, TransactionLedger.UInt64Bytes((ulong)player.Traits), TransactionLedger.UInt64Bytes((ulong)newTraits), $"{player.DisplayName}: Traits updated");
+        if (newTraits != player.Traits && Abi.PlayerPreferredMoves > 0)
+        {
+            uint basePlayerSubOff = Build.PlayerSubobjectOffsets?.Values.Where(v => v > 0).DefaultIfEmpty(0u).Min() ?? 0u;
+            ulong addr = player.PersonSubobjectAddress >= 0x10000 && basePlayerSubOff > 0 && Abi.PlayerPreferredMoves >= basePlayerSubOff
+                ? player.PersonSubobjectAddress + (Abi.PlayerPreferredMoves - basePlayerSubOff)
+                : (player.Address >= 0x10000 ? player.Address + Abi.PlayerPreferredMoves : 0);
+            if (addr >= 0x10000)
+                ledger.Record(addr, TransactionLedger.UInt64Bytes((ulong)player.Traits), TransactionLedger.UInt64Bytes((ulong)newTraits), $"{player.DisplayName}: Traits updated");
+        }
         player.Traits = newTraits;
     }
 

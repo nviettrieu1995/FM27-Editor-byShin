@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -667,6 +668,13 @@ public static class Fm27AutoCalibrator
         uint dobSubOff = FindPackedDateOffset(playerSubs.Select(x => x.FullBuf).ToArray(), (int)subOff + 0x50, (int)subOff + 0x120, 1970, 2012);
         if (dobSubOff > 0) pNode["dateOfBirth"] = $"0x{dobSubOff:X}";
 
+        // Preferred Moves (sparse 64-bit bitmask in PERSON subobject)
+        var skipSubOffs = new HashSet<uint> { nationPtrSubOff, contractPtrSubOff, clubPtrSubOff, persSubOff };
+        if (dobSubOff >= subOff) skipSubOffs.Add(dobSubOff - subOff);
+        var personSlices = playerSubs.Select(x => (ReadOnlyMemory<byte>)x.FullBuf.AsMemory((int)subOff, 0x130)).ToArray();
+        uint ppmSubOff = FindPreferredMovesOffset(mem, personSlices, skipSubOffs);
+        if (ppmSubOff > 0) pNode["preferredMoves"] = $"0x{subOff + ppmSubOff:X}";
+
         // 2. PLAYER base fields: Positions (15 bytes 1..20) + 54 Attributes (1..100 scale 5)
         uint posBase = FindPositionsAndAttributesBlock(playerSubs, subOff);
         if (posBase > 0)
@@ -1014,6 +1022,63 @@ public static class Fm27AutoCalibrator
             if (ok >= 32) return (uint)off;
         }
         return 0x70;
+    }
+
+    internal static uint FindPreferredMovesOffset(
+        IMemoryChannel mem,
+        IReadOnlyList<ReadOnlyMemory<byte>> personSlices,
+        IReadOnlySet<uint>? skipSubOffs = null)
+    {
+        if (personSlices.Count < 8) return 0;
+
+        int bestOff = 0;
+        double bestScore = -1;
+        Span<byte> probe8 = stackalloc byte[8];
+        int sliceLen = personSlices[0].Length;
+
+        for (int off = 0x80; off + 8 <= 0x128 && off + 8 <= sliceLen; off += 8)
+        {
+            if (skipSubOffs is not null && skipSubOffs.Contains((uint)off)) continue;
+
+            var nz = new List<ulong>(personSlices.Count);
+            foreach (var slice in personSlices)
+            {
+                if (off + 8 > slice.Length) continue;
+                ulong v = BinaryPrimitives.ReadUInt64LittleEndian(slice.Span.Slice(off, 8));
+                if (v != 0) nz.Add(v);
+            }
+
+            if (nz.Count < Math.Max(4, personSlices.Count / 12)) continue;
+            if (nz.Count > personSlices.Count * 95 / 100) continue;
+
+            double avgPop = nz.Average(BitOperations.PopCount);
+            int maxPop = nz.Max(BitOperations.PopCount);
+            if (avgPop is < 1.0 or > 7.5 || maxPop > 16) continue;
+
+            int distinct = nz.Distinct().Count();
+            if (distinct < Math.Max(6, nz.Count / 4)) continue;
+
+            int checkedPtrs = 0;
+            int readablePtrs = 0;
+            foreach (ulong v in nz)
+            {
+                if (checkedPtrs >= 24) break;
+                checkedPtrs++;
+                if (v >= 0x1_0000_0000UL && v <= 0x7FFF_FFFF_FFFFUL && mem.TryReadBytes(v, probe8))
+                    readablePtrs++;
+            }
+            if (readablePtrs > Math.Max(1, checkedPtrs / 10)) continue;
+
+            bool hasHighBits = nz.Any(v => (v & 0xFFFF_0000_0000_0000UL) != 0);
+            double score = distinct * 10.0 + (hasHighBits ? 50.0 : 0.0) - Math.Abs(avgPop - 2.8) * 10.0;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestOff = off;
+            }
+        }
+
+        return (uint)bestOff;
     }
 
     static uint FindPackedDateOffset(IReadOnlyList<byte[]> bufs, int minOff, int maxOff, int minYear, int maxYear)

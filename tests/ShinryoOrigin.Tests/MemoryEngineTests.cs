@@ -552,4 +552,98 @@ public class MemoryEngineTests
         Assert.Equal(80_000, ram.ReadInt32(attAddr + 0x68u));
         Assert.Equal(90_000, ram.ReadInt32(stadAddr + catalog.Abi.StadiumCapacity));
     }
+
+    [Fact]
+    public void PreferredMovesDiscoveryAndSubobjectWriteWorkCleanly()
+    {
+        const ulong ModBase = 0x7FF6_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(ModBase, 0x200000, 0x5A5A1234u);
+        ulong heapTarget = 0x28C7_0000_0000UL;
+        ram.AllocateRegion(heapTarget, 0x1000);
+
+        // Build 30 synthetic PERSON subobject slices (0x130 bytes each):
+        // +0x70 = personality (skipped), +0x88 = packed DOB (skipped), +0xA8 = valid readable ptr, +0xC0 = sparse 64-bit traits mask
+        var slices = new List<ReadOnlyMemory<byte>>();
+        ulong[] sampleMasks =
+        [
+            (ulong)(TraitFlag.LikesToBeatOffsideTrap | TraitFlag.TriesFirstTimeShots | TraitFlag.GetsCrowdGoing),
+            (ulong)(TraitFlag.PlacesShots | TraitFlag.CutsInsideFromLeftWing | TraitFlag.RunsWithBallOften),
+            (ulong)(TraitFlag.DictatesTempo | TraitFlag.PlaysOneTwos | TraitFlag.ComesDeepToGetBall),
+            (ulong)(TraitFlag.PlaysBallWithFeet | TraitFlag.TriesLongRangePasses | TraitFlag.SwitchesBallToOtherFlank),
+            (ulong)(TraitFlag.BringsBallOutOfDefence | TraitFlag.DoesNotDiveIntoTackles),
+            (ulong)(TraitFlag.PossessesLongFlatThrow | TraitFlag.GetsForwardWheneverPossible),
+            (ulong)(TraitFlag.PlacesShots | TraitFlag.PlayFootballForAsLongAsPossible | TraitFlag.LikesToBeatOffsideTrap),
+            (ulong)(TraitFlag.MovesIntoChannels | TraitFlag.CrossesEarly),
+        ];
+
+        for (int i = 0; i < 30; i++)
+        {
+            byte[] buf = new byte[0x130];
+            // +0xA8 valid heap pointer (should be rejected by readable pointer filter & dense 100%)
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(0xA8, 8), heapTarget + (uint)(i * 8));
+            // +0xB0 nullable heap pointer (50% density, high popcount ~16..20, readable)
+            if (i % 2 == 0)
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(0xB0, 8), heapTarget + 0x400UL + (uint)(i * 8));
+            // +0xC0 sparse trait mask (~50% players non-zero, 2-3 bits each)
+            ulong mask = i < 16 ? sampleMasks[i % sampleMasks.Length] | (1UL << (i % 12)) : 0UL;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(0xC0, 8), mask);
+            // +0x118 dense packed dates
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(0x118, 8), 0x07EB_00B6_076C_0001UL + (uint)i);
+            slices.Add(buf);
+        }
+
+        var skip = new HashSet<uint> { 0x68, 0x70, 0x88, 0xA8, 0x108 };
+        uint ppmSubOff = Fm27AutoCalibrator.FindPreferredMovesOffset(ram, slices, skip);
+        Assert.Equal(0xC0u, ppmSubOff);
+
+        // Verify WritePlayerTraits resolves against PERSON subobject for both ACTUAL_PLAYER (0x288) and ACTUAL_PLAYER_AND_NON_PLAYER (0x380)
+        string json = SyntheticProfileJson
+            .Replace("\"preferredMoves\": \"0x58\"", "\"preferredMoves\": \"0x348\"")
+            .Replace("\"playerVtables\": [\"0x2010\"]", "\"playerVtables\": [\"0x2010\", \"0x2018\"], \"playerSubobjectOffsets\": { \"0x2010\": \"0x288\", \"0x2018\": \"0x380\" }");
+        var catalog = Fm27BuildCatalog.Parse(json);
+        var build = catalog.Builds[0];
+
+        ulong p1Base = 0x2000_0000_0000UL;
+        ulong p1Sub = p1Base + 0x288UL;
+        ulong p2Base = 0x2000_0010_0000UL;
+        ulong p2Sub = p2Base + 0x380UL;
+        ram.AllocateRegion(p1Base, 0x500);
+        ram.AllocateRegion(p2Base, 0x500);
+
+        var haaland = new PlayerEntity
+        {
+            Address = p1Base,
+            PersonSubobjectAddress = p1Sub,
+            Id = 29179241,
+            FirstName = "Erling",
+            LastName = "Haaland",
+            Traits = TraitFlag.LikesToBeatOffsideTrap,
+        };
+        var messi = new PlayerEntity
+        {
+            Address = p2Base,
+            PersonSubobjectAddress = p2Sub,
+            Id = 7458500,
+            FirstName = "Lionel",
+            LastName = "Messi",
+            Traits = TraitFlag.PlacesShots,
+        };
+
+        using var session = new Fm27LiveSession(ram, catalog, build);
+        var ledger = new TransactionLedger();
+        var nextHaaland = TraitFlag.LikesToBeatOffsideTrap | TraitFlag.TriesFirstTimeShots | TraitFlag.GetsCrowdGoing;
+        var nextMessi = TraitFlag.PlacesShots | TraitFlag.PlaysOneTwos | TraitFlag.ComesDeepToGetBall;
+        session.WritePlayerTraits(haaland, ledger, nextHaaland);
+        session.WritePlayerTraits(messi, ledger, nextMessi);
+
+        Assert.Equal(2, ledger.PendingCount);
+        ledger.CommitAll(ram);
+
+        // ACTUAL_PLAYER: base 0x288 + 0xC0 = base + 0x348 (sub + 0xC0)
+        Assert.Equal((ulong)nextHaaland, ram.ReadUInt64(p1Sub + 0xC0UL));
+        Assert.Equal((ulong)nextHaaland, ram.ReadUInt64(p1Base + 0x348UL));
+        // ACTUAL_PLAYER_AND_NON_PLAYER: sub 0x380 + 0xC0 = base + 0x440 (not base + 0x348!)
+        Assert.Equal((ulong)nextMessi, ram.ReadUInt64(p2Sub + 0xC0UL));
+        Assert.Equal(0UL, ram.ReadUInt64(p2Base + 0x348UL));
+    }
 }
