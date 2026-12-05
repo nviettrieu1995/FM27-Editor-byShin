@@ -36,6 +36,27 @@ public class AnalyticsTests
         Assert.Equal(2, report.SynergisticCount);
         Assert.Equal(1, report.ConflictCount);
         Assert.Contains(report.Evaluations, e => e.Trait == TraitFlag.StaysBackAtAllTimes && e.Fit == TraitFitLevel.Conflict);
+
+        // Role-level ST differentiation: ComesDeepToGetBall fits DLF(S)/F9(S) but conflicts with AF(A)
+        var dlf = RoleCatalog.Find("DLF_S")!;
+        var tf = RoleCatalog.Find("TF_S")!;
+        var allAf = TraitFitEngine.EvaluateAllTraits(striker, PositionSlot.Striker, af, TacticalPresetKind.Gegenpress);
+        var allDlf = TraitFitEngine.EvaluateAllTraits(striker, PositionSlot.Striker, dlf, TacticalPresetKind.Balanced);
+        var allTf = TraitFitEngine.EvaluateAllTraits(striker, PositionSlot.Striker, tf, TacticalPresetKind.Balanced);
+        Assert.Equal(48, allAf.Count);
+        Assert.Equal(TraitFitLevel.Conflict, allAf.First(r => r.Trait == TraitFlag.ComesDeepToGetBall).Fit);
+        Assert.Equal(TraitFitLevel.Synergistic, allDlf.First(r => r.Trait == TraitFlag.ComesDeepToGetBall).Fit);
+        Assert.Equal(TraitFitLevel.Conflict, allAf.First(r => r.Trait == TraitFlag.LooksForPassRatherThanAttemptingToScore).Fit);
+        Assert.Equal(TraitFitLevel.Synergistic, allDlf.First(r => r.Trait == TraitFlag.LooksForPassRatherThanAttemptingToScore).Fit);
+        Assert.Equal(TraitFitLevel.Conflict, allTf.First(r => r.Trait == TraitFlag.RunsWithBallOften).Fit);
+        Assert.Equal(TraitFlag.PlacesShots, allAf.First(r => r.Trait == TraitFlag.ShootsWithPower).ClashesWithOwned);
+
+        // Goalkeeper check: outfield finishing/running traits conflict while PlaysShortSimplePasses fits SK(S)
+        var gk = new PlayerEntity { Id = 2, FirstName = "Keeper", LastName = "Test" };
+        var sk = RoleCatalog.Find("SK_S")!;
+        var allGk = TraitFitEngine.EvaluateAllTraits(gk, PositionSlot.Goalkeeper, sk, TacticalPresetKind.ControlPossession);
+        Assert.Equal(TraitFitLevel.Synergistic, allGk.First(r => r.Trait == TraitFlag.PlaysShortSimplePasses).Fit);
+        Assert.Equal(TraitFitLevel.Conflict, allGk.First(r => r.Trait == TraitFlag.GetsIntoOppositionArea).Fit);
     }
 
     [Fact]

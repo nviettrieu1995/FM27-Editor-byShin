@@ -225,6 +225,11 @@ public class DesktopUiTests
 
             pedTabs.SelectedIndex = 3;
             ForceLayout(shell);
+            var traitText = ped.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+            Assert.Contains(traitText, t => t.Contains("Vị trí lọc") || t.Contains("Target Position"));
+            Assert.Contains(traitText, t => t.Contains("Vai trò cụ thể") || t.Contains("Specific Role"));
+            Assert.Contains(traitText, t => t.Contains("Hợp vai trò") || t.Contains("Fitting"));
+            Assert.Contains(traitText, t => t.Contains("Không hợp") || t.Contains("Not Fitting"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "21-player-traits.png"));
 

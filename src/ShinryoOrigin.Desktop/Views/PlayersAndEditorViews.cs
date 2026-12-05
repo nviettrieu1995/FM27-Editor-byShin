@@ -9,6 +9,7 @@ using Avalonia.Platform.Storage;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Analytics.Traits;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Storage;
 using ShinryoOrigin.Desktop.Controls;
@@ -373,6 +374,12 @@ public sealed class PlayerProfileEditorView : UserControl
     readonly PlayerEntity _player;
     readonly TextBlock _statusLabel = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
     int _selectedTabIndex;
+    PositionSlot? _traitTargetSlot;
+    string? _traitTargetRoleKey;
+    TacticalPresetKind? _traitTargetPreset;
+    string _traitFitFilter = "all";
+    int _traitCategoryIndex;
+    string _traitSearchText = "";
 
     public PlayerProfileEditorView(WorkspaceState state, PlayerEntity player)
     {
@@ -748,80 +755,453 @@ public sealed class PlayerProfileEditorView : UserControl
             });
         }
 
-        // Traits editor with live search, Owned-only filter, and styled Toggle Cards
-        var traitsSearch = new TextBox { Watermark = Loc.T("Filter traits by name…", "Tìm tên tuyệt kỹ / trait…"), Width = 240, Height = 30 };
-        var ownedOnlyCheck = new CheckBox { Content = Loc.T("Owned only", "Chỉ hiện đã sở hữu"), VerticalAlignment = VerticalAlignment.Center };
-        var clearTraitsBtn = new Button { Content = Loc.T("Clear All", "Bỏ chọn hết"), Classes = { "chip" }, Height = 26 };
+        // Role-Aware Trait Advisor & Filter Workbench (48 Traits)
+        PositionSlot defaultTraitSlot = Enum.GetValues<PositionSlot>()
+            .OrderByDescending(sl => _player.GetPos(sl))
+            .FirstOrDefault();
+        PositionSlot activeTraitSlot = _traitTargetSlot ?? defaultTraitSlot;
+        var slotRoles = RoleCatalog.ForSlot(activeTraitSlot).ToList();
+        RoleDefinition activeTraitRole = (!string.IsNullOrEmpty(_traitTargetRoleKey)
+            ? slotRoles.FirstOrDefault(r => r.UniqueKey == _traitTargetRoleKey)
+            : null) ?? RoleEvaluator.BestRoleForSlot(_player, activeTraitSlot);
+        _traitTargetSlot = activeTraitSlot;
+        _traitTargetRoleKey = activeTraitRole.UniqueKey;
+        TacticalPresetKind activeTraitPreset = _traitTargetPreset ?? _state.SelectedPreset;
+        _traitTargetPreset = activeTraitPreset;
+
+        var posOptions = Enum.GetValues<PositionSlot>()
+            .OrderByDescending(sl => _player.GetPos(sl))
+            .ThenBy(sl => (int)sl)
+            .ToArray();
+        var traitPosCombo = new ComboBox
+        {
+            ItemsSource = posOptions,
+            SelectedItem = activeTraitSlot,
+            Width = 175,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PositionSlot>((sl, _) =>
+            {
+                int fam = _player.GetPos(sl);
+                string famTag = fam >= 18 ? (vi ? "Tự nhiên" : "Natural") : fam >= 14 ? (vi ? "Quen" : "Accomp.") : (vi ? "Lạ" : "Unfam.");
+                return new TextBlock
+                {
+                    Text = $"{EnumCatalog.ShortPosCode(sl)} · {fam} ({famTag})",
+                    FontSize = 12,
+                    Foreground = fam >= 18 ? OriginTheme.AccentEmerald : (fam >= 14 ? OriginTheme.AccentCyan : OriginTheme.TextSecondary),
+                };
+            }),
+        };
+
+        var traitRoleCombo = new ComboBox
+        {
+            Width = 305,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RoleDefinition>((r, _) =>
+            {
+                if (r is null) return new TextBlock();
+                double sc = RoleEvaluator.ScoreForSlot(_player, _traitTargetSlot ?? activeTraitSlot, r);
+                return new TextBlock
+                {
+                    Text = $"{r.DisplayName(vi)} · {sc:0.0} ({RoleEvaluator.GradeOf(sc)})",
+                    FontSize = 12,
+                };
+            }),
+        };
+
+        var presetItems = TacticalPresets.OfficialTen
+            .Select(p => (Kind: p.Kind, En: p.NameEn, Vi: p.NameVi))
+            .Append((Kind: TacticalPresetKind.Balanced, En: "Balanced", Vi: "Cân bằng"))
+            .ToArray();
+        var traitPresetCombo = new ComboBox
+        {
+            ItemsSource = presetItems,
+            SelectedItem = presetItems.FirstOrDefault(x => x.Kind == activeTraitPreset),
+            Width = 185,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<(TacticalPresetKind Kind, string En, string Vi)>((x, _) =>
+                new TextBlock { Text = vi ? x.Vi : x.En, FontSize = 12 }),
+        };
+
+        var categoryOptions = new (int Idx, TraitCategory? Cat, string En, string Vi)[]
+        {
+            (0, null, "All Categories (48)", "Tất cả nhóm (48)"),
+            (1, TraitCategory.Movement, "Movement & Positioning", "Di chuyển & Vị trí"),
+            (2, TraitCategory.Finishing, "Finishing", "Dứt điểm"),
+            (3, TraitCategory.Passing, "Passing & Tempo", "Chuyền & Nhịp độ"),
+            (4, TraitCategory.DribblingAndWide, "Dribbling & Carrying", "Rê dắt & Chạy cánh"),
+            (5, TraitCategory.Defending, "Defending", "Phòng ngự"),
+            (6, TraitCategory.MentalAndSetPiece, "Mental & Set Pieces", "Tâm lý & Cố định"),
+        };
+        var traitCatCombo = new ComboBox
+        {
+            ItemsSource = categoryOptions,
+            SelectedItem = categoryOptions[Math.Clamp(_traitCategoryIndex, 0, categoryOptions.Length - 1)],
+            Width = 178,
+            Height = 30,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<(int Idx, TraitCategory? Cat, string En, string Vi)>((c, _) =>
+                new TextBlock { Text = vi ? c.Vi : c.En, FontSize = 12 }),
+        };
+
+        var traitsSearch = new TextBox
+        {
+            Text = _traitSearchText,
+            Watermark = Loc.T("Search trait name or reason…", "Tìm tên tuyệt kỹ / lý do…"),
+            Width = 220,
+            Height = 30,
+        };
+
+        var filterChipsWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var traitsAuditBanner = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(10, 7),
+        };
+        var traitsAuditText = new TextBlock { FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap };
+        traitsAuditBanner.Child = traitsAuditText;
+
+        var suggestTopBtn = new Button { Content = Loc.T("Add Top 4 Fitting", "+ Gợi ý Top 4 hợp"), Classes = { "chip" }, Height = 28 };
+        var removeConflictsBtn = new Button { Content = Loc.T("Remove Conflicts", "Gỡ xung đột"), Classes = { "chip" }, Height = 28 };
+        var clearTraitsBtn = new Button { Content = Loc.T("Clear All", "Bỏ chọn hết"), Classes = { "chip" }, Height = 28 };
         var traitCountBadge = OriginTheme.Pill($"{EnumCatalog.AllTraits.Count(t => (_player.Traits & t) == t)} / {EnumCatalog.AllTraits.Count}", OriginTheme.AccentCyan, 11.5);
         var traitsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        var traitItems = new List<(Border Card, CheckBox Box, TraitFlag Flag, string En, string Vi)>();
 
-        void RefreshTraitFilter()
+        bool updatingTraitSelectors = false;
+        IReadOnlyList<TraitRecommendation> currentRecs = [];
+
+        void RebuildRoleDropdown(PositionSlot slot)
         {
-            string q = traitsSearch.Text?.Trim() ?? "";
-            bool onlyOwned = ownedOnlyCheck.IsChecked == true;
-            int ownedCount = 0;
-            Color emColor = OriginTheme.AccentEmerald.Color;
-            foreach (var (card, box, flag, en, vn) in traitItems)
+            updatingTraitSelectors = true;
+            try
             {
-                bool has = (_player.Traits & flag) == flag;
-                if (has) ownedCount++;
-                card.Background = has ? new SolidColorBrush(emColor, 0.14) : OriginTheme.SurfaceBg;
-                card.BorderBrush = has ? OriginTheme.AccentEmerald : OriginTheme.BorderSubtle;
-                box.FontWeight = has ? FontWeight.SemiBold : FontWeight.Normal;
-                box.Foreground = has ? OriginTheme.TextPrimary : OriginTheme.TextSecondary;
-                bool match = (string.IsNullOrEmpty(q) || en.Contains(q, StringComparison.OrdinalIgnoreCase) || vn.Contains(q, StringComparison.OrdinalIgnoreCase))
-                             && (!onlyOwned || has);
-                card.IsVisible = match;
+                var roles = RoleCatalog.ForSlot(slot).ToArray();
+                traitRoleCombo.ItemsSource = roles;
+                var bestRole = (!string.IsNullOrEmpty(_traitTargetRoleKey)
+                    ? roles.FirstOrDefault(r => r.UniqueKey == _traitTargetRoleKey)
+                    : null) ?? RoleEvaluator.BestRoleForSlot(_player, slot);
+                _traitTargetRoleKey = bestRole.UniqueKey;
+                traitRoleCombo.SelectedItem = bestRole;
             }
-            if (traitCountBadge.Child is TextBlock tb)
-                tb.Text = Loc.T($"{ownedCount} / {EnumCatalog.AllTraits.Count} active", $"{ownedCount} / {EnumCatalog.AllTraits.Count} đang sở hữu");
+            finally
+            {
+                updatingTraitSelectors = false;
+            }
         }
 
-        foreach (TraitFlag tf in EnumCatalog.AllTraits)
+        void RenderTraitWorkbench()
         {
-            var (en, vn) = EnumCatalog.TraitName(tf);
-            var cb = new CheckBox
+            PositionSlot curSlot = _traitTargetSlot ?? defaultTraitSlot;
+            var curRoles = RoleCatalog.ForSlot(curSlot);
+            RoleDefinition curRole = curRoles.FirstOrDefault(r => r.UniqueKey == _traitTargetRoleKey) ?? RoleEvaluator.BestRoleForSlot(_player, curSlot);
+            TacticalPresetKind curPreset = _traitTargetPreset ?? _state.SelectedPreset;
+
+            currentRecs = TraitFitEngine.EvaluateAllTraits(_player, curSlot, curRole, curPreset);
+            int totalFit = currentRecs.Count(r => r.Fit == TraitFitLevel.Synergistic);
+            int totalCon = currentRecs.Count(r => r.Fit == TraitFitLevel.Conflict);
+            int totalNeu = currentRecs.Count(r => r.Fit == TraitFitLevel.Neutral);
+            int totalOwned = currentRecs.Count(r => r.IsOwned);
+            int ownedFit = currentRecs.Count(r => r.IsOwned && r.Fit == TraitFitLevel.Synergistic);
+            int ownedNeu = currentRecs.Count(r => r.IsOwned && r.Fit == TraitFitLevel.Neutral);
+            int ownedCon = currentRecs.Count(r => r.IsOwned && r.Fit == TraitFitLevel.Conflict);
+
+            if (traitCountBadge.Child is TextBlock tb)
+                tb.Text = Loc.T($"{totalOwned} / {EnumCatalog.AllTraits.Count} active", $"{totalOwned} / {EnumCatalog.AllTraits.Count} đang sở hữu");
+
+            removeConflictsBtn.IsEnabled = ownedCon > 0;
+            removeConflictsBtn.Content = ownedCon > 0
+                ? Loc.T($"Remove {ownedCon} Conflict(s)", $"Gỡ {ownedCon} xung đột")
+                : Loc.T("No Conflicts", "Không có xung đột");
+
+            string presetLabel = vi
+                ? (presetItems.FirstOrDefault(p => p.Kind == curPreset).Vi ?? curPreset.ToString())
+                : (presetItems.FirstOrDefault(p => p.Kind == curPreset).En ?? curPreset.ToString());
+            traitsAuditText.Text = Loc.T(
+                $"Target: {EnumCatalog.ShortPosCode(curSlot)} · {curRole.DisplayName(false)} ({presetLabel}) — Owned: {totalOwned}/48 ({ownedFit} fitting · {ownedNeu} neutral · {ownedCon} conflicting)",
+                $"Đang đánh giá cho {EnumCatalog.ShortPosCode(curSlot)} · {curRole.DisplayName(true)} ({presetLabel}) — Đang sở hữu: {totalOwned}/48 ({ownedFit} hợp vai trò · {ownedNeu} trung tính · {ownedCon} không hợp)");
+
+            // Filter Chips
+            filterChipsWrap.Children.Clear();
+            var chipDefs = new (string Key, string Label, IBrush Accent)[]
             {
-                Content = vi ? vn : en,
-                IsChecked = (_player.Traits & tf) == tf,
-                FontSize = 11.5,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
+                ("all", Loc.T($"All ({currentRecs.Count})", $"Tất cả ({currentRecs.Count})"), OriginTheme.AccentCyan),
+                ("fit", Loc.T($"Fitting ({totalFit})", $"✓ Hợp vai trò ({totalFit})"), OriginTheme.AccentEmerald),
+                ("conflict", Loc.T($"Not Fitting ({totalCon})", $"✕ Không hợp ({totalCon})"), OriginTheme.AccentRed),
+                ("neutral", Loc.T($"Neutral ({totalNeu})", $"• Trung tính ({totalNeu})"), OriginTheme.TextSecondary),
+                ("owned", Loc.T($"Owned ({totalOwned})", $"★ Đang sở hữu ({totalOwned})"), OriginTheme.AccentAmber),
             };
-            var card = new Border
+            foreach (var (key, lbl, acc) in chipDefs)
             {
-                Width = 256,
-                CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 5),
-                Child = cb,
-            };
-            TraitFlag captured = tf;
-            cb.IsCheckedChanged += (_, _) =>
+                bool active = _traitFitFilter == key;
+                Color accCol = ((SolidColorBrush)acc).Color;
+                var chipBtn = new Button
+                {
+                    Content = lbl,
+                    Height = 28,
+                    Padding = new Thickness(10, 4),
+                    CornerRadius = new CornerRadius(14),
+                    FontSize = 11.5,
+                    FontWeight = active ? FontWeight.Bold : FontWeight.Medium,
+                    Foreground = active ? acc : OriginTheme.TextSecondary,
+                    Background = active ? new SolidColorBrush(accCol, 0.16) : OriginTheme.SurfaceBg,
+                    BorderBrush = active ? acc : OriginTheme.BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                };
+                string capturedKey = key;
+                chipBtn.Click += (_, _) =>
+                {
+                    _traitFitFilter = capturedKey;
+                    RenderTraitWorkbench();
+                };
+                filterChipsWrap.Children.Add(chipBtn);
+            }
+
+            string q = (_traitSearchText ?? "").Trim();
+            TraitCategory? selectedCat = categoryOptions[Math.Clamp(_traitCategoryIndex, 0, categoryOptions.Length - 1)].Cat;
+
+            traitsWrap.Children.Clear();
+            Color emColor = OriginTheme.AccentEmerald.Color;
+            Color redColor = OriginTheme.AccentRed.Color;
+            Color cyanColor = OriginTheme.AccentCyan.Color;
+
+            foreach (var rec in currentRecs)
             {
-                TraitFlag next = cb.IsChecked == true ? (_player.Traits | captured) : (_player.Traits & ~captured);
-                if (_state.LiveSession is not null)
-                    _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
-                else
-                    _player.Traits = next;
-                RefreshTraitFilter();
-            };
-            traitItems.Add((card, cb, captured, en, vn));
-            traitsWrap.Children.Add(card);
+                bool matchesFit = _traitFitFilter switch
+                {
+                    "fit" => rec.Fit == TraitFitLevel.Synergistic,
+                    "conflict" => rec.Fit == TraitFitLevel.Conflict,
+                    "neutral" => rec.Fit == TraitFitLevel.Neutral,
+                    "owned" => rec.IsOwned,
+                    _ => true,
+                };
+                if (!matchesFit) continue;
+                if (selectedCat.HasValue && rec.Category != selectedCat.Value) continue;
+                if (!string.IsNullOrEmpty(q))
+                {
+                    bool hit = rec.NameEn.Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || rec.NameVi.Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || rec.ReasonEn.Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || rec.ReasonVi.Contains(q, StringComparison.OrdinalIgnoreCase);
+                    if (!hit) continue;
+                }
+
+                IBrush fitBrush = rec.Fit switch
+                {
+                    TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
+                    TraitFitLevel.Conflict => OriginTheme.AccentRed,
+                    _ => OriginTheme.TextMuted,
+                };
+                string fitText = rec.Fit switch
+                {
+                    TraitFitLevel.Synergistic => Loc.T("Fits", "Hợp"),
+                    TraitFitLevel.Conflict => Loc.T("Conflict", "Không hợp"),
+                    _ => Loc.T("Neutral", "Trung tính"),
+                };
+                var fitPill = OriginTheme.Pill(fitText, fitBrush, 10.5);
+
+                var cb = new CheckBox
+                {
+                    Content = vi ? rec.NameVi : rec.NameEn,
+                    IsChecked = rec.IsOwned,
+                    FontSize = 12,
+                    FontWeight = rec.IsOwned ? FontWeight.SemiBold : FontWeight.Normal,
+                    Foreground = rec.IsOwned ? OriginTheme.TextPrimary : OriginTheme.TextSecondary,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                };
+                TraitFlag capturedTrait = rec.Trait;
+                cb.IsCheckedChanged += (_, _) =>
+                {
+                    TraitFlag next = cb.IsChecked == true ? (_player.Traits | capturedTrait) : (_player.Traits & ~capturedTrait);
+                    if (_state.LiveSession is not null) _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
+                    else _player.Traits = next;
+                    RenderTraitWorkbench();
+                };
+
+                var topRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { cb } };
+                Grid.SetColumn(fitPill, 1);
+                topRow.Children.Add(fitPill);
+
+                string detailTxt = vi ? rec.ReasonVi : rec.ReasonEn;
+                string? attrHint = vi ? rec.AttrNoteVi : rec.AttrNoteEn;
+                if (!string.IsNullOrEmpty(attrHint))
+                    detailTxt += $" · {attrHint}";
+
+                var cardStack = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        topRow,
+                        new TextBlock
+                        {
+                            Text = detailTxt,
+                            FontSize = 11,
+                            Foreground = OriginTheme.TextMuted,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    },
+                };
+
+                if (rec.ClashesWithOwned is TraitFlag partner)
+                {
+                    var (pEn, pVi) = EnumCatalog.TraitName(partner);
+                    cardStack.Children.Add(new TextBlock
+                    {
+                        Text = Loc.T($"⚠ Conflicts with owned: {pEn}", $"⚠ Ngược với trait đang có: {pVi}"),
+                        FontSize = 10.5,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = OriginTheme.AccentAmber,
+                        TextWrapping = TextWrapping.Wrap,
+                    });
+                }
+
+                IBrush cardBg = rec.IsOwned
+                    ? rec.Fit switch
+                    {
+                        TraitFitLevel.Synergistic => new SolidColorBrush(emColor, 0.16),
+                        TraitFitLevel.Conflict => new SolidColorBrush(redColor, 0.16),
+                        _ => new SolidColorBrush(cyanColor, 0.12),
+                    }
+                    : rec.Fit switch
+                    {
+                        TraitFitLevel.Synergistic => new SolidColorBrush(emColor, 0.045),
+                        TraitFitLevel.Conflict => new SolidColorBrush(redColor, 0.03),
+                        _ => OriginTheme.SurfaceBg,
+                    };
+
+                IBrush cardBorder = rec.IsOwned
+                    ? rec.Fit switch
+                    {
+                        TraitFitLevel.Synergistic => OriginTheme.AccentEmerald,
+                        TraitFitLevel.Conflict => OriginTheme.AccentRed,
+                        _ => OriginTheme.AccentCyan,
+                    }
+                    : rec.Fit switch
+                    {
+                        TraitFitLevel.Synergistic => new SolidColorBrush(emColor, 0.42),
+                        TraitFitLevel.Conflict => new SolidColorBrush(redColor, 0.25),
+                        _ => OriginTheme.BorderSubtle,
+                    };
+
+                traitsWrap.Children.Add(new Border
+                {
+                    Width = 318,
+                    CornerRadius = new CornerRadius(8),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 8),
+                    Background = cardBg,
+                    BorderBrush = cardBorder,
+                    Opacity = !rec.IsOwned && rec.Fit == TraitFitLevel.Conflict ? 0.82 : 1.0,
+                    Child = cardStack,
+                });
+            }
+
+            if (traitsWrap.Children.Count == 0)
+            {
+                traitsWrap.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("No traits match the current filters.", "Không có tuyệt kỹ nào khớp bộ lọc hiện tại."),
+                    FontSize = 12.5,
+                    Foreground = OriginTheme.TextMuted,
+                    Margin = new Thickness(4, 12),
+                });
+            }
         }
+
+        traitPosCombo.SelectionChanged += (_, _) =>
+        {
+            if (updatingTraitSelectors || traitPosCombo.SelectedItem is not PositionSlot sl) return;
+            _traitTargetSlot = sl;
+            _traitTargetRoleKey = null;
+            RebuildRoleDropdown(sl);
+            RenderTraitWorkbench();
+        };
+        traitRoleCombo.SelectionChanged += (_, _) =>
+        {
+            if (updatingTraitSelectors || traitRoleCombo.SelectedItem is not RoleDefinition r) return;
+            _traitTargetRoleKey = r.UniqueKey;
+            RenderTraitWorkbench();
+        };
+        traitPresetCombo.SelectionChanged += (_, _) =>
+        {
+            if (updatingTraitSelectors || traitPresetCombo.SelectedItem is not ValueTuple<TacticalPresetKind, string, string> sel) return;
+            _traitTargetPreset = sel.Item1;
+            RenderTraitWorkbench();
+        };
+        traitCatCombo.SelectionChanged += (_, _) =>
+        {
+            if (traitCatCombo.SelectedItem is ValueTuple<int, TraitCategory?, string, string> sel)
+            {
+                _traitCategoryIndex = sel.Item1;
+                RenderTraitWorkbench();
+            }
+        };
+        traitsSearch.TextChanged += (_, _) =>
+        {
+            _traitSearchText = traitsSearch.Text ?? "";
+            RenderTraitWorkbench();
+        };
+
+        suggestTopBtn.Click += (_, _) =>
+        {
+            TraitFlag next = _player.Traits;
+            int added = 0;
+            foreach (var rec in currentRecs.Where(r => !r.IsOwned && r.Fit == TraitFitLevel.Synergistic && r.ClashesWithOwned is null))
+            {
+                bool clashesNew = TraitFitEngine.MutuallyExclusivePartners(rec.Trait).Any(p => (next & p) == p);
+                if (clashesNew) continue;
+                next |= rec.Trait;
+                added++;
+                if (added >= 4) break;
+            }
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
+            else _player.Traits = next;
+            RenderTraitWorkbench();
+            _state.NotifyToast(added > 0
+                ? Loc.T($"Added {added} fitting trait(s) for this role.", $"Đã thêm {added} tuyệt kỹ hợp vai trò đang chọn.")
+                : Loc.T("No additional non-conflicting fitting traits to add.", "Không còn tuyệt kỹ hợp nào chưa chọn."));
+        };
+
+        removeConflictsBtn.Click += (_, _) =>
+        {
+            TraitFlag next = _player.Traits;
+            int removed = 0;
+            foreach (var rec in currentRecs.Where(r => r.IsOwned && r.Fit == TraitFitLevel.Conflict))
+            {
+                next &= ~rec.Trait;
+                removed++;
+            }
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, next);
+            else _player.Traits = next;
+            RenderTraitWorkbench();
+            _state.NotifyToast(Loc.T($"Removed {removed} conflicting trait(s).", $"Đã gỡ {removed} tuyệt kỹ không hợp vai trò."));
+        };
+
         clearTraitsBtn.Click += (_, _) =>
         {
             if (_state.LiveSession is not null)
                 _state.LiveSession.WritePlayerTraits(_player, _state.Ledger, TraitFlag.None);
             else
                 _player.Traits = TraitFlag.None;
-            foreach (var (_, box, _, _, _) in traitItems) box.IsChecked = false;
-            RefreshTraitFilter();
+            RenderTraitWorkbench();
             _state.NotifyToast(Loc.T("Cleared all traits.", "Đã bỏ chọn toàn bộ tuyệt kỹ."));
         };
-        traitsSearch.TextChanged += (_, _) => RefreshTraitFilter();
-        ownedOnlyCheck.IsCheckedChanged += (_, _) => RefreshTraitFilter();
-        RefreshTraitFilter();
+
+        RebuildRoleDropdown(activeTraitSlot);
+        RenderTraitWorkbench();
+
+        var traitContextRow = new WrapPanel
+        {
+            ItemSpacing = 12,
+            LineSpacing = 8,
+            Children =
+            {
+                LabeledBox(Loc.T("Target Position", "Vị trí lọc"), traitPosCombo),
+                LabeledBox(Loc.T("Specific Role (98 FM27 Roles)", "Vai trò cụ thể"), traitRoleCombo),
+                LabeledBox(Loc.T("Tactical Style", "Lối đá"), traitPresetCombo),
+            },
+        };
 
         // Top 5 Roles (MetricBar gauges matching DNA radar height) + Notes
         var topRolesList = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
@@ -1702,7 +2082,10 @@ public sealed class PlayerProfileEditorView : UserControl
             Spacing = 10,
             Children =
             {
-                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { traitsSearch, ownedOnlyCheck, traitCountBadge, clearTraitsBtn } },
+                traitContextRow,
+                filterChipsWrap,
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { traitCatCombo, traitsSearch, traitCountBadge, suggestTopBtn, removeConflictsBtn, clearTraitsBtn } },
+                traitsAuditBanner,
                 traitsWrap,
             },
         };
