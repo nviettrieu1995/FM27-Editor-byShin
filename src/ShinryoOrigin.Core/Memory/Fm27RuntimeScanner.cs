@@ -720,10 +720,12 @@ public static class Fm27AutoCalibrator
                 contractTeamOff = FindPointerToVtableInBufs(mem, contracts, 0x08, 0x40, teamVt.VtableAddress);
                 uint wageOff = FindWageOffset(contracts);
                 uint expOff = FindPackedDateOffset(contracts, 0x20, 0x70, 2025, 2038);
+                uint squadNumOff = FindContractSquadNumberOffset(contracts, expOff);
                 cNode["owner"] = "0x8";
                 cNode["team"] = $"0x{contractTeamOff:X}";
                 cNode["wage"] = $"0x{wageOff:X}";
                 cNode["expiryDate"] = $"0x{expOff:X}";
+                cNode["squadNumber"] = $"0x{squadNumOff:X}";
 
                 if (contractTeamOff > 0 && clubVt is not null)
                 {
@@ -1147,6 +1149,33 @@ public static class Fm27AutoCalibrator
             {
                 double score = ok * 10.0 + distinct.Count;
                 if (score > bestScore) { bestScore = score; bestOff = off; }
+            }
+        }
+        return (uint)bestOff;
+    }
+
+    static uint FindContractSquadNumberOffset(IReadOnlyList<byte[]> contracts, uint expOff)
+    {
+        if (expOff == 0) return 0;
+        int start = (int)expOff + 0x10;
+        int end = (int)expOff + 0x1A;
+        int bestOff = 0;
+        int bestDistinct = 0;
+        for (int off = start; off <= end; off++)
+        {
+            if (contracts.Any(cb => off >= cb.Length)) continue;
+            int valid = 0;
+            var distinct = new HashSet<byte>();
+            foreach (var cb in contracts)
+            {
+                byte v = cb[off];
+                if (v == 0 || v == 255) { valid++; continue; }
+                if (v is >= 1 and <= 99) { valid++; distinct.Add(v); }
+            }
+            if (valid >= contracts.Count * 8 / 10 && distinct.Count >= 8 && distinct.Count > bestDistinct)
+            {
+                bestDistinct = distinct.Count;
+                bestOff = off;
             }
         }
         return (uint)bestOff;

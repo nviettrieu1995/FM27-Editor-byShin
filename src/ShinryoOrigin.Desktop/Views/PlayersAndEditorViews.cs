@@ -372,6 +372,7 @@ public sealed class PlayerProfileEditorView : UserControl
     readonly WorkspaceState _state;
     readonly PlayerEntity _player;
     readonly TextBlock _statusLabel = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
+    int _selectedTabIndex;
 
     public PlayerProfileEditorView(WorkspaceState state, PlayerEntity player)
     {
@@ -423,19 +424,23 @@ public sealed class PlayerProfileEditorView : UserControl
         var secondaryRoleAttrs = topRoles.Count > 0 ? topRoles[0].Role.Secondary.ToHashSet() : new HashSet<Attr>();
         bool isGk = _player.GetPos(PositionSlot.Goalkeeper) >= 15;
 
-        // Attributes columns (Technical/GK, Mental, Physical + separated Hidden)
-        var attrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 12 };
+        var attrSyncCallbacks = new Dictionary<Attr, List<Action<byte>>>();
+        bool syncingAttr = false;
+        Action? refreshPersonalityUi = null;
 
-        Control BuildAttrRow(Attr a, int rowIdx)
+        Control BuildCompactRatingRow(
+            string displayLabel,
+            int initVal,
+            bool lowerIsBetter,
+            int rowIdx,
+            bool isPrimary,
+            bool isSecondary,
+            Action<byte> onCommit,
+            out Action<byte> updateVisual,
+            Func<int>? currentValGetter = null)
         {
-            bool lowerIsBetter = a is Attr.InjuryProneness or Attr.Dirtiness;
-            bool isPrimary = primaryRoleAttrs.Contains(a);
-            bool isSecondary = !isPrimary && secondaryRoleAttrs.Contains(a);
-            var (en, vn) = EnumCatalog.AttrName(a);
-            string displayLabel = (vi ? vn : en) + (lowerIsBetter ? " ↓" : "");
-
-            int initVal = _player.GetAttr(a);
             var st = OriginTheme.AttrStyle(initVal, lowerIsBetter);
+            int latestVal = Math.Clamp(initVal, 1, 20);
 
             var roleDot = new Ellipse
             {
@@ -465,14 +470,14 @@ public sealed class PlayerProfileEditorView : UserControl
 
             var miniBarHost = new ContentControl
             {
-                Content = new MetricBar(initVal, 20, st.Text) { Width = 44, Height = 4 },
+                Content = new MetricBar(latestVal, 20, st.Text) { Width = 44, Height = 4 },
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
             };
 
             var numBox = new TextBox
             {
-                Text = initVal.ToString(),
+                Text = latestVal.ToString(),
                 MinHeight = 0,
                 MinWidth = 0,
                 Height = 22,
@@ -501,20 +506,24 @@ public sealed class PlayerProfileEditorView : UserControl
                 Child = numBox,
             };
 
-            Attr captured = a;
-            void CommitValue(byte v)
+            void ApplyVisual(byte v)
             {
-                var nextSt = OriginTheme.AttrStyle(v, lowerIsBetter);
-                numBox.Text = v.ToString();
+                latestVal = Math.Clamp((int)v, 1, 20);
+                var nextSt = OriginTheme.AttrStyle(latestVal, lowerIsBetter);
+                numBox.Text = latestVal.ToString();
                 numBox.Foreground = nextSt.Text;
                 numBox.FontWeight = nextSt.Weight;
                 numBadge.Background = nextSt.Fill;
                 numBadge.BorderBrush = nextSt.Border;
-                miniBarHost.Content = new MetricBar(v, 20, nextSt.Text) { Width = 44, Height = 4 };
-                if (_state.LiveSession is not null)
-                    _state.LiveSession.WritePlayerField(_player, _state.Ledger, captured, v);
-                else
-                    _player.SetAttr(captured, v);
+                miniBarHost.Content = new MetricBar(latestVal, 20, nextSt.Text) { Width = 44, Height = 4 };
+            }
+            updateVisual = ApplyVisual;
+
+            void CommitValue(byte v)
+            {
+                byte clamped = Math.Clamp(v, (byte)1, (byte)20);
+                ApplyVisual(clamped);
+                onCommit(clamped);
             }
 
             void ParseAndCommitText()
@@ -522,12 +531,13 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (int.TryParse(numBox.Text?.Trim(), out int parsed))
                     CommitValue((byte)Math.Clamp(parsed, 1, 20));
                 else
-                    numBox.Text = _player.GetAttr(captured).ToString();
+                    numBox.Text = (currentValGetter?.Invoke() ?? latestVal).ToString();
             }
 
             numBox.LostFocus += (_, _) => ParseAndCommitText();
             numBox.KeyDown += (_, e) =>
             {
+                int cur = currentValGetter?.Invoke() ?? latestVal;
                 if (e.Key == Key.Enter)
                 {
                     ParseAndCommitText();
@@ -535,12 +545,12 @@ public sealed class PlayerProfileEditorView : UserControl
                 }
                 else if (e.Key == Key.Up)
                 {
-                    CommitValue((byte)Math.Min(20, _player.GetAttr(captured) + 1));
+                    CommitValue((byte)Math.Min(20, cur + 1));
                     e.Handled = true;
                 }
                 else if (e.Key == Key.Down)
                 {
-                    CommitValue((byte)Math.Max(1, _player.GetAttr(captured) - 1));
+                    CommitValue((byte)Math.Max(1, cur - 1));
                     e.Handled = true;
                 }
             };
@@ -566,6 +576,60 @@ public sealed class PlayerProfileEditorView : UserControl
                     : Brushes.Transparent,
                 Child = row,
             };
+        }
+
+        // Attributes columns (Technical/GK, Mental, Physical + separated Hidden)
+        var attrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 12 };
+
+        Control BuildAttrRow(Attr a, int rowIdx, bool highlightAsDriver = false)
+        {
+            bool lowerIsBetter = a is Attr.InjuryProneness or Attr.Dirtiness;
+            bool isPrimary = highlightAsDriver || primaryRoleAttrs.Contains(a);
+            bool isSecondary = !isPrimary && secondaryRoleAttrs.Contains(a);
+            var (en, vn) = EnumCatalog.AttrName(a);
+            string displayLabel = (vi ? vn : en) + (lowerIsBetter ? " ↓" : "");
+            Attr captured = a;
+
+            var row = BuildCompactRatingRow(
+                displayLabel,
+                _player.GetAttr(captured),
+                lowerIsBetter,
+                rowIdx,
+                isPrimary,
+                isSecondary,
+                v =>
+                {
+                    if (syncingAttr) return;
+                    syncingAttr = true;
+                    try
+                    {
+                        if (_state.LiveSession is not null)
+                            _state.LiveSession.WritePlayerField(_player, _state.Ledger, captured, v);
+                        else
+                            _player.SetAttr(captured, v);
+
+                        if (attrSyncCallbacks.TryGetValue(captured, out var list))
+                        {
+                            foreach (var cb in list) cb(v);
+                        }
+                        if (captured is Attr.Determination or Attr.Leadership)
+                            refreshPersonalityUi?.Invoke();
+                    }
+                    finally
+                    {
+                        syncingAttr = false;
+                    }
+                },
+                out var updateVisual,
+                () => _player.GetAttr(captured));
+
+            if (!attrSyncCallbacks.TryGetValue(captured, out var listeners))
+            {
+                listeners = [];
+                attrSyncCallbacks[captured] = listeners;
+            }
+            listeners.Add(updateVisual);
+            return row;
         }
 
         Control AttrGroupCard(string title, IEnumerable<Attr> attrs, Action<StackPanel>? appendExtra = null)
@@ -861,7 +925,10 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (posNud.Value is decimal d)
                 {
                     byte v = (byte)Math.Clamp((int)d, 1, 20);
-                    _player.Positions[(int)capturedSlot] = v;
+                    if (_state.LiveSession is not null)
+                        _state.LiveSession.WritePlayerPosition(_player, _state.Ledger, capturedSlot, v);
+                    else
+                        _player.Positions[(int)capturedSlot] = v;
                     RefreshPosPill(v);
                     posMap.SetPlayer(_player);
                     RefreshNaturalSummary();
@@ -884,7 +951,10 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             foreach (var sl in slots)
             {
-                _player.Positions[(int)sl] = 20;
+                if (_state.LiveSession is not null)
+                    _state.LiveSession.WritePlayerPosition(_player, _state.Ledger, sl, 20);
+                else
+                    _player.Positions[(int)sl] = 20;
                 var match = posNuds.FirstOrDefault(x => x.Slot == sl);
                 if (match.Nud is not null) match.Nud.Value = 20;
             }
@@ -928,14 +998,24 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(posRightCard, 1);
         posSplit.Children.Add(posRightCard);
 
-        // Bio, Contract & 8 Hidden Personality tab
-        var archBadgeHost = new ContentControl();
-        void RefreshArchetype()
+        string clubShort = _player.ClubName.Length >= 3 ? _player.ClubName[..3].ToUpperInvariant() : _player.ClubName.ToUpperInvariant();
+
+        // Bio, Full FM27 Contract & Personality (Hidden 8 + Determination + Leadership) tab
+        var persCardHeaderHost = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+        var kpiPersHost = new ContentControl();
+        var archBadgeHost = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+
+        void RefreshAllPersonalityIndicators()
         {
             var arch = PersonalityClassifier.Classify(_player);
-            archBadgeHost.Content = OriginTheme.Pill(vi ? arch.NameVi : arch.NameEn, new SolidColorBrush(Color.Parse(arch.TierColorHex)), 12.5);
+            var tierBrush = new SolidColorBrush(Color.Parse(arch.TierColorHex));
+            string archLabel = vi ? arch.NameVi : arch.NameEn;
+            persCardHeaderHost.Content = OriginTheme.Pill(archLabel, tierBrush, 11.5);
+            archBadgeHost.Content = OriginTheme.Pill(archLabel, tierBrush, 12.5);
+            kpiPersHost.Content = OriginTheme.KpiTile(Loc.T("Personality", "Tính cách"), archLabel, tierBrush);
         }
-        RefreshArchetype();
+        refreshPersonalityUi = RefreshAllPersonalityIndicators;
+        RefreshAllPersonalityIndicators();
 
         static string PersonalityLabel(PersonalityTrait pt, bool isVi) => pt switch
         {
@@ -951,117 +1031,632 @@ public sealed class PlayerProfileEditorView : UserControl
         };
 
         var persPanel = new StackPanel { Spacing = 8 };
-        persPanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = Loc.T("Personality Archetype:", "Tính cách tổng thể:"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary }, archBadgeHost } });
+        persPanel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Calculated Personality:", "Tính cách tổng thể:"), FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary },
+                archBadgeHost,
+            },
+        });
+        persPanel.Children.Add(OriginTheme.SectionDivider());
+        persPanel.Children.Add(new TextBlock
+        {
+            Text = Loc.T("MENTAL DRIVERS · SYNCED WITH CA/PA TAB", "CHỈ SỐ TÁC ĐỘNG · ĐỒNG BỘ 2 CHIỀU VỚI CA/PA"),
+            FontSize = 10,
+            FontWeight = FontWeight.Bold,
+            LetterSpacing = 0.7,
+            Foreground = OriginTheme.AccentCyan,
+        });
+        persPanel.Children.Add(BuildAttrRow(Attr.Determination, 0, highlightAsDriver: true));
+        persPanel.Children.Add(BuildAttrRow(Attr.Leadership, 1, highlightAsDriver: true));
+        persPanel.Children.Add(new TextBlock
+        {
+            Text = Loc.T(
+                "Determination & Leadership shape FM personalities (Leader / Born Leader / Driven) and sync bidirectionally with the Attributes tab.",
+                "Quyết tâm & Thủ lĩnh ảnh hưởng trực tiếp tới tính cách (Thủ lĩnh / Bẩm sinh / Khát vọng) và đồng bộ hai chiều với tab Chỉ số & CA/PA."),
+            FontSize = 11,
+            Foreground = OriginTheme.TextMuted,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(4, 0, 4, 2),
+        });
+        persPanel.Children.Add(OriginTheme.SectionDivider());
+        persPanel.Children.Add(new TextBlock
+        {
+            Text = Loc.T("8 HIDDEN PERSONALITY TRAITS · ↓ LOWER = BETTER", "8 CHỈ SỐ TÍNH CÁCH ẨN · ↓ THẤP = TỐT"),
+            FontSize = 10,
+            FontWeight = FontWeight.Bold,
+            LetterSpacing = 0.7,
+            Foreground = OriginTheme.TextMuted,
+        });
+
+        int ptRowIdx = 0;
         foreach (PersonalityTrait pt in Enum.GetValues<PersonalityTrait>())
         {
-            int initPt = _player.Personality[(int)pt];
-            IBrush BarColorFor(int v, PersonalityTrait trait) => trait == PersonalityTrait.Controversy
-                ? (v <= 6 ? OriginTheme.AccentEmerald : v <= 12 ? OriginTheme.AccentAmber : OriginTheme.AccentRed)
-                : OriginTheme.AttrBrush(v);
-
-            var ptBarHost = new ContentControl { Content = new MetricBar(initPt, 20, BarColorFor(initPt, pt)) { Height = 7 }, VerticalAlignment = VerticalAlignment.Center };
-            var ptNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = initPt, FormatString = "0", Width = 56, Height = 26, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2) };
+            bool lowerIsBetter = pt == PersonalityTrait.Controversy;
+            string lbl = PersonalityLabel(pt, vi) + (lowerIsBetter ? " ↓" : "");
             PersonalityTrait capturedPt = pt;
-            ptNud.ValueChanged += (_, _) =>
-            {
-                if (ptNud.Value is decimal d)
+            var row = BuildCompactRatingRow(
+                lbl,
+                _player.Personality[(int)pt],
+                lowerIsBetter,
+                ptRowIdx++,
+                isPrimary: pt == PersonalityTrait.Professionalism,
+                isSecondary: pt is PersonalityTrait.Ambition or PersonalityTrait.Loyalty or PersonalityTrait.Pressure,
+                val =>
                 {
-                    int val = Math.Clamp((int)d, 1, 20);
-                    _player.Personality[(int)capturedPt] = (byte)val;
-                    ptBarHost.Content = new MetricBar(val, 20, BarColorFor(val, capturedPt)) { Height = 7 };
-                    RefreshArchetype();
-                }
-            };
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("150,*,58"), ColumnSpacing = 8 };
-            row.Children.Add(new TextBlock { Text = PersonalityLabel(pt, vi), FontSize = 12.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
-            Grid.SetColumn(ptBarHost, 1);
-            row.Children.Add(ptBarHost);
-            Grid.SetColumn(ptNud, 2);
-            row.Children.Add(ptNud);
+                    if (_state.LiveSession is not null)
+                        _state.LiveSession.WritePlayerPersonality(_player, _state.Ledger, capturedPt, val);
+                    else
+                        _player.Personality[(int)capturedPt] = val;
+                    RefreshAllPersonalityIndicators();
+                },
+                out _,
+                () => _player.Personality[(int)capturedPt]);
             persPanel.Children.Add(row);
         }
 
-        var condNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.Condition, FormatString = "0", Width = 95, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        condNud.ValueChanged += (_, _) => { if (condNud.Value is decimal d) _player.Condition = (short)d; };
-        var sharpNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.MatchSharpness, FormatString = "0", Width = 95, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        sharpNud.ValueChanged += (_, _) => { if (sharpNud.Value is decimal d) _player.MatchSharpness = (short)d; };
-        var moraleNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = _player.Morale, FormatString = "0", Width = 60, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
-        moraleNud.ValueChanged += (_, _) => { if (moraleNud.Value is decimal d) _player.Morale = (byte)d; };
-        var wageNud = new NumericUpDown { Minimum = 0, Maximum = 2_000_000, Increment = 5000, Value = _player.WageWeeklyEur, FormatString = "0", Width = 120, ShowButtonSpinner = false };
-        wageNud.ValueChanged += (_, _) => { if (wageNud.Value is decimal d) _player.WageWeeklyEur = (int)d; };
-        var priceNud = new NumericUpDown { Minimum = 0, Maximum = 350_000_000, Increment = 1_000_000, Value = _player.AskingPriceEur, FormatString = "0", Width = 135, ShowButtonSpinner = false };
-        priceNud.ValueChanged += (_, _) => { if (priceNud.Value is decimal d) _player.AskingPriceEur = (int)d; };
+        // Contract Left Panel: Full FM27 Contract + Clauses + Condition & Morale
+        var expiryHeaderPillHost = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+        var wageWeeklySummary = new TextBlock { FontSize = 14, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentAmber, HorizontalAlignment = HorizontalAlignment.Right };
+        var wageAnnualSummary = new TextBlock { FontSize = 11, Foreground = OriginTheme.TextMuted, HorizontalAlignment = HorizontalAlignment.Right };
+        var squadBannerBadgeHost = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+
+        void RefreshContractSummaryBanner()
+        {
+            bool freeAgent = _player.ClubId == 0;
+            wageWeeklySummary.Text = _player.WageWeeklyEur > 0
+                ? Loc.T($"€{_player.WageWeeklyEur:N0} / wk", $"€{_player.WageWeeklyEur:N0} / tuần")
+                : Loc.T("No active wage", "Chưa có lương");
+            double annualM = _player.WageWeeklyEur * 52.0 / 1_000_000.0;
+            wageAnnualSummary.Text = _player.WageWeeklyEur > 0
+                ? Loc.T($"≈ €{annualM:0.00}M / year", $"≈ €{annualM:0.00}M / năm")
+                : "—";
+            squadBannerBadgeHost.Content = _player.SquadNumber is >= 1 and <= 99
+                ? OriginTheme.Pill($"#{_player.SquadNumber}", OriginTheme.AccentCyan, 11)
+                : OriginTheme.Pill(Loc.T("Unnumbered", "Chưa cấp số"), OriginTheme.TextMuted, 10.5);
+
+            if (freeAgent)
+            {
+                expiryHeaderPillHost.Content = OriginTheme.Pill(Loc.T("Free Agent", "Cầu thủ tự do"), OriginTheme.AccentAmber, 11);
+                return;
+            }
+            int monthsLeft = Math.Max(0, (_player.ContractExpiry.Year - _state.World.GameDate.Year) * 12 + (_player.ContractExpiry.Month - _state.World.GameDate.Month));
+            int yrs = monthsLeft / 12;
+            int remM = monthsLeft % 12;
+            string leftTxt = monthsLeft <= 0
+                ? Loc.T($"Expired ({_player.ContractExpiry:MM/yyyy})", $"Hết hạn ({_player.ContractExpiry:MM/yyyy})")
+                : Loc.T($"{yrs}y {remM}m left · {_player.ContractExpiry:MM/yyyy}", $"Còn {yrs} năm {remM} tháng · {_player.ContractExpiry:MM/yyyy}");
+            IBrush expBrush = monthsLeft <= 6 ? OriginTheme.AccentRed : monthsLeft <= 12 ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald;
+            expiryHeaderPillHost.Content = OriginTheme.Pill(leftTxt, expBrush, 11);
+        }
+        RefreshContractSummaryBanner();
+
+        var contractBanner = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 8),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 10,
+                Children =
+                {
+                    new ClubCrestControl(_player.ClubId, _player.ClubName, clubShort, 28),
+                },
+            },
+        };
+        var bannerClubStack = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new TextBlock { Text = _player.ClubName, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                        squadBannerBadgeHost,
+                    },
+                },
+                new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(_player.CompetitionName)
+                        ? ContractCatalog.ContractTypeLabel(_player.ContractTypeCode, vi, _player.ClubId == 0)
+                        : $"{_player.CompetitionName} · {ContractCatalog.ContractTypeLabel(_player.ContractTypeCode, vi, _player.ClubId == 0)}",
+                    FontSize = 11.5,
+                    Foreground = OriginTheme.TextMuted,
+                },
+            },
+        };
+        Grid.SetColumn(bannerClubStack, 1);
+        ((Grid)contractBanner.Child).Children.Add(bannerClubStack);
+        var bannerWageStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { wageWeeklySummary, wageAnnualSummary } };
+        Grid.SetColumn(bannerWageStack, 2);
+        ((Grid)contractBanner.Child).Children.Add(bannerWageStack);
+
+        var wageNud = new NumericUpDown
+        {
+            Minimum = 0, Maximum = 5_000_000, Increment = 5000, Value = _player.WageWeeklyEur, FormatString = "N0",
+            HorizontalAlignment = HorizontalAlignment.Stretch, ShowButtonSpinner = false, Height = 32,
+        };
+        wageNud.ValueChanged += (_, _) =>
+        {
+            if (wageNud.Value is decimal d)
+            {
+                int v = Math.Max(0, (int)d);
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: v);
+                else _player.WageWeeklyEur = v;
+                RefreshContractSummaryBanner();
+            }
+        };
+
+        var squadNumNud = new NumericUpDown
+        {
+            Minimum = 0, Maximum = 99, Increment = 1, Value = _player.SquadNumber, FormatString = "0",
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, ShowButtonSpinner = false, Height = 32,
+        };
+        squadNumNud.ValueChanged += (_, _) =>
+        {
+            if (squadNumNud.Value is decimal d)
+            {
+                byte v = (byte)Math.Clamp((int)d, 0, 99);
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, squadNumber: v);
+                else _player.SquadNumber = v;
+                RefreshContractSummaryBanner();
+            }
+        };
+
+        var contractTypes = ContractCatalog.ContractTypeOptions.ToList();
+        if (!contractTypes.Any(x => x.Code == _player.ContractTypeCode))
+            contractTypes.Add((_player.ContractTypeCode, ContractCatalog.ContractTypeLabel(_player.ContractTypeCode, false), ContractCatalog.ContractTypeLabel(_player.ContractTypeCode, true)));
+        var contractTypeCombo = new ComboBox
+        {
+            ItemsSource = contractTypes,
+            SelectedItem = contractTypes.First(x => x.Code == _player.ContractTypeCode),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<(byte Code, string En, string Vi)>((item, _) =>
+                new TextBlock { Text = vi ? item.Vi : item.En, FontSize = 12.5 }),
+        };
+        contractTypeCombo.SelectionChanged += (_, _) =>
+        {
+            if (contractTypeCombo.SelectedItem is ValueTuple<byte, string, string> sel)
+            {
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, contractTypeCode: sel.Item1);
+                else _player.ContractTypeCode = sel.Item1;
+            }
+        };
+
+        var playingTimeOpts = ContractCatalog.PlayingTimeOptions.ToList();
+        if (!playingTimeOpts.Any(x => x.Code == _player.PlayingTimeCode))
+            playingTimeOpts.Add((_player.PlayingTimeCode, ContractCatalog.PlayingTimeLabel(_player.PlayingTimeCode, false), ContractCatalog.PlayingTimeLabel(_player.PlayingTimeCode, true)));
+        var playingTimeCombo = new ComboBox
+        {
+            ItemsSource = playingTimeOpts,
+            SelectedItem = playingTimeOpts.First(x => x.Code == _player.PlayingTimeCode),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<(ushort Code, string En, string Vi)>((item, _) =>
+                new TextBlock { Text = vi ? item.Vi : item.En, FontSize = 12.5 }),
+        };
+        playingTimeCombo.SelectionChanged += (_, _) =>
+        {
+            if (playingTimeCombo.SelectedItem is ValueTuple<ushort, string, string> sel)
+            {
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, playingTimeCode: sel.Item1);
+                else _player.PlayingTimeCode = sel.Item1;
+            }
+        };
+
+        var priceNud = new NumericUpDown
+        {
+            Minimum = 0, Maximum = 350_000_000, Increment = 1_000_000, Value = _player.AskingPriceEur, FormatString = "N0",
+            HorizontalAlignment = HorizontalAlignment.Stretch, ShowButtonSpinner = false, Height = 32,
+        };
+        priceNud.ValueChanged += (_, _) =>
+        {
+            if (priceNud.Value is decimal d)
+            {
+                int v = Math.Max(0, (int)d);
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, askingPriceEur: v);
+                else _player.AskingPriceEur = v;
+            }
+        };
+
+        Control ReadOnlyDateChip(string text) => new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Height = 32,
+            Padding = new Thickness(10, 0),
+            Child = new TextBlock { Text = text, FontSize = 12.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center },
+        };
+
+        var expYearNud = new NumericUpDown
+        {
+            Minimum = 2025, Maximum = 2045, Increment = 1, Value = Math.Clamp(_player.ContractExpiry.Year, 2025, 2045), FormatString = "0",
+            Width = 76, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        expYearNud.ValueChanged += (_, _) =>
+        {
+            if (expYearNud.Value is decimal d)
+            {
+                int yr = Math.Clamp((int)d, 2025, 2045);
+                int day = Math.Min(_player.ContractExpiry.Day, DateTime.DaysInMonth(yr, _player.ContractExpiry.Month));
+                var nextExp = new DateOnly(yr, _player.ContractExpiry.Month, day);
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: nextExp);
+                else _player.ContractExpiry = nextExp;
+                RefreshContractSummaryBanner();
+            }
+        };
+        var expEditorRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6 };
+        expEditorRow.Children.Add(new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Height = 32,
+            Padding = new Thickness(8, 0),
+            Child = new TextBlock { Text = $"{_player.ContractExpiry:dd/MM}/", FontSize = 12.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+        });
+        Grid.SetColumn(expYearNud, 1);
+        expYearNud.HorizontalAlignment = HorizontalAlignment.Stretch;
+        expEditorRow.Children.Add(expYearNud);
+
+        var contractTermsGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("1.2*,0.8*,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+            ColumnSpacing = 10,
+            RowSpacing = 8,
+        };
+        var cWage = LabeledBox(Loc.T("Weekly Wage (€)", "Lương tuần (€)"), wageNud);
+        var cNum = LabeledBox(Loc.T("Squad # (1–99)", "Số áo (1–99)"), squadNumNud);
+        Grid.SetColumn(cNum, 1);
+        var cType = LabeledBox(Loc.T("Contract Type", "Loại hợp đồng"), contractTypeCombo);
+        Grid.SetColumn(cType, 2);
+
+        var cPt = LabeledBox(Loc.T("Agreed Playing Time", "Vai trò thi đấu cam kết"), playingTimeCombo);
+        Grid.SetRow(cPt, 1);
+        Grid.SetColumnSpan(cPt, 2);
+        var cPrice = LabeledBox(Loc.T("Asking Price (€)", "Giá yêu cầu (€)"), priceNud);
+        Grid.SetRow(cPrice, 1);
+        Grid.SetColumn(cPrice, 2);
+
+        var cJoined = LabeledBox(Loc.T("Date Joined Club", "Ngày gia nhập CLB"), ReadOnlyDateChip(_player.DateJoinedClub?.ToString("dd/MM/yyyy") ?? "—"));
+        Grid.SetRow(cJoined, 2);
+        var cStarted = LabeledBox(Loc.T("Contract Started", "Ngày ký / Bắt đầu HĐ"), ReadOnlyDateChip(_player.ContractStarted?.ToString("dd/MM/yyyy") ?? "—"));
+        Grid.SetRow(cStarted, 2);
+        Grid.SetColumn(cStarted, 1);
+        var cExpiry = LabeledBox(Loc.T("Contract Expiry", "Hết hạn hợp đồng"), expEditorRow);
+        Grid.SetRow(cExpiry, 2);
+        Grid.SetColumn(cExpiry, 2);
+
+        contractTermsGrid.Children.Add(cWage);
+        contractTermsGrid.Children.Add(cNum);
+        contractTermsGrid.Children.Add(cType);
+        contractTermsGrid.Children.Add(cPt);
+        contractTermsGrid.Children.Add(cPrice);
+        contractTermsGrid.Children.Add(cJoined);
+        contractTermsGrid.Children.Add(cStarted);
+        contractTermsGrid.Children.Add(cExpiry);
+
+        var ext1YrBtn = new Button { Content = Loc.T("+1 Year", "+1 năm HĐ"), Classes = { "chip" }, Height = 26 };
+        ext1YrBtn.Click += (_, _) =>
+        {
+            var next = _player.ContractExpiry.AddYears(1);
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: next);
+            else _player.ContractExpiry = next;
+            _state.NotifyToast(Loc.T($"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}."));
+            BuildUi();
+        };
+        var ext3YrBtn = new Button { Content = Loc.T("+3 Years", "+3 năm HĐ"), Classes = { "chip" }, Height = 26 };
+        ext3YrBtn.Click += (_, _) =>
+        {
+            var next = _player.ContractExpiry.AddYears(3);
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: next);
+            else _player.ContractExpiry = next;
+            _state.NotifyToast(Loc.T($"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}."));
+            BuildUi();
+        };
+        var ext2035Btn = new Button { Content = Loc.T("Extend to 2035", "Gia hạn tới 2035"), Classes = { "chip" }, Height = 26 };
+        ext2035Btn.Click += (_, _) =>
+        {
+            var next = new DateOnly(2035, 6, 30);
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: next);
+            else _player.ContractExpiry = next;
+            _state.NotifyToast(Loc.T("Contract set to 30/06/2035.", "Đã đặt thời hạn hợp đồng tới 30/06/2035."));
+            BuildUi();
+        };
+        var halveWageBtn = new Button { Content = Loc.T("Halve Wage (-50%)", "Giảm 50% lương"), Classes = { "chip" }, Height = 26 };
+        halveWageBtn.Click += (_, _) =>
+        {
+            int nextWage = Math.Max(0, _player.WageWeeklyEur / 2);
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: nextWage);
+            else _player.WageWeeklyEur = nextWage;
+            _state.NotifyToast(Loc.T("Weekly wage halved.", "Đã giảm 50% lương tuần."));
+            BuildUi();
+        };
+
+        // Contract Bonuses & Clauses list
+        var clausesList = new StackPanel { Spacing = 6 };
+        if (_player.ContractClauses.Count == 0)
+        {
+            clausesList.Children.Add(new TextBlock
+            {
+                Text = Loc.T("No individual bonuses or clauses recorded on this contract.", "Hợp đồng này hiện chưa có điều khoản thưởng riêng."),
+                FontSize = 11.5,
+                Foreground = OriginTheme.TextMuted,
+                Margin = new Thickness(2, 2, 0, 2),
+            });
+        }
+        else
+        {
+            foreach (ContractClause clause in _player.ContractClauses)
+            {
+                ContractClause capturedClause = clause;
+                string cTitle = ContractCatalog.ClauseTypeLabel(clause.TypeCode, vi);
+                string cSub = clause.Param > 0
+                    ? (clause.TypeCode == 0x03
+                        ? Loc.T($"Annual salary escalator: +{clause.Param}%", $"Mức tăng lương định kỳ: +{clause.Param}%")
+                        : Loc.T($"Trigger milestone: {clause.Param}", $"Cột mốc kích hoạt: {clause.Param}"))
+                    : (clause.TypeCode is 0x20 or 0x26
+                        ? Loc.T("Paid per matchday squad", "Trả theo mỗi trận đăng ký/ra sân")
+                        : clause.TypeCode is 0x21 or 0x22 or 0x27
+                            ? Loc.T("Performance bonus per occurrence", "Thưởng thành tích theo lần đạt")
+                            : Loc.T("Contractual bonus", "Điều khoản hợp đồng"));
+
+                Control rightValCtrl;
+                if (clause.TypeCode == 0x03 && clause.AmountEur == 0 && clause.Param > 0)
+                {
+                    rightValCtrl = OriginTheme.Pill($"+{clause.Param}% / {(vi ? "năm" : "yr")}", OriginTheme.AccentEmerald, 11.5);
+                }
+                else
+                {
+                    var amtNud = new NumericUpDown
+                    {
+                        Minimum = 0, Maximum = 100_000_000, Increment = 500, Value = clause.AmountEur, FormatString = "N0",
+                        Width = 122, Height = 32, MinHeight = 32, MinWidth = 0, ShowButtonSpinner = false,
+                        HorizontalContentAlignment = HorizontalAlignment.Right, Padding = new Thickness(8, 4),
+                    };
+                    amtNud.ValueChanged += (_, _) =>
+                    {
+                        if (amtNud.Value is decimal d)
+                        {
+                            int nextAmt = Math.Max(0, (int)d);
+                            if (_state.LiveSession is not null) _state.LiveSession.WriteContractClauseAmount(_player, _state.Ledger, capturedClause, nextAmt);
+                            else capturedClause.AmountEur = nextAmt;
+                        }
+                    };
+                    rightValCtrl = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 5,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            amtNud,
+                            new TextBlock { Text = "€", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center },
+                        },
+                    };
+                }
+
+                var clauseRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+                clauseRow.Children.Add(new StackPanel
+                {
+                    Spacing = 1,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock { Text = cTitle, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
+                        new TextBlock { Text = cSub, FontSize = 10.5, Foreground = OriginTheme.TextMuted },
+                    },
+                });
+                Grid.SetColumn(rightValCtrl, 1);
+                clauseRow.Children.Add(rightValCtrl);
+
+                clausesList.Children.Add(new Border
+                {
+                    Background = OriginTheme.SurfaceBg,
+                    BorderBrush = OriginTheme.BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 6),
+                    Child = clauseRow,
+                });
+            }
+        }
+
+        var clauseHeaderRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        clauseHeaderRow.Children.Add(new TextBlock
+        {
+            Text = Loc.T("BONUSES & CLAUSES", "ĐIỀU KHOẢN & TIỀN THƯỞNG HỢP ĐỒNG"),
+            FontSize = 10,
+            FontWeight = FontWeight.Bold,
+            LetterSpacing = 0.7,
+            Foreground = OriginTheme.AccentEmerald,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var clauseCntPill = OriginTheme.Pill(
+            Loc.T($"{_player.ContractClauses.Count} clauses", $"{_player.ContractClauses.Count} điều khoản"),
+            _player.ContractClauses.Count > 0 ? OriginTheme.AccentCyan : OriginTheme.TextMuted,
+            10.5);
+        Grid.SetColumn(clauseCntPill, 1);
+        clauseHeaderRow.Children.Add(clauseCntPill);
+
+        var contractCardBody = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                contractBanner,
+                contractTermsGrid,
+                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { ext1YrBtn, ext3YrBtn, ext2035Btn, halveWageBtn } },
+                OriginTheme.SectionDivider(),
+                clauseHeaderRow,
+                clausesList,
+            },
+        };
+
+        // Condition, Sharpness & Morale Card
+        var condNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.Condition, FormatString = "0", Width = 92, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        condNud.ValueChanged += (_, _) =>
+        {
+            if (condNud.Value is decimal d)
+            {
+                short v = (short)d;
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, condition: v);
+                else _player.Condition = v;
+            }
+        };
+        var sharpNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.MatchSharpness, FormatString = "0", Width = 92, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        sharpNud.ValueChanged += (_, _) =>
+        {
+            if (sharpNud.Value is decimal d)
+            {
+                short v = (short)d;
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, sharpness: v);
+                else _player.MatchSharpness = v;
+            }
+        };
+        var moraleNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = _player.Morale, FormatString = "0", Width = 64, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        moraleNud.ValueChanged += (_, _) =>
+        {
+            if (moraleNud.Value is decimal d)
+            {
+                byte v = (byte)d;
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, morale: v);
+                else _player.Morale = v;
+            }
+        };
 
         var bioQuickFitBtn = new Button { Content = Loc.T("100% Condition & Sharpness", "100% Thể lực & Cảm giác"), Classes = { "chip" }, Height = 26 };
         bioQuickFitBtn.Click += (_, _) =>
         {
-            MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            if (_state.LiveSession is not null)
+                _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, condition: 10000, sharpness: 10000);
+            else
+                MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
             _state.NotifyToast(Loc.T("Condition & Match Sharpness maximized.", "Đã đưa thể lực & cảm giác bóng lên 100%."));
             BuildUi();
         };
         var bioMaxMoraleBtn = new Button { Content = Loc.T("Max Morale (20)", "Tinh thần tối đa (20)"), Classes = { "chip" }, Height = 26 };
         bioMaxMoraleBtn.Click += (_, _) =>
         {
-            _player.Morale = 20;
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, morale: 20);
+            else _player.Morale = 20;
             _state.NotifyToast(Loc.T("Morale set to 20/20.", "Đã đặt tinh thần tối đa 20/20."));
             BuildUi();
         };
         var bioHalvePriceBtn = new Button { Content = Loc.T("Halve Asking Price (-50%)", "Giảm 50% giá chuyển nhượng"), Classes = { "chip" }, Height = 26 };
         bioHalvePriceBtn.Click += (_, _) =>
         {
-            _player.AskingPriceEur = Math.Max(0, _player.AskingPriceEur / 2);
+            int nextPrice = Math.Max(0, _player.AskingPriceEur / 2);
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, askingPriceEur: nextPrice);
+            else _player.AskingPriceEur = nextPrice;
             _state.NotifyToast(Loc.T("Asking price halved.", "Đã giảm 50% giá bán cầu thủ."));
             BuildUi();
         };
 
-        var bioLeftStack = new StackPanel
+        var fitnessCardBody = new StackPanel
         {
-            Spacing = 10,
+            Spacing = 9,
             Children =
             {
-                new TextBlock { Text = Loc.T("FITNESS & MORALE STATUS", "TRẠNG THÁI THỂ LỰC & TINH THẦN"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentCyan },
                 MetricBar.Row(Loc.T("Condition", "Thể lực thi đấu"), _player.Condition / 100.0, $"{_player.Condition / 100.0:0.0}%", 100, OriginTheme.ScoreBrush(_player.Condition / 100.0), 145),
                 MetricBar.Row(Loc.T("Match Sharpness", "Cảm giác bóng"), _player.MatchSharpness / 100.0, $"{_player.MatchSharpness / 100.0:0.0}%", 100, OriginTheme.ScoreBrush(_player.MatchSharpness / 100.0), 145),
                 MetricBar.Row(Loc.T("Morale", "Tinh thần"), _player.Morale, $"{_player.Morale}/20", 20, OriginTheme.AttrBrush(_player.Morale), 145),
                 OriginTheme.SectionDivider(),
-                new TextBlock { Text = Loc.T("DIRECT VALUES & CONTRACT", "CHỈNH CHỈ SỐ & HỢP ĐỒNG"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentEmerald },
                 new WrapPanel
                 {
-                    ItemSpacing = 12, LineSpacing = 8,
+                    ItemSpacing = 12,
+                    LineSpacing = 8,
                     Children =
                     {
-                        LabeledBox(Loc.T("Condition (0-10000)", "Thể lực"), condNud),
-                        LabeledBox(Loc.T("Match Sharpness", "Cảm giác bóng"), sharpNud),
-                        LabeledBox(Loc.T("Morale (1-20)", "Tinh thần"), moraleNud),
-                        LabeledBox(Loc.T("Wage €/wk", "Lương tuần (€)"), wageNud),
-                        LabeledBox(Loc.T("Value / Asking €", "Giá (€)"), priceNud),
+                        LabeledBox(Loc.T("Condition (0–10000)", "Thể lực"), condNud),
+                        LabeledBox(Loc.T("Sharpness (0–10000)", "Cảm giác bóng"), sharpNud),
+                        LabeledBox(Loc.T("Morale (1–20)", "Tinh thần"), moraleNud),
                     },
                 },
-                OriginTheme.SectionDivider(),
-                new TextBlock { Text = Loc.T("QUICK PRESETS", "TÁC VỤ NHANH"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.TextMuted },
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { bioQuickFitBtn, bioMaxMoraleBtn, bioHalvePriceBtn } },
             },
         };
 
-        var bioGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
-        bioGrid.Children.Add(OriginTheme.Card(Loc.T("Fitness & Contract", "Thể trạng & Hợp đồng"), bioLeftStack));
-        var applyModelCitizenBtn = new Button { Content = Loc.T("Apply Model Citizen", "Đặt tính cách Công dân gương mẫu"), Height = 28, Classes = { "accent" } };
+        var bioLeftColumn = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                OriginTheme.Card(Loc.T("Club Contract (FM27)", "Hợp đồng CLB (FM27)"), contractCardBody, expiryHeaderPillHost),
+                OriginTheme.Card(Loc.T("Fitness & Morale", "Thể trạng & Tinh thần"), fitnessCardBody),
+            },
+        };
+
+        var applyModelCitizenBtn = new Button { Content = Loc.T("Apply Model Citizen", "Đặt Công dân gương mẫu"), Height = 28, Classes = { "accent" } };
         applyModelCitizenBtn.Click += (_, _) =>
         {
-            _player.SetAttr(Attr.Determination, 18);
-            _player.Personality[(int)PersonalityTrait.Professionalism] = 19;
-            _player.Personality[(int)PersonalityTrait.Ambition] = 17;
-            _player.Personality[(int)PersonalityTrait.Loyalty] = 17;
-            _player.Personality[(int)PersonalityTrait.Pressure] = 18;
-            _player.Personality[(int)PersonalityTrait.Sportsmanship] = 18;
-            _player.Personality[(int)PersonalityTrait.Temperament] = 18;
-            _player.Personality[(int)PersonalityTrait.Controversy] = 2;
+            void SetPers(PersonalityTrait trait, byte v)
+            {
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerPersonality(_player, _state.Ledger, trait, v);
+                else _player.Personality[(int)trait] = v;
+            }
+            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, Attr.Determination, 18);
+            else _player.SetAttr(Attr.Determination, 18);
+            SetPers(PersonalityTrait.Professionalism, 19);
+            SetPers(PersonalityTrait.Ambition, 17);
+            SetPers(PersonalityTrait.Loyalty, 17);
+            SetPers(PersonalityTrait.Pressure, 18);
+            SetPers(PersonalityTrait.Sportsmanship, 18);
+            SetPers(PersonalityTrait.Temperament, 18);
+            SetPers(PersonalityTrait.Controversy, 2);
             _state.NotifyToast(Loc.T("Applied Model Citizen personality preset.", "Đã áp dụng tính cách Công dân gương mẫu."));
             BuildUi();
         };
-        persPanel.Children.Add(applyModelCitizenBtn);
 
-        var persCard = OriginTheme.Card(Loc.T("Hidden Personality (8)", "Tính cách ẩn (8 chỉ số)"), persPanel);
+        var applyBornLeaderBtn = new Button { Content = Loc.T("Apply Born Leader", "Đặt Thủ lĩnh bẩm sinh"), Height = 28, Classes = { "chip" } };
+        applyBornLeaderBtn.Click += (_, _) =>
+        {
+            void SetPers(PersonalityTrait trait, byte v)
+            {
+                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerPersonality(_player, _state.Ledger, trait, v);
+                else _player.Personality[(int)trait] = v;
+            }
+            if (_state.LiveSession is not null)
+            {
+                _state.LiveSession.WritePlayerField(_player, _state.Ledger, Attr.Leadership, 19);
+                _state.LiveSession.WritePlayerField(_player, _state.Ledger, Attr.Determination, 18);
+            }
+            else
+            {
+                _player.SetAttr(Attr.Leadership, 19);
+                _player.SetAttr(Attr.Determination, 18);
+            }
+            SetPers(PersonalityTrait.Professionalism, 17);
+            SetPers(PersonalityTrait.Pressure, 18);
+            SetPers(PersonalityTrait.Temperament, 16);
+            SetPers(PersonalityTrait.Controversy, 3);
+            _state.NotifyToast(Loc.T("Applied Born Leader personality preset.", "Đã áp dụng tính cách Thủ lĩnh bẩm sinh."));
+            BuildUi();
+        };
+
+        persPanel.Children.Add(OriginTheme.SectionDivider());
+        persPanel.Children.Add(new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { applyModelCitizenBtn, applyBornLeaderBtn } });
+
+        var bioGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("1.18*,0.95*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
+        bioGrid.Children.Add(bioLeftColumn);
+        var persCard = OriginTheme.Card(Loc.T("Hidden Personality & Leadership (10)", "Tính cách ẩn & Lãnh đạo (10 chỉ số)"), persPanel, persCardHeaderHost);
         Grid.SetColumn(persCard, 1);
         bioGrid.Children.Add(persCard);
 
@@ -1070,7 +1665,6 @@ public sealed class PlayerProfileEditorView : UserControl
             : EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Technical)).Average(a => _player.GetAttr(a));
         double mentAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Mental).Average(a => _player.GetAttr(a));
         double physAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Physical).Average(a => _player.GetAttr(a));
-        var playerArch = PersonalityClassifier.Classify(_player);
 
         var kpiGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
         kpiGrid.Children.Add(OriginTheme.KpiTile(isGk ? Loc.T("Goalkeeping Avg", "TB Thủ môn") : Loc.T("Technical Avg", "TB Kỹ thuật"), $"{techAvg:0.0}", OriginTheme.ScoreBrush(techAvg * 5.0)));
@@ -1078,8 +1672,7 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(kpi2, 1); kpiGrid.Children.Add(kpi2);
         var kpi3 = OriginTheme.KpiTile(Loc.T("Physical Avg", "TB Thể chất"), $"{physAvg:0.0}", OriginTheme.ScoreBrush(physAvg * 5.0));
         Grid.SetColumn(kpi3, 2); kpiGrid.Children.Add(kpi3);
-        var kpi4 = OriginTheme.KpiTile(Loc.T("Personality", "Tính cách"), vi ? playerArch.NameVi : playerArch.NameEn, new SolidColorBrush(Color.Parse(playerArch.TierColorHex)));
-        Grid.SetColumn(kpi4, 3); kpiGrid.Children.Add(kpi4);
+        Grid.SetColumn(kpiPersHost, 3); kpiGrid.Children.Add(kpiPersHost);
 
         var profileRadar = new HexRadarChart
         {
@@ -1186,12 +1779,32 @@ public sealed class PlayerProfileEditorView : UserControl
                 },
             },
         });
-        tabs.SelectedIndex = 0;
+        tabs.SelectedIndex = Math.Clamp(_selectedTabIndex, 0, tabs.Items.Count - 1);
+        tabs.SelectionChanged += (_, _) =>
+        {
+            if (tabs.SelectedIndex >= 0) _selectedTabIndex = tabs.SelectedIndex;
+        };
 
-        string clubShort = _player.ClubName.Length >= 3 ? _player.ClubName[..3].ToUpperInvariant() : _player.ClubName.ToUpperInvariant();
         IBrush playerAccent = OriginTheme.ScoreBrush(_player.Ca / 2.0);
         var heroGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14 };
         heroGrid.Children.Add(new PlayerPortraitControl(_player, playerAccent, 68, showPositionBadge: true));
+
+        var heroTitleRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = _player.DisplayName, FontSize = 19, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                OriginTheme.Pill(_player.PrimaryPositionCode(), OriginTheme.AccentCyan, 11.5),
+            },
+        };
+        if (_player.SquadNumber is >= 1 and <= 99)
+            heroTitleRow.Children.Add(OriginTheme.Pill($"#{_player.SquadNumber}", OriginTheme.AccentEmerald, 11.5));
+
+        string heroContractSummary = _player.AskingPriceEur > 0
+            ? $"€{_player.AskingPriceEur / 1_000_000.0:0.0}M · €{_player.WageWeeklyEur:N0}/w · {Loc.T("Exp", "HĐ")} {_player.ContractExpiry.Year}"
+            : $"€{_player.WageWeeklyEur:N0}/w · {Loc.T("Exp", "HĐ")} {_player.ContractExpiry.Year}";
 
         var heroMiddle = new StackPanel
         {
@@ -1199,16 +1812,7 @@ public sealed class PlayerProfileEditorView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 8,
-                    Children =
-                    {
-                        new TextBlock { Text = _player.DisplayName, FontSize = 19, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
-                        OriginTheme.Pill(_player.PrimaryPositionCode(), OriginTheme.AccentCyan, 11.5),
-                    },
-                },
+                heroTitleRow,
                 new WrapPanel
                 {
                     ItemSpacing = 8,
@@ -1227,7 +1831,7 @@ public sealed class PlayerProfileEditorView : UserControl
                             },
                         },
                         OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)} {(vi ? "tuổi" : "y")} · {_player.NationalityName}", OriginTheme.TextSecondary, 11),
-                        OriginTheme.Pill($"€{_player.AskingPriceEur / 1_000_000.0:0.0}M · €{_player.WageWeeklyEur:N0}/w", OriginTheme.AccentAmber, 11),
+                        OriginTheme.Pill(heroContractSummary, OriginTheme.AccentAmber, 11),
                     },
                 },
                 new StackPanel

@@ -119,6 +119,19 @@ public class AnalyticsTests
         Assert.Equal("Model Citizen", modelArch.NameEn);
         Assert.StartsWith("#", modelArch.TierColorHex);
 
+        var bornLeader = new PlayerEntity { Id = 12, FirstName = "Born", LastName = "Leader" };
+        bornLeader.Attributes[(int)Attr.Determination] = 18;
+        bornLeader.Attributes[(int)Attr.Leadership] = 19;
+        bornLeader.Personality[(int)PersonalityTrait.Professionalism] = 14;
+        bornLeader.Personality[(int)PersonalityTrait.Temperament] = 13;
+        Assert.Equal("Born Leader", PersonalityClassifier.Classify(bornLeader).NameEn);
+
+        var captain = new PlayerEntity { Id = 13, FirstName = "Club", LastName = "Captain" };
+        captain.Attributes[(int)Attr.Determination] = 14;
+        captain.Attributes[(int)Attr.Leadership] = 17;
+        captain.Personality[(int)PersonalityTrait.Professionalism] = 12;
+        Assert.Equal("Leader", PersonalityClassifier.Classify(captain).NameEn);
+
         var hotHead = new PlayerEntity
         {
             Id = 11,

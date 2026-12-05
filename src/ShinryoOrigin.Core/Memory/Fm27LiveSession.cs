@@ -181,18 +181,94 @@ public sealed class Fm27LiveSession : IDisposable
                 ulong contractAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relContract, 8));
                 int wage = 0;
                 DateOnly expiry = new(2028, 6, 30);
+                DateOnly? started = null;
+                DateOnly? joined = null;
+                byte contractType = 1;
+                ushort playingTime = 3;
                 byte squadNum = 0;
+                var clauses = new List<ContractClause>();
                 ClubEntity? club = null;
                 string compName = "";
 
                 if (contractAddr >= 0x1_0000_0000UL && Memory.TryReadBytes(contractAddr, contractBuf))
                 {
-                    if (Abi.ContractWage > 0 && Abi.ContractWage + 4 <= (uint)contractBuf.Length)
-                        wage = Math.Max(0, BinaryPrimitives.ReadInt32LittleEndian(contractBuf.AsSpan((int)Abi.ContractWage, 4)));
-                    if (Abi.ContractExpiryDate > 0 && Abi.ContractExpiryDate + 4 <= (uint)contractBuf.Length)
-                        expiry = SiBinaryCodec.DecodePackedDate(BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)Abi.ContractExpiryDate, 4)));
-                    if (Abi.ContractSquadNumber > 0 && Abi.ContractSquadNumber < (uint)contractBuf.Length)
-                        squadNum = contractBuf[Abi.ContractSquadNumber];
+                    uint wageOff = Abi.ContractWage;
+                    uint expOff = Abi.ContractExpiryDate;
+                    uint squadOff = Abi.ContractSquadNumber > 0
+                        ? Abi.ContractSquadNumber
+                        : (expOff >= 0x40 ? expOff + 0x15u : 0u);
+
+                    if (wageOff > 0 && wageOff + 4 <= (uint)contractBuf.Length)
+                    {
+                        wage = Math.Max(0, BinaryPrimitives.ReadInt32LittleEndian(contractBuf.AsSpan((int)wageOff, 4)));
+                        if (wageOff + 6 < (uint)contractBuf.Length)
+                        {
+                            byte rawType = contractBuf[wageOff + 6];
+                            contractType = rawType is >= 1 and <= 6 ? rawType : (byte)1;
+                        }
+                    }
+
+                    if (expOff > 0 && expOff + 4 <= (uint)contractBuf.Length)
+                    {
+                        expiry = SiBinaryCodec.DecodePackedDate(BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)expOff, 4)));
+                        if (expOff >= 4)
+                        {
+                            uint rawStart = BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)expOff - 4, 4));
+                            var dStart = SiBinaryCodec.DecodePackedDate(rawStart);
+                            if (dStart.Year is >= 1990 and <= 2060 && rawStart != 0)
+                                started = dStart;
+                        }
+                        if (expOff + 8 <= (uint)contractBuf.Length)
+                        {
+                            uint rawJoined = BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)expOff + 4, 4));
+                            var dJoined = SiBinaryCodec.DecodePackedDate(rawJoined);
+                            if (dJoined.Year is >= 1990 and <= 2060 && rawJoined != 0)
+                                joined = dJoined;
+                        }
+                        if (expOff + 0x0E <= (uint)contractBuf.Length)
+                        {
+                            ushort rawPt = BinaryPrimitives.ReadUInt16LittleEndian(contractBuf.AsSpan((int)expOff + 0x0C, 2));
+                            if (rawPt is >= 1 and <= 0x20)
+                                playingTime = rawPt;
+                        }
+                        if (expOff + 0x28 <= (uint)contractBuf.Length)
+                        {
+                            ulong vecBegin = BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)expOff + 0x20, 8));
+                            ulong vecEnd = BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)expOff + 0x28, 8));
+                            if (vecBegin >= 0x1_0000_0000UL && vecBegin <= 0x7FFF_FFFF_FFFFUL
+                                && vecEnd > vecBegin && (vecEnd - vecBegin) % 8 == 0 && (vecEnd - vecBegin) <= 8 * 24)
+                            {
+                                byte[] rawClauses = new byte[vecEnd - vecBegin];
+                                if (Memory.TryReadBytes(vecBegin, rawClauses))
+                                {
+                                    int count = rawClauses.Length / 8;
+                                    for (int ci = 0; ci < count; ci++)
+                                    {
+                                        int amt = BinaryPrimitives.ReadInt32LittleEndian(rawClauses.AsSpan(ci * 8, 4));
+                                        short param = BinaryPrimitives.ReadInt16LittleEndian(rawClauses.AsSpan(ci * 8 + 4, 2));
+                                        byte typeCode = rawClauses[ci * 8 + 6];
+                                        byte flags = rawClauses[ci * 8 + 7];
+                                        if (typeCode == 0 && amt == 0 && param == 0) continue;
+                                        clauses.Add(new ContractClause
+                                        {
+                                            Address = vecBegin + (ulong)(ci * 8),
+                                            TypeCode = typeCode,
+                                            AmountEur = Math.Max(0, amt),
+                                            Param = param,
+                                            Flags = flags,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (squadOff > 0 && squadOff < (uint)contractBuf.Length)
+                    {
+                        byte rawNum = contractBuf[squadOff];
+                        squadNum = rawNum is >= 1 and <= 99 ? rawNum : (byte)0;
+                    }
+
                     if (Abi.ContractTeam > 0 && Abi.ContractTeam + 8 <= (uint)contractBuf.Length)
                     {
                         ulong teamAddr = BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)Abi.ContractTeam, 8));
@@ -224,6 +300,8 @@ public sealed class Fm27LiveSession : IDisposable
                 var player = new PlayerEntity
                 {
                     Address = playerBase,
+                    PersonSubobjectAddress = personSubAddr,
+                    ContractAddress = contractAddr >= 0x1_0000_0000UL ? contractAddr : 0,
                     Id = id,
                     FirstName = fn,
                     LastName = ln,
@@ -267,8 +345,13 @@ public sealed class Fm27LiveSession : IDisposable
                         ? (TraitFlag)BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)Abi.PlayerPreferredMoves, 8))
                         : TraitFlag.None,
                     WageWeeklyEur = wage,
+                    ContractStarted = started,
                     ContractExpiry = expiry,
+                    DateJoinedClub = joined,
+                    ContractTypeCode = contractType,
+                    PlayingTimeCode = playingTime,
                     SquadNumber = squadNum,
+                    ContractClauses = clauses,
                 };
 
                 foreach (var (attr, off) in Abi.PlayerAttributeOffsets)
@@ -1078,6 +1161,141 @@ public sealed class Fm27LiveSession : IDisposable
         if (newTraits != player.Traits && player.Address >= 0x10000 && Abi.PlayerPreferredMoves > 0)
             ledger.Record(player.Address + Abi.PlayerPreferredMoves, TransactionLedger.UInt64Bytes((ulong)player.Traits), TransactionLedger.UInt64Bytes((ulong)newTraits), $"{player.DisplayName}: Traits updated");
         player.Traits = newTraits;
+    }
+
+    public void WritePlayerPersonality(PlayerEntity player, TransactionLedger ledger, PersonalityTrait trait, byte newValue)
+    {
+        byte clamped = Math.Clamp(newValue, (byte)1, (byte)20);
+        byte oldVal = player.Personality[(int)trait];
+        player.Personality[(int)trait] = clamped;
+        if (oldVal == clamped) return;
+
+        if (Abi.PlayerPersonalityOffsets.TryGetValue(trait, out uint off) && off > 0)
+        {
+            uint basePlayerSubOff = Build.PlayerSubobjectOffsets?.Values.Where(v => v > 0).DefaultIfEmpty(0u).Min() ?? 0u;
+            ulong addr = player.PersonSubobjectAddress >= 0x10000 && basePlayerSubOff > 0 && off >= basePlayerSubOff
+                ? player.PersonSubobjectAddress + (off - basePlayerSubOff)
+                : (player.Address >= 0x10000 ? player.Address + off : 0);
+            if (addr >= 0x10000)
+                ledger.Record(addr, [oldVal], [clamped], $"{player.DisplayName}: {trait} -> {clamped}");
+        }
+    }
+
+    public void WritePlayerPosition(PlayerEntity player, TransactionLedger ledger, PositionSlot slot, byte newValue)
+    {
+        byte clamped = Math.Clamp(newValue, (byte)1, (byte)20);
+        byte oldVal = player.Positions[(int)slot];
+        player.Positions[(int)slot] = clamped;
+        if (oldVal != clamped && player.Address >= 0x10000 && Abi.PlayerPositionOffsets.TryGetValue(slot, out uint off) && off > 0)
+            ledger.Record(player.Address + off, [oldVal], [clamped], $"{player.DisplayName}: {slot} -> {clamped}");
+    }
+
+    public void WritePlayerStatus(
+        PlayerEntity player,
+        TransactionLedger ledger,
+        short? condition = null,
+        short? sharpness = null,
+        byte? morale = null,
+        int? askingPriceEur = null)
+    {
+        if (condition is short nextCond)
+        {
+            short clamped = Math.Clamp(nextCond, (short)0, (short)10000);
+            if (clamped != player.Condition && player.Address >= 0x10000 && Abi.PlayerCondition > 0)
+                ledger.Record(player.Address + Abi.PlayerCondition, TransactionLedger.Int16Bytes(player.Condition), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Condition -> {clamped / 100.0:0.0}%");
+            player.Condition = clamped;
+        }
+        if (sharpness is short nextSharp)
+        {
+            short clamped = Math.Clamp(nextSharp, (short)0, (short)10000);
+            if (clamped != player.MatchSharpness && player.Address >= 0x10000 && Abi.PlayerSharpness > 0)
+                ledger.Record(player.Address + Abi.PlayerSharpness, TransactionLedger.Int16Bytes(player.MatchSharpness), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Sharpness -> {clamped / 100.0:0.0}%");
+            player.MatchSharpness = clamped;
+        }
+        if (morale is byte nextMorale)
+        {
+            byte clamped = Math.Clamp(nextMorale, (byte)1, (byte)20);
+            if (clamped != player.Morale && player.Address >= 0x10000 && Abi.PlayerMorale > 0)
+                ledger.Record(player.Address + Abi.PlayerMorale, [player.Morale], [clamped], $"{player.DisplayName}: Morale -> {clamped}");
+            player.Morale = clamped;
+        }
+        if (askingPriceEur is int nextPrice)
+        {
+            int clamped = Math.Max(0, nextPrice);
+            if (clamped != player.AskingPriceEur && player.Address >= 0x10000 && Abi.PlayerAskingPrice > 0)
+                ledger.Record(player.Address + Abi.PlayerAskingPrice, TransactionLedger.Int32Bytes(player.AskingPriceEur), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Asking Price -> €{clamped:N0}");
+            player.AskingPriceEur = clamped;
+        }
+    }
+
+    public void WritePlayerContract(
+        PlayerEntity player,
+        TransactionLedger ledger,
+        int? wageWeeklyEur = null,
+        DateOnly? expiryDate = null,
+        byte? squadNumber = null,
+        byte? contractTypeCode = null,
+        ushort? playingTimeCode = null)
+    {
+        ulong cAddr = player.ContractAddress;
+        if (wageWeeklyEur is int nextWage)
+        {
+            int clamped = Math.Max(0, nextWage);
+            if (clamped != player.WageWeeklyEur && cAddr >= 0x10000 && Abi.ContractWage > 0)
+                ledger.Record(cAddr + Abi.ContractWage, TransactionLedger.Int32Bytes(player.WageWeeklyEur), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Wage -> €{clamped:N0}/w");
+            player.WageWeeklyEur = clamped;
+        }
+        if (contractTypeCode is byte nextType)
+        {
+            byte clamped = Math.Clamp(nextType, (byte)1, (byte)6);
+            if (clamped != player.ContractTypeCode && cAddr >= 0x10000 && Abi.ContractWage > 0)
+                ledger.Record(cAddr + Abi.ContractWage + 0x06, [player.ContractTypeCode], [clamped], $"{player.DisplayName}: Contract Type -> {clamped}");
+            player.ContractTypeCode = clamped;
+        }
+        if (expiryDate is DateOnly nextExp)
+        {
+            if (nextExp != player.ContractExpiry && cAddr >= 0x10000 && Abi.ContractExpiryDate > 0)
+                ledger.Record(
+                    cAddr + Abi.ContractExpiryDate,
+                    TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(player.ContractExpiry)),
+                    TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(nextExp)),
+                    $"{player.DisplayName}: Contract Expiry -> {nextExp:dd/MM/yyyy}");
+            player.ContractExpiry = nextExp;
+        }
+        if (squadNumber is byte nextNum)
+        {
+            byte clamped = nextNum is >= 1 and <= 99 ? nextNum : (byte)0;
+            uint squadOff = Abi.ContractSquadNumber > 0 ? Abi.ContractSquadNumber : (Abi.ContractExpiryDate >= 0x40 ? Abi.ContractExpiryDate + 0x15u : 0u);
+            if (clamped != player.SquadNumber && cAddr >= 0x10000 && squadOff > 0)
+            {
+                byte beforeByte = player.SquadNumber == 0 ? Memory.ReadByte(cAddr + squadOff) : player.SquadNumber;
+                byte afterByte = clamped == 0 ? (byte)255 : clamped;
+                ledger.Record(cAddr + squadOff, [beforeByte], [afterByte], $"{player.DisplayName}: Squad # -> {clamped}");
+            }
+            player.SquadNumber = clamped;
+        }
+        if (playingTimeCode is ushort nextPt)
+        {
+            ushort clamped = Math.Clamp(nextPt, (ushort)1, (ushort)0x20);
+            if (clamped != player.PlayingTimeCode && cAddr >= 0x10000 && Abi.ContractExpiryDate >= 0x40)
+            {
+                ulong ptAddr = cAddr + Abi.ContractExpiryDate + 0x0C;
+                ushort liveSecond = Memory.ReadUInt16(ptAddr + 2);
+                ledger.Record(ptAddr, TransactionLedger.UInt16Bytes(player.PlayingTimeCode), TransactionLedger.UInt16Bytes(clamped), $"{player.DisplayName}: Playing Time -> 0x{clamped:X}");
+                if (liveSecond == player.PlayingTimeCode)
+                    ledger.Record(ptAddr + 2, TransactionLedger.UInt16Bytes(liveSecond), TransactionLedger.UInt16Bytes(clamped), $"{player.DisplayName}: Current Playing Time -> 0x{clamped:X}");
+            }
+            player.PlayingTimeCode = clamped;
+        }
+    }
+
+    public void WriteContractClauseAmount(PlayerEntity player, TransactionLedger ledger, ContractClause clause, int newAmountEur)
+    {
+        int clamped = Math.Max(0, newAmountEur);
+        int oldAmt = clause.AmountEur;
+        clause.AmountEur = clamped;
+        if (oldAmt != clamped && clause.Address >= 0x10000)
+            ledger.Record(clause.Address, TransactionLedger.Int32Bytes(oldAmt), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: {ContractCatalog.ClauseTypeLabel(clause.TypeCode, false)} -> €{clamped:N0}");
     }
 
     ClubEntity? ReadPlayerClub(ulong playerAddr, Dictionary<ulong, ClubEntity> cache, Dictionary<ulong, string> nationNames)

@@ -273,8 +273,29 @@ public static class SandboxWorldGenerator
             Morale = (byte)rng.Next(15, 20),
             AskingPriceEur = (int)(Math.Pow(Math.Max(1, ca - 95), 2.35) * 4200),
             WageWeeklyEur = (int)(Math.Pow(Math.Max(1, ca - 90), 1.95) * 28),
+            ContractStarted = new DateOnly(2025, 7, 1),
             ContractExpiry = new DateOnly(2027 + (id % 5), 6, 30),
+            DateJoinedClub = new DateOnly(2023 + (id % 3), 7, 13),
+            ContractTypeCode = 1,
+            PlayingTimeCode = primaryPos == PositionSlot.Goalkeeper
+                ? (ushort)(ca >= 165 ? 0x0F : 0x10)
+                : (ushort)(ca >= 170 ? 0x02 : ca >= 158 ? 0x03 : ca >= 145 ? 0x04 : 0x09),
             SquadNumber = (byte)(1 + (id % 35)),
+            ContractClauses = primaryPos == PositionSlot.Goalkeeper
+                ?
+                [
+                    new ContractClause { TypeCode = 0x20, AmountEur = 6000 },
+                    new ContractClause { TypeCode = 0x22, AmountEur = 9500 },
+                    new ContractClause { TypeCode = 0x26, AmountEur = 2200 },
+                    new ContractClause { TypeCode = 0x03, Param = 10 },
+                ]
+                :
+                [
+                    new ContractClause { TypeCode = 0x20, AmountEur = 8500 },
+                    new ContractClause { TypeCode = 0x21, AmountEur = 12000 },
+                    new ContractClause { TypeCode = 0x26, AmountEur = 3200 },
+                    new ContractClause { TypeCode = 0x03, Param = 10 },
+                ],
             Traits = traits == TraitFlag.None ? PickNaturalTraits(primaryPos, rng) : traits,
         };
 

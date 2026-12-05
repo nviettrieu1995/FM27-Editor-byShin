@@ -1,8 +1,91 @@
 namespace ShinryoOrigin.Core.Domain;
 
+public sealed class ContractClause
+{
+    public ulong Address { get; set; }
+    public byte TypeCode { get; set; }
+    public int AmountEur { get; set; }
+    public short Param { get; set; }
+    public byte Flags { get; set; }
+
+    public ContractClause Clone() => new()
+    {
+        Address = Address,
+        TypeCode = TypeCode,
+        AmountEur = AmountEur,
+        Param = Param,
+        Flags = Flags,
+    };
+}
+
+public static class ContractCatalog
+{
+    public static readonly (byte Code, string En, string Vi)[] ContractTypeOptions =
+    [
+        (1, "Full-Time", "Toàn thời gian"),
+        (2, "Part-Time", "Bán thời gian"),
+        (3, "Youth", "Hợp đồng trẻ"),
+        (4, "Amateur", "Nghiệp dư"),
+        (5, "Non-Contract", "Không hợp đồng"),
+    ];
+
+    public static readonly (ushort Code, string En, string Vi)[] PlayingTimeOptions =
+    [
+        (0x01, "Star Player", "Ngôi sao"),
+        (0x02, "Important Player", "Trụ cột"),
+        (0x03, "Regular Starter", "Đá chính thường xuyên"),
+        (0x04, "Squad Player", "Cầu thủ xoay tua"),
+        (0x05, "Impact Sub", "Dự bị chiến lược"),
+        (0x06, "Fringe Player", "Dự bị ít ra sân"),
+        (0x07, "Emergency Backup", "Dự bị khẩn cấp"),
+        (0x08, "Surplus to Requirements", "Dư thừa"),
+        (0x09, "Future Prospect", "Tài năng tương lai"),
+        (0x0A, "Breakthrough Prospect", "Tài năng đột phá"),
+        (0x0B, "Youngster", "Cầu thủ trẻ"),
+        (0x0F, "First-Choice GK", "Thủ môn số 1"),
+        (0x10, "Cup / Backup GK", "Thủ môn dự bị (Cúp)"),
+        (0x11, "Emergency GK", "Thủ môn số 3"),
+    ];
+
+    public static string ContractTypeLabel(byte code, bool vi, bool isFreeAgent = false)
+    {
+        if (isFreeAgent) return vi ? "Tự do" : "Free Agent";
+        foreach (var (c, en, vn) in ContractTypeOptions)
+        {
+            if (c == code) return vi ? vn : en;
+        }
+        return code == 0 ? (vi ? "Toàn thời gian" : "Full-Time") : (vi ? $"Loại #0x{code:X2}" : $"Type #0x{code:X2}");
+    }
+
+    public static string PlayingTimeLabel(ushort code, bool vi)
+    {
+        foreach (var (c, en, vn) in PlayingTimeOptions)
+        {
+            if (c == code) return vi ? vn : en;
+        }
+        return vi ? $"Vai trò #0x{code:X}" : $"Role #0x{code:X}";
+    }
+
+    public static string ClauseTypeLabel(byte code, bool vi) => code switch
+    {
+        0x03 => vi ? "Tăng lương hàng năm" : "Yearly Wage Rise",
+        0x0A => vi ? "Thưởng cột mốc" : "Milestone Bonus",
+        0x20 => vi ? "Thưởng ra sân" : "Appearance Fee",
+        0x21 => vi ? "Thưởng ghi bàn" : "Goal Bonus",
+        0x22 => vi ? "Thưởng giữ sạch lưới" : "Clean Sheet Bonus",
+        0x25 => vi ? "Thưởng thành tích & trung thành" : "Team / Loyalty Bonus",
+        0x26 => vi ? "Phí dự bị không ra sân" : "Unused Substitute Fee",
+        0x27 => vi ? "Thưởng kiến tạo & đóng góp" : "Assist / Contribution Bonus",
+        0x28 => vi ? "Thưởng cột mốc mùa giải" : "Seasonal Milestone Bonus",
+        _ => vi ? $"Điều khoản #0x{code:X2}" : $"Clause #0x{code:X2}",
+    };
+}
+
 public sealed class PlayerEntity
 {
     public ulong Address { get; set; }
+    public ulong PersonSubobjectAddress { get; set; }
+    public ulong ContractAddress { get; set; }
     public int Id { get; set; }
     public string FirstName { get; set; } = "";
     public string LastName { get; set; } = "";
@@ -32,8 +115,13 @@ public sealed class PlayerEntity
 
     public int AskingPriceEur { get; set; }
     public int WageWeeklyEur { get; set; }
+    public DateOnly? ContractStarted { get; set; }
     public DateOnly ContractExpiry { get; set; } = new(2029, 6, 30);
+    public DateOnly? DateJoinedClub { get; set; }
+    public byte ContractTypeCode { get; set; } = 1;
+    public ushort PlayingTimeCode { get; set; } = 3;
     public byte SquadNumber { get; set; }
+    public List<ContractClause> ContractClauses { get; set; } = [];
 
     /// <summary>Positional ratings indexed by <see cref="PositionSlot"/> (0..20).</summary>
     public byte[] Positions { get; set; } = new byte[14];
@@ -95,6 +183,8 @@ public sealed class PlayerEntity
     public PlayerEntity Clone() => new()
     {
         Address = Address,
+        PersonSubobjectAddress = PersonSubobjectAddress,
+        ContractAddress = ContractAddress,
         Id = Id,
         FirstName = FirstName,
         LastName = LastName,
@@ -117,8 +207,13 @@ public sealed class PlayerEntity
         Morale = Morale,
         AskingPriceEur = AskingPriceEur,
         WageWeeklyEur = WageWeeklyEur,
+        ContractStarted = ContractStarted,
         ContractExpiry = ContractExpiry,
+        DateJoinedClub = DateJoinedClub,
+        ContractTypeCode = ContractTypeCode,
+        PlayingTimeCode = PlayingTimeCode,
         SquadNumber = SquadNumber,
+        ContractClauses = ContractClauses.Select(c => c.Clone()).ToList(),
         Positions = (byte[])Positions.Clone(),
         Attributes = (byte[])Attributes.Clone(),
         Personality = (byte[])Personality.Clone(),

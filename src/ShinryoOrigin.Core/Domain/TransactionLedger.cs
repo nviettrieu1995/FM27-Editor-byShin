@@ -110,10 +110,24 @@ public sealed class TransactionLedger
         return b;
     }
 
+    public static byte[] UInt16Bytes(ushort val)
+    {
+        var b = new byte[2];
+        BinaryPrimitives.WriteUInt16LittleEndian(b, val);
+        return b;
+    }
+
     public static byte[] Int32Bytes(int val)
     {
         var b = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(b, val);
+        return b;
+    }
+
+    public static byte[] UInt32Bytes(uint val)
+    {
+        var b = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(b, val);
         return b;
     }
 

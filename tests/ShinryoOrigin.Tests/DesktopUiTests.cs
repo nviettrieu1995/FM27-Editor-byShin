@@ -215,6 +215,11 @@ public class DesktopUiTests
 
             pedTabs.SelectedIndex = 2;
             ForceLayout(shell);
+            var bioText = ped.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+            Assert.Contains(bioText, t => t.Contains("Hợp đồng CLB") || t.Contains("Club Contract"));
+            Assert.Contains(bioText, t => t.Contains("Lãnh đạo") || t.Contains("Leadership"));
+            Assert.Contains(bioText, t => t.Contains("Quyết tâm") || t.Contains("Determination"));
+            Assert.Contains(bioText, t => t.Contains("Thưởng ra sân") || t.Contains("Appearance Fee"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "16-player-bio-personality.png"));
 

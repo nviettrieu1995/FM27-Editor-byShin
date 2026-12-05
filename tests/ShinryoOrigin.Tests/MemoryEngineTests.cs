@@ -416,4 +416,64 @@ public class MemoryEngineTests
         Assert.Equal(0x2308u, vt.VtableRva);
         Assert.Equal(0x288u, vt.SubobjectOffset);
     }
+
+    [Fact]
+    public void LiveSessionContractStatusAndPersonalityWritersCommitToMemory()
+    {
+        var catalog = Fm27BuildCatalog.Parse(SyntheticProfileJson);
+        using var ram = new SyntheticMemoryChannel(0x7FF7_0000_0000UL, 0x200000, 0x5A5A1234u);
+        ulong playerAddr = 0x2000_0000UL;
+        ulong contractAddr = 0x2100_0000UL;
+        ulong clauseAddr = 0x2200_0000UL;
+        ram.AllocateRegion(playerAddr, 0x200);
+        ram.AllocateRegion(contractAddr, 0x100);
+        ram.AllocateRegion(clauseAddr, 0x40);
+
+        ram.WriteInt16(playerAddr + catalog.Abi.PlayerCondition, 9200);
+        ram.WriteByte(playerAddr + catalog.Abi.PlayerMorale, 14);
+        ram.WriteByte(playerAddr + catalog.Abi.PlayerPersonalityOffsets[PersonalityTrait.Professionalism], 12);
+        ram.WriteInt32(contractAddr + catalog.Abi.ContractWage, 50_000);
+        ram.WriteUInt32(contractAddr + catalog.Abi.ContractExpiryDate, SiBinaryCodec.EncodePackedDate(new DateOnly(2028, 6, 30)));
+        ram.WriteByte(contractAddr + catalog.Abi.ContractSquadNumber, 18);
+        ram.WriteInt32(clauseAddr, 4000);
+
+        var player = new PlayerEntity
+        {
+            Address = playerAddr,
+            PersonSubobjectAddress = playerAddr,
+            ContractAddress = contractAddr,
+            Id = 7,
+            FirstName = "Test",
+            LastName = "Player",
+            Condition = 9200,
+            Morale = 14,
+            WageWeeklyEur = 50_000,
+            ContractExpiry = new DateOnly(2028, 6, 30),
+            SquadNumber = 18,
+            PlayingTimeCode = 0x03,
+        };
+        player.Personality[(int)PersonalityTrait.Professionalism] = 12;
+        var clause = new ContractClause { Address = clauseAddr, TypeCode = 0x20, AmountEur = 4000 };
+        player.ContractClauses.Add(clause);
+
+        using var session = new Fm27LiveSession(ram, catalog, catalog.Builds[0]);
+        var ledger = new TransactionLedger();
+
+        session.WritePlayerPersonality(player, ledger, PersonalityTrait.Professionalism, 19);
+        session.WritePlayerStatus(player, ledger, condition: 10000, morale: 20);
+        session.WritePlayerContract(player, ledger, wageWeeklyEur: 95_000, expiryDate: new DateOnly(2032, 6, 30), squadNumber: 10);
+        session.WriteContractClauseAmount(player, ledger, clause, 12_500);
+
+        Assert.True(ledger.PendingCount >= 6);
+        int applied = ledger.CommitAll(ram);
+        Assert.Equal(applied, ledger.PendingCount == 0 ? applied : -1);
+
+        Assert.Equal((byte)19, ram.ReadByte(playerAddr + catalog.Abi.PlayerPersonalityOffsets[PersonalityTrait.Professionalism]));
+        Assert.Equal((short)10000, ram.ReadInt16(playerAddr + catalog.Abi.PlayerCondition));
+        Assert.Equal((byte)20, ram.ReadByte(playerAddr + catalog.Abi.PlayerMorale));
+        Assert.Equal(95_000, ram.ReadInt32(contractAddr + catalog.Abi.ContractWage));
+        Assert.Equal(new DateOnly(2032, 6, 30), SiBinaryCodec.DecodePackedDate(ram.ReadUInt32(contractAddr + catalog.Abi.ContractExpiryDate)));
+        Assert.Equal((byte)10, ram.ReadByte(contractAddr + catalog.Abi.ContractSquadNumber));
+        Assert.Equal(12_500, ram.ReadInt32(clauseAddr));
+    }
 }
