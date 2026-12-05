@@ -170,20 +170,17 @@ public sealed class OnboardingDialog : Window
     {
         bool vi = Loc.IsVi;
 
-        var openLiveBtn = new Button { Content = Loc.T("Open Live Tools →", "Mở Công cụ Live →"), Height = 30, Classes = { "ghost" } };
+        var openLiveBtn = new Button { Content = Loc.T("Open Live Tools →", "Mở Công cụ Live →"), Height = 30, Classes = { "accent" } };
         openLiveBtn.Click += (_, _) => JumpAndClose(5);
-
-        var openDemoBtn = new Button { Content = Loc.T("Start with Demo Tactics →", "Xem ngay Đánh giá chiến thuật →"), Height = 30, Classes = { "ghost" } };
-        openDemoBtn.Click += (_, _) => JumpAndClose(3);
 
         var card1 = StepCard(
             "01",
-            Loc.T("Choose Mode: Sandbox Demo or Attach Live FM27", "Chọn chế độ: Dữ liệu Demo hoặc Kết nối FM27 đang chạy"),
+            Loc.T("Auto-Attach & Load Directly from Running FM27", "Tự động kết nối & Nạp trực tiếp từ Football Manager 27"),
             Loc.T(
-                "• Sandbox Demo loads immediately with 20 Serie A & European clubs (460 players) so you can test every chart, tactic, and editor safely.\n• When Football Manager 27 is running, click 'Attach Live FM27' on the top bar. If this is your first run without a local offset profile, the app routes you cleanly to Live Tools to auto-scan PE32+ & MSVC RTTI in RAM.",
-                "• Dữ liệu Demo (mặc định) nạp sẵn 20 CLB Serie A & Châu Âu (460 cầu thủ) để thử mọi tính năng chiến thuật, tuyển trạch và chỉnh sửa ngay lập tức.\n• Khi mở game Football Manager 27 trên Windows, bấm 'Kết nối FM27 đang chạy' ở góc trên trái. Nếu chưa có hồ sơ offset cục bộ, app sẽ mở thẳng mục Công cụ Live để quét PE32+ / RTTI tự động."),
+                "• ShinryoFM27-Origin reads 100% real data directly from Football Manager 27 (zero sample/demo data).\n• Open Football Manager 27 and load your save, then click 'Attach Live FM27' on the top bar (the app also auto-connects on startup and auto-calibrates PE32+ / MSVC RTTI into AppData on first launch).",
+                "• ShinryoFM27-Origin đọc 100% dữ liệu thật trực tiếp từ game Football Manager 27 đang chạy (không dùng dữ liệu mẫu).\n• Chỉ cần mở FM27 và nạp file save, app sẽ tự động kết nối khi khởi động hoặc bạn bấm 'Kết nối FM27 đang chạy' ở góc trên trái (tự quét PE32+ / MSVC RTTI và lưu hồ sơ cục bộ ngay lần đầu)."),
             OriginTheme.AccentCyan,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { openDemoBtn, openLiveBtn } });
+            openLiveBtn);
 
         var openGfxUsersPill = OriginTheme.Pill(MediaAssetResolver.SummaryText(vi), OriginTheme.AccentEmerald, 11);
         var card2 = StepCard(

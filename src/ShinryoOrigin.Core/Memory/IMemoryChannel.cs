@@ -130,12 +130,16 @@ public static class SiBinaryCodec
         return day | ((uint)year << 16);
     }
 
-    /// <summary>Reads an SI string object (pointer -> struct with UTF-16LE pointer/buffer or inline length+UTF-16LE).</summary>
+    /// <summary>Reads an SI string object (FM27 UTF-8 [uint32 len][bytes\0] or UTF-16LE pointer/inline record).</summary>
     public static string ReadSiString(IMemoryChannel mem, ulong stringObjAddress, int maxChars = 96)
     {
         if (stringObjAddress < 0x10000) return "";
-        // SI StringRecord: +0x00 vtable/flags or length, +0x08/+0x10 char16_t* buffer or inline buffer
-        // Probe common SI Win64 layout: +0x08 length(int32) +0x00 ptr, or +0x00 ptr (UTF-16LE) with fallback +0x08 ptr
+        int bufLen = Math.Min(512, 4 + maxChars * 4 + 4);
+        Span<byte> buf = stackalloc byte[bufLen];
+        if (TryReadLengthPrefixedUtf8(mem, stringObjAddress, buf, maxChars, out string utf8))
+            return utf8;
+
+        // Fallback: SI StringRecord (pointer -> UTF-16LE buffer or +0x08 -> UTF-16LE buffer or inline +0x10)
         ulong firstQword = mem.ReadUInt64(stringObjAddress);
         if (firstQword >= 0x10000 && mem.ReadByte(firstQword + 1) == 0 && mem.ReadByte(firstQword) >= 0x20)
             return ReadNullTerminatedUtf16(mem, firstQword, maxChars);
@@ -145,6 +149,55 @@ public static class SiBinaryCodec
             return ReadNullTerminatedUtf16(mem, secondQword, maxChars);
 
         return ReadNullTerminatedUtf16(mem, stringObjAddress + 0x10, maxChars);
+    }
+
+    /// <summary>Reads an SI name pointer that may target either a direct SI string or an indirect NAME_ENTRY* pointing to one.</summary>
+    public static string ReadSiNameField(IMemoryChannel mem, ulong targetAddress, int maxChars = 96)
+    {
+        if (targetAddress < 0x10000) return "";
+        int bufLen = Math.Min(512, 4 + maxChars * 4 + 4);
+        Span<byte> buf = stackalloc byte[bufLen];
+        if (TryReadLengthPrefixedUtf8(mem, targetAddress, buf, maxChars, out string directUtf8))
+            return directUtf8;
+
+        ulong innerPtr = mem.ReadUInt64(targetAddress);
+        if (innerPtr >= 0x10000 && innerPtr <= 0x7FFF_FFFF_FFFFUL)
+        {
+            if (TryReadLengthPrefixedUtf8(mem, innerPtr, buf, maxChars, out string entryUtf8))
+                return entryUtf8;
+        }
+
+        return ReadSiString(mem, targetAddress, maxChars);
+    }
+
+    static bool TryReadLengthPrefixedUtf8(IMemoryChannel mem, ulong address, Span<byte> scratch, int maxChars, out string text)
+    {
+        text = "";
+        if (address < 0x10000 || address > 0x7FFF_FFFF_FFFFUL) return false;
+        // Read header + initial payload; note near page boundaries TryReadBytes might fail for large spans, so read small slice first if needed.
+        if (!mem.TryReadBytes(address, scratch))
+        {
+            Span<byte> hdr = stackalloc byte[8];
+            if (!mem.TryReadBytes(address, hdr)) return false;
+            uint shortLen = BinaryPrimitives.ReadUInt32LittleEndian(hdr);
+            if (shortLen == 0 || shortLen > maxChars) return false;
+            int needed = 4 + (int)shortLen + 1;
+            if (needed > scratch.Length || !mem.TryReadBytes(address, scratch[..needed])) return false;
+        }
+
+        uint len = BinaryPrimitives.ReadUInt32LittleEndian(scratch);
+        if (len == 0 || len > (uint)maxChars) return false;
+        int endOff = 4 + (int)len;
+        if (endOff >= scratch.Length || scratch[endOff] != 0) return false;
+
+        var payload = scratch.Slice(4, (int)len);
+        for (int i = 0; i < payload.Length; i++)
+        {
+            if (payload[i] < 0x20) return false;
+        }
+
+        text = Encoding.UTF8.GetString(payload);
+        return true;
     }
 
     public static string ReadNullTerminatedUtf16(IMemoryChannel mem, ulong address, int maxChars = 96)
@@ -158,6 +211,9 @@ public static class SiBinaryCodec
                 break;
             ushort ch = BinaryPrimitives.ReadUInt16LittleEndian(word);
             if (ch == 0) break;
+            // Reject binary pointers/mojibake masquerading as UTF-16 (surrogates, PUA, random high CJK/Hangul when null terminator absent)
+            if (ch < 0x20 || ch >= 0xE000 || ch == 0xFFFD || (ch > 0x0500 && i < 2))
+                return "";
             sb.Append((char)ch);
         }
         return sb.ToString();

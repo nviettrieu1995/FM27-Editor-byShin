@@ -256,7 +256,9 @@ public sealed class PlayersBrowserView : UserControl
         _suppress = true;
         try
         {
-            var clubs = new[] { Loc.T("All Clubs", "Mọi CLB") }.Concat(_state.World.Clubs.Select(c => c.Name)).ToArray();
+            var clubs = new[] { Loc.T("All Clubs", "Mọi CLB") }
+                .Concat(_state.TopClubsForPicker().Select(c => c.Name))
+                .ToArray();
             _clubFilter.ItemsSource = clubs;
             _clubFilter.SelectedIndex = 0;
         }
@@ -273,7 +275,7 @@ public sealed class PlayersBrowserView : UserControl
             .ToArray();
 
         _grid.ItemsSource = _filtered
-            .Take(2000)
+            .Take(300)
             .Select(p => new PlayerRowVm(
                 p,
                 p.DisplayName,

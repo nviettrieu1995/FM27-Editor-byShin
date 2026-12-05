@@ -2,15 +2,21 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
+using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Core.Memory;
 
-public sealed record PeSectionInfo(string Name, uint VirtualAddress, uint VirtualSize);
+public sealed record PeSectionInfo(string Name, uint VirtualAddress, uint VirtualSize, uint Characteristics = 0);
 
 public sealed record RttiDescriptorMatch(string MangledName, ulong DescriptorAddress, uint DescriptorRva);
 
-public sealed record VtableResolutionMatch(string MangledName, ulong CompleteObjectLocatorAddr, ulong VtableAddress, uint VtableRva);
+public sealed record VtableResolutionMatch(
+    string MangledName,
+    ulong CompleteObjectLocatorAddr,
+    ulong VtableAddress,
+    uint VtableRva,
+    uint SubobjectOffset = 0);
 
 public sealed record StaticVectorRootMatch(uint RootRva, int ElementCount, ulong FirstObjectVtableRva);
 
@@ -34,6 +40,21 @@ public sealed record CalibrationReport(
 public static class Fm27RuntimeScanner
 {
     public static string UserProfilePath => OriginPaths.File("user-memory-profile.json");
+
+    internal static bool IsReadableDataSection(PeSectionInfo s) =>
+        s.Characteristics == 0
+            ? s.Name is ".rdata" or ".data"
+            : (s.Characteristics & 0x40000000u) != 0 && (s.Characteristics & 0x20000000u) == 0;
+
+    internal static bool IsReadOnlyDataSection(PeSectionInfo s) =>
+        s.Characteristics == 0
+            ? s.Name == ".rdata"
+            : (s.Characteristics & 0x40000000u) != 0 && (s.Characteristics & 0xA0000000u) == 0;
+
+    internal static bool IsWritableDataSection(PeSectionInfo s) =>
+        s.Characteristics == 0
+            ? s.Name == ".data"
+            : (s.Characteristics & 0xC0000000u) == 0xC0000000u && (s.Characteristics & 0x20000000u) == 0;
 
     public static IReadOnlyList<PeSectionInfo> ReadPeSections(IMemoryChannel mem)
     {
@@ -59,7 +80,8 @@ public static class Fm27RuntimeScanner
             string name = Encoding.ASCII.GetString(hdr, entryOff, 8).TrimEnd('\0');
             uint vsize = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(entryOff + 8, 4));
             uint va = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(entryOff + 12, 4));
-            list.Add(new PeSectionInfo(name, va, vsize));
+            uint chars = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(entryOff + 36, 4));
+            list.Add(new PeSectionInfo(name, va, vsize, chars));
         }
         return list;
     }
@@ -73,9 +95,9 @@ public static class Fm27RuntimeScanner
         var matches = new List<RttiDescriptorMatch>();
         byte[] prefix = ".?AV"u8.ToArray();
 
-        foreach (var sec in sections.Where(s => s.Name is ".data" or ".rdata"))
+        foreach (var sec in sections.Where(IsReadableDataSection))
         {
-            const int chunkSize = 0x10000;
+            const int chunkSize = 0x40000;
             uint remaining = Math.Min(sec.VirtualSize, 0x0400_0000u);
             uint cursor = 0;
             while (cursor < remaining)
@@ -113,9 +135,9 @@ public static class Fm27RuntimeScanner
     }
 
     /// <summary>
-    /// Standard MSVC x64 RTTI layout in .rdata:
+    /// Standard MSVC x64 RTTI layout in read-only data:
     /// CompleteObjectLocator { signature=1 (4B), offset (4B), cdOffset (4B), pTypeDescriptor RVA (4B), pClassDescriptor RVA (4B), pSelf RVA (4B) }.
-    /// Any vtable[-1] (the QWORD directly preceding a class's vtable) stores the absolute pointer (ModuleBase + pSelf).
+    /// Any vtable[-1] stores the absolute pointer (ModuleBase + pSelf).
     /// </summary>
     public static IReadOnlyList<VtableResolutionMatch> ResolveVtablesFromRtti(
         IMemoryChannel mem,
@@ -124,12 +146,11 @@ public static class Fm27RuntimeScanner
     {
         if (descriptors.Count == 0) return [];
         var tdByRva = descriptors.GroupBy(d => d.DescriptorRva).ToDictionary(g => g.Key, g => g.First());
-        var colToDesc = new Dictionary<ulong, RttiDescriptorMatch>();
+        var colToDesc = new Dictionary<ulong, (RttiDescriptorMatch Desc, uint SubOff)>();
 
-        // Pass 1: find CompleteObjectLocator structs in .rdata pointing to any target TypeDescriptor RVA
-        foreach (var sec in sections.Where(s => s.Name == ".rdata"))
+        foreach (var sec in sections.Where(IsReadOnlyDataSection))
         {
-            byte[] data = ReadSectionBytes(mem, sec, 0x0200_0000u);
+            byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 0; off + 24 <= data.Length; off += 4)
             {
                 uint sig = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(off, 4));
@@ -141,24 +162,26 @@ public static class Fm27RuntimeScanner
                 uint colRva = sec.VirtualAddress + (uint)off;
                 uint selfRva = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(off + 20, 4));
                 if (selfRva == colRva)
-                    colToDesc[mem.ModuleBase + colRva] = desc;
+                {
+                    uint subOff = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(off + 4, 4));
+                    colToDesc[mem.ModuleBase + colRva] = (desc, subOff);
+                }
             }
         }
 
         if (colToDesc.Count == 0) return [];
 
-        // Pass 2: find vtable[-1] pointer slots in .rdata holding colAddr; vtable starts at ptrAddr + 8
         var results = new List<VtableResolutionMatch>();
-        foreach (var sec in sections.Where(s => s.Name == ".rdata"))
+        foreach (var sec in sections.Where(IsReadOnlyDataSection))
         {
-            byte[] data = ReadSectionBytes(mem, sec, 0x0200_0000u);
+            byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 0; off + 16 <= data.Length; off += 8)
             {
                 ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8));
-                if (colToDesc.TryGetValue(ptr, out var desc))
+                if (colToDesc.TryGetValue(ptr, out var entry))
                 {
                     uint vtableRva = sec.VirtualAddress + (uint)off + 8;
-                    results.Add(new VtableResolutionMatch(desc.MangledName, ptr, mem.ModuleBase + vtableRva, vtableRva));
+                    results.Add(new VtableResolutionMatch(entry.Desc.MangledName, ptr, mem.ModuleBase + vtableRva, vtableRva, entry.SubOff));
                 }
             }
         }
@@ -166,7 +189,7 @@ public static class Fm27RuntimeScanner
     }
 
     /// <summary>
-    /// Scans .data for static pointer slots holding vector { begin, end } arrays of heap object pointers whose first QWORD is a resolved vtable.
+    /// Scans writable data for static pointer slots holding vector { begin, end } arrays of heap object pointers whose first QWORD is a resolved vtable.
     /// </summary>
     public static IReadOnlyList<StaticVectorRootMatch> DiscoverStaticPointerVectors(
         IMemoryChannel mem,
@@ -178,9 +201,9 @@ public static class Fm27RuntimeScanner
         var matches = new List<StaticVectorRootMatch>();
         Span<byte> vecHdr = stackalloc byte[16];
 
-        foreach (var sec in sections.Where(s => s.Name == ".data"))
+        foreach (var sec in sections.Where(IsWritableDataSection))
         {
-            byte[] data = ReadSectionBytes(mem, sec, 0x0200_0000u);
+            byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 0; off + 8 <= data.Length; off += 8)
             {
                 ulong vecPtr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8));
@@ -207,12 +230,12 @@ public static class Fm27RuntimeScanner
         return matches;
     }
 
-    static byte[] ReadSectionBytes(IMemoryChannel mem, PeSectionInfo sec, uint maxBytes)
+    internal static byte[] ReadSectionBytes(IMemoryChannel mem, PeSectionInfo sec, uint maxBytes)
     {
         int len = (int)Math.Min(sec.VirtualSize, maxBytes);
         if (len <= 0) return [];
         byte[] buf = new byte[len];
-        int chunk = 0x10000;
+        int chunk = 0x40000;
         for (int cursor = 0; cursor < len; cursor += chunk)
         {
             int slice = Math.Min(chunk, len - cursor);
@@ -235,57 +258,91 @@ public static class Fm27RuntimeScanner
 
 public static class Fm27AutoCalibrator
 {
+    static readonly string[] CalibrationKeywords =
+    [
+        "PLAYER", "PERSON", "CLUB", "TEAM", "NATION", "COMP", "STADIUM", "STAFF", "CONTRACT", "FINANCE", "HUMAN", "DATABASE_TABLE"
+    ];
+
     public static CalibrationReport CalibrateFromChannel(IMemoryChannel mem, CalibrationAnchors? anchors = null)
     {
         var sections = Fm27RuntimeScanner.ReadPeSections(mem);
-        var descriptors = Fm27RuntimeScanner.DiscoverRttiTypeDescriptors(
-            mem, sections, ["PLAYER", "CLUB", "TEAM", "NATION", "COMP", "STADIUM", "STAFF"]);
+        var descriptors = Fm27RuntimeScanner.DiscoverRttiTypeDescriptors(mem, sections, CalibrationKeywords);
         var vtables = Fm27RuntimeScanner.ResolveVtablesFromRtti(mem, sections, descriptors);
 
         var targetSet = vtables.Select(v => v.VtableAddress).ToHashSet();
         var staticVectors = Fm27RuntimeScanner.DiscoverStaticPointerVectors(mem, sections, targetSet);
 
-        var dateCandidates = new List<uint>();
-        if (anchors?.KnownGameDate is { } knownDate)
-        {
-            uint encoded = SiBinaryCodec.EncodePackedDate(knownDate);
-            byte[] fullProbe = new byte[0x900];
-            byte[] smallProbe = new byte[0x100];
-            foreach (var sec in sections.Where(s => s.Name == ".data"))
-            {
-                int len = (int)Math.Min(sec.VirtualSize, 0x0100_0000u);
-                byte[] ptrBuf = new byte[len];
-                if (mem.TryReadBytes(mem.ModuleBase + sec.VirtualAddress, ptrBuf))
-                {
-                    for (int off = 0; off + 8 <= len; off += 8)
-                    {
-                        ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(ptrBuf.AsSpan(off, 8));
-                        if (ptr < 0x10000) continue;
-                        Span<byte> activeProbe = mem.TryReadBytes(ptr, fullProbe)
-                            ? fullProbe
-                            : (mem.TryReadBytes(ptr, smallProbe) ? smallProbe : Span<byte>.Empty);
-                        if (activeProbe.IsEmpty) continue;
-                        for (int pOff = 0; pOff + 4 <= activeProbe.Length; pOff += 4)
-                        {
-                            if (BinaryPrimitives.ReadUInt32LittleEndian(activeProbe.Slice(pOff, 4)) == encoded)
-                            {
-                                dateCandidates.Add(sec.VirtualAddress + (uint)off);
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        var dateCandidates = DiscoverDateCandidates(mem, sections, anchors?.KnownGameDate);
 
-        string profileJson = BuildProfileJson(mem, vtables, staticVectors, dateCandidates);
+        string profileJson = BuildCompleteProfileJson(mem, sections, vtables, staticVectors, dateCandidates);
         return new CalibrationReport(
             mem.ModuleName, mem.PeTimestamp, mem.ModuleSize,
             sections, descriptors, vtables, staticVectors, dateCandidates, profileJson);
     }
 
-    static string BuildProfileJson(
+    /// <summary>Runs clean-room runtime auto-calibration and persists the discovered build profile to AppData when live tables are found.</summary>
+    public static (Fm27BuildCatalog Catalog, Fm27BuildProfile Profile, CalibrationReport Report) AutoCalibrateAndSave(
         IMemoryChannel mem,
+        CalibrationAnchors? anchors = null,
+        string? savePath = null)
+    {
+        var report = CalibrateFromChannel(mem, anchors);
+        var catalog = Fm27BuildCatalog.Parse(report.GeneratedProfileJson);
+        var profile = catalog.Match(mem.PeTimestamp, mem.ModuleSize)
+            ?? catalog.LatestSteamOrDefault()
+            ?? throw new InvalidOperationException("Calibration produced no build entry.");
+
+        bool hasCompleteLiveAbi = profile.PersonTableRva != 0 && catalog.Abi.PlayerCa > 0 && catalog.Abi.PlayerAttributeOffsets.Count >= 50;
+        if (hasCompleteLiveAbi || profile.PlayerListRva != 0)
+        {
+            string target = savePath ?? Fm27RuntimeScanner.UserProfilePath;
+            if (Path.GetDirectoryName(target) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+            File.WriteAllText(target, report.GeneratedProfileJson, Encoding.UTF8);
+        }
+
+        return (catalog, profile, report);
+    }
+
+    static List<uint> DiscoverDateCandidates(IMemoryChannel mem, IReadOnlyList<PeSectionInfo> sections, DateOnly? knownDate)
+    {
+        var dateCandidates = new List<uint>();
+        if (knownDate is not { } d) return dateCandidates;
+
+        uint encoded = SiBinaryCodec.EncodePackedDate(d);
+        byte[] fullProbe = new byte[0x900];
+        byte[] smallProbe = new byte[0x100];
+        foreach (var sec in sections.Where(Fm27RuntimeScanner.IsWritableDataSection))
+        {
+            byte[] buf = Fm27RuntimeScanner.ReadSectionBytes(mem, sec, 0x0400_0000u);
+            for (int off = 0; off + 4 <= buf.Length; off += 4)
+            {
+                if (BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(off, 4)) == encoded)
+                    dateCandidates.Add(sec.VirtualAddress + (uint)off);
+            }
+            for (int off = 0; off + 8 <= buf.Length; off += 8)
+            {
+                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(off, 8));
+                if (ptr < 0x10000 || ptr > 0x7FFF_FFFF_FFFFUL) continue;
+                Span<byte> activeProbe = mem.TryReadBytes(ptr, fullProbe)
+                    ? fullProbe
+                    : (mem.TryReadBytes(ptr, smallProbe) ? smallProbe : Span<byte>.Empty);
+                if (activeProbe.IsEmpty) continue;
+                for (int pOff = 0; pOff + 4 <= activeProbe.Length; pOff += 4)
+                {
+                    if (BinaryPrimitives.ReadUInt32LittleEndian(activeProbe.Slice(pOff, 4)) == encoded)
+                    {
+                        dateCandidates.Add(sec.VirtualAddress + (uint)off);
+                        break;
+                    }
+                }
+            }
+        }
+        return dateCandidates;
+    }
+
+    static string BuildCompleteProfileJson(
+        IMemoryChannel mem,
+        IReadOnlyList<PeSectionInfo> sections,
         IReadOnlyList<VtableResolutionMatch> vtables,
         IReadOnlyList<StaticVectorRootMatch> staticVectors,
         IReadOnlyList<uint> dateCandidates)
@@ -297,9 +354,96 @@ public static class Fm27AutoCalibrator
             asmJson = r.ReadToEnd();
 
         var root = JsonNode.Parse(asmJson)!.AsObject();
+        var win64 = root["win64Abi"]!.AsObject();
+
+        VtableResolutionMatch? FindPrimary(string exactOrSuffix) =>
+            vtables.FirstOrDefault(v => v.SubobjectOffset == 0 && v.MangledName.Equals(exactOrSuffix, StringComparison.Ordinal))
+            ?? vtables.FirstOrDefault(v => v.MangledName.Contains(exactOrSuffix, StringComparison.Ordinal));
+
+        var personTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VPERSON@db@@@db@@");
+        var clubTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VCLUB@db@@@db@@");
+        var compTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VCOMP@db@@@db@@");
+        var nationTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VNATION@db@@@db@@");
+        var stadiumTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VSTADIUM@db@@@db@@");
+        var teamTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VTEAM_BASE@db@@@db@@");
+
+        var tableVts = new Dictionary<ulong, string>();
+        if (personTblVt is not null) tableVts[personTblVt.VtableAddress] = "PERSON";
+        if (clubTblVt is not null) tableVts[clubTblVt.VtableAddress] = "CLUB";
+        if (compTblVt is not null) tableVts[compTblVt.VtableAddress] = "COMP";
+        if (nationTblVt is not null) tableVts[nationTblVt.VtableAddress] = "NATION";
+        if (stadiumTblVt is not null) tableVts[stadiumTblVt.VtableAddress] = "STADIUM";
+        if (teamTblVt is not null) tableVts[teamTblVt.VtableAddress] = "TEAM";
+
+        var discoveredTables = DiscoverDatabaseTables(mem, sections, tableVts);
+
+        var allPlayerCands = vtables.Where(v => v.MangledName.Equals(".?AVACTUAL_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+        var allPnpCands = vtables.Where(v => v.MangledName.Equals(".?AVACTUAL_PLAYER_AND_NON_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+        var allNpCands = vtables.Where(v => v.MangledName.Equals(".?AVACTUAL_NON_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+        var allHumanCands = vtables.Where(v => v.MangledName.Equals(".?AVHUMAN_NON_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+
+        VtableResolutionMatch? actualPlayerVt = allPlayerCands.FirstOrDefault();
+        VtableResolutionMatch? playerNonPlayerVt = allPnpCands.FirstOrDefault();
+        VtableResolutionMatch? actualNonPlayerVt = allNpCands.FirstOrDefault();
+        VtableResolutionMatch? humanVt = allHumanCands.FirstOrDefault();
+
+        var clubVt = FindPrimary(".?AVCLUB@db@@");
+        var teamVt = FindPrimary(".?AVTEAM@db@@");
+        var nationVt = FindPrimary(".?AVNATION@db@@");
+        var compVt = FindPrimary(".?AVCOMP@db@@");
+        var stadiumVt = FindPrimary(".?AVSTADIUM@db@@");
+        var contractVt = FindPrimary(".?AVFULL_CONTRACT@db@@");
+        var financeVt = FindPrimary(".?AVCLUB_FINANCE@db@@");
+        var financeBaseVt = FindPrimary(".?AVCLUB_FINANCE_BASE@db@@");
+
+        uint directDateRva = 0;
+        uint vecOffVal = 0x80;
+        if (discoveredTables.TryGetValue("PERSON", out var personTblInfo) && allPlayerCands.Length > 0)
+        {
+            var expectedPersonVts = allPlayerCands.Concat(allPnpCands).Concat(allNpCands).Select(v => v.VtableAddress).ToHashSet();
+            uint tblVecOff = ProbeVectorOffsetInTable(mem, personTblInfo.TableInstanceAddr, expectedPersonVts);
+            if (tblVecOff > 0)
+            {
+                vecOffVal = tblVecOff;
+                var observedVts = CollectSampleElementVtables(mem, personTblInfo.TableInstanceAddr, tblVecOff, 10000);
+                actualPlayerVt = allPlayerCands.FirstOrDefault(v => observedVts.Contains(v.VtableAddress)) ?? actualPlayerVt;
+                playerNonPlayerVt = allPnpCands.FirstOrDefault(v => observedVts.Contains(v.VtableAddress)) ?? playerNonPlayerVt;
+                actualNonPlayerVt = allNpCands.FirstOrDefault(v => observedVts.Contains(v.VtableAddress)) ?? actualNonPlayerVt;
+                humanVt = allHumanCands.FirstOrDefault(v => observedVts.Contains(v.VtableAddress)) ?? humanVt;
+
+                if (actualPlayerVt is { SubobjectOffset: > 0 })
+                {
+                    directDateRva = ProbeAndPopulateWin64Abi(
+                        mem, sections, win64, discoveredTables, tblVecOff,
+                        actualPlayerVt, actualNonPlayerVt, clubVt, teamVt, nationVt, compVt, stadiumVt, contractVt, financeVt, financeBaseVt);
+                }
+            }
+        }
+
+        if (directDateRva == 0 && dateCandidates.Count > 0)
+            directDateRva = dateCandidates[0];
+
         var vtableArr = new JsonArray();
-        foreach (var v in vtables.Where(x => x.MangledName.Contains("PLAYER", StringComparison.OrdinalIgnoreCase)).Take(4))
+        var subOffObj = new JsonObject();
+        var playerVtsToRecord = new[] { actualPlayerVt, playerNonPlayerVt }
+            .Where(v => v is not null)
+            .Cast<VtableResolutionMatch>()
+            .ToArray();
+        if (playerVtsToRecord.Length == 0)
+        {
+            playerVtsToRecord = vtables
+                .Where(x => x.MangledName.Contains("PLAYER", StringComparison.OrdinalIgnoreCase)
+                            && !x.MangledName.Contains("NON_PLAYER")
+                            && !x.MangledName.Contains("TABLE"))
+                .Take(4)
+                .ToArray();
+        }
+        foreach (var v in playerVtsToRecord)
+        {
             vtableArr.Add((JsonNode)JsonValue.Create($"0x{v.VtableRva:X}")!);
+            if (v.SubobjectOffset > 0)
+                subOffObj[$"0x{v.VtableRva:X}"] = $"0x{v.SubobjectOffset:X}";
+        }
 
         var primaryVec = staticVectors.OrderByDescending(v => v.ElementCount).FirstOrDefault();
         var buildObj = new JsonObject
@@ -308,17 +452,744 @@ public static class Fm27AutoCalibrator
             ["store"] = "Local",
             ["moduleName"] = mem.ModuleName,
             ["peTimestamp"] = $"0x{mem.PeTimestamp:X}",
-            ["imageSize"] = $"0x{mem.ImageSizeString()}",
+            ["imageSize"] = $"0x{mem.ModuleSize:X}",
             ["gameDateRva"] = dateCandidates.Count > 0 ? $"0x{dateCandidates[0]:X}" : "0x0",
+            ["directGameDateRva"] = $"0x{directDateRva:X}",
             ["playerListRva"] = primaryVec is not null ? $"0x{primaryVec.RootRva:X}" : "0x0",
             ["playerListBegin"] = "0x0",
             ["playerListEnd"] = "0x8",
             ["playerVtables"] = vtableArr,
+            ["playerSubobjectOffsets"] = subOffObj,
+            ["personTableRva"] = $"0x{(discoveredTables.TryGetValue("PERSON", out var pt) ? pt.RootRva : 0u):X}",
+            ["clubTableRva"] = $"0x{(discoveredTables.TryGetValue("CLUB", out var ct) ? ct.RootRva : 0u):X}",
+            ["compTableRva"] = $"0x{(discoveredTables.TryGetValue("COMP", out var cpt) ? cpt.RootRva : 0u):X}",
+            ["nationTableRva"] = $"0x{(discoveredTables.TryGetValue("NATION", out var nt) ? nt.RootRva : 0u):X}",
+            ["stadiumTableRva"] = $"0x{(discoveredTables.TryGetValue("STADIUM", out var st) ? st.RootRva : 0u):X}",
+            ["teamTableRva"] = $"0x{(discoveredTables.TryGetValue("TEAM", out var tt) ? tt.RootRva : 0u):X}",
+            ["tableVectorPtrOffset"] = $"0x{vecOffVal:X}",
+            ["nonPlayerVtableRva"] = $"0x{(actualNonPlayerVt?.VtableRva ?? 0u):X}",
+            ["nonPlayerSubobjectOffset"] = $"0x{(actualNonPlayerVt?.SubobjectOffset ?? 0u):X}",
+            ["humanVtableRva"] = $"0x{(humanVt?.VtableRva ?? 0u):X}",
+            ["clubVtableRva"] = $"0x{(clubVt?.VtableRva ?? 0u):X}",
+            ["clubFinanceVtableRva"] = $"0x{(financeVt?.VtableRva ?? 0u):X}",
+            ["teamVtableRva"] = $"0x{(teamVt?.VtableRva ?? 0u):X}",
+            ["nationVtableRva"] = $"0x{(nationVt?.VtableRva ?? 0u):X}",
+            ["compVtableRva"] = $"0x{(compVt?.VtableRva ?? 0u):X}",
+            ["stadiumVtableRva"] = $"0x{(stadiumVt?.VtableRva ?? 0u):X}",
+            ["contractVtableRva"] = $"0x{(contractVt?.VtableRva ?? 0u):X}",
         };
-        var builds = new JsonArray { (JsonNode)buildObj };
-        root["builds"] = builds;
+        root["builds"] = new JsonArray { (JsonNode)buildObj };
         return root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 
-    static string ImageSizeString(this IMemoryChannel mem) => mem.ModuleSize.ToString("X");
+    static Dictionary<string, (uint RootRva, ulong TableInstanceAddr)> DiscoverDatabaseTables(
+        IMemoryChannel mem,
+        IReadOnlyList<PeSectionInfo> sections,
+        Dictionary<ulong, string> tableVtables)
+    {
+        var found = new Dictionary<string, (uint RootRva, ulong TableInstanceAddr)>(StringComparer.Ordinal);
+        if (tableVtables.Count == 0) return found;
+
+        foreach (var sec in sections.Where(Fm27RuntimeScanner.IsWritableDataSection))
+        {
+            byte[] buf = Fm27RuntimeScanner.ReadSectionBytes(mem, sec, 0x0400_0000u);
+            for (int off = 0; off + 8 <= buf.Length; off += 8)
+            {
+                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(off, 8));
+                if (ptr < 0x1_0000_0000UL || ptr > 0x7FFF_FFFF_FFFFUL) continue;
+                ulong vt = mem.ReadUInt64(ptr);
+                if (tableVtables.TryGetValue(vt, out string? kind) && !found.ContainsKey(kind))
+                {
+                    found[kind] = (sec.VirtualAddress + (uint)off, ptr);
+                    if (found.Count == tableVtables.Count) return found;
+                }
+            }
+        }
+        return found;
+    }
+
+    static uint ProbeVectorOffsetInTable(IMemoryChannel mem, ulong tableAddr, IReadOnlySet<ulong> expectedElemVtables)
+    {
+        byte[] tblBuf = new byte[0xC0];
+        if (!mem.TryReadBytes(tableAddr, tblBuf)) return 0;
+        Span<byte> vecHdr = stackalloc byte[16];
+        for (int off = 8; off <= 0xB0; off += 8)
+        {
+            ulong vecPtr = BinaryPrimitives.ReadUInt64LittleEndian(tblBuf.AsSpan(off, 8));
+            if (vecPtr < 0x1_0000_0000UL || vecPtr > 0x7FFF_FFFF_FFFFUL) continue;
+            if (!mem.TryReadBytes(vecPtr, vecHdr)) continue;
+            ulong b = BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[..8]);
+            ulong e = BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[8..16]);
+            if (b < 0x1_0000_0000UL || e <= b || (e - b) % 8 != 0) continue;
+            ulong count = (e - b) / 8;
+            if (count < 50 || count > 1_000_000) continue;
+
+            byte[] sample = new byte[Math.Min((int)count, 2048) * 8];
+            if (!mem.TryReadBytes(b, sample)) continue;
+            for (int i = 0; i < sample.Length / 8; i++)
+            {
+                ulong elem = BinaryPrimitives.ReadUInt64LittleEndian(sample.AsSpan(i * 8, 8));
+                if (elem < 0x1_0000_0000UL) continue;
+                if (expectedElemVtables.Contains(mem.ReadUInt64(elem)))
+                    return (uint)off;
+            }
+        }
+        return 0;
+    }
+
+    static HashSet<ulong> CollectSampleElementVtables(IMemoryChannel mem, ulong tableAddr, uint vecOff, int maxSamples)
+    {
+        var set = new HashSet<ulong>();
+        var ptrs = ReadSampleTablePointers(mem, tableAddr, vecOff, maxSamples);
+        Span<byte> vtBuf = stackalloc byte[8];
+        foreach (ulong p in ptrs)
+        {
+            if (mem.TryReadBytes(p, vtBuf))
+                set.Add(BinaryPrimitives.ReadUInt64LittleEndian(vtBuf));
+        }
+        return set;
+    }
+
+    static IReadOnlyList<ulong> ReadSampleTablePointers(IMemoryChannel mem, ulong tableAddr, uint vecOff, int maxCount)
+    {
+        ulong vecPtr = mem.ReadUInt64(tableAddr + vecOff);
+        if (vecPtr < 0x10000) return [];
+        ulong b = mem.ReadUInt64(vecPtr);
+        ulong e = mem.ReadUInt64(vecPtr + 8);
+        if (b < 0x10000 || e <= b) return [];
+        int count = (int)Math.Min((ulong)maxCount, (e - b) / 8UL);
+        byte[] raw = new byte[count * 8];
+        if (!mem.TryReadBytes(b, raw)) return [];
+        var res = new List<ulong>(count);
+        for (int i = 0; i < count; i++)
+        {
+            ulong p = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8));
+            if (p >= 0x1_0000_0000UL && p <= 0x7FFF_FFFF_FFFFUL) res.Add(p);
+        }
+        return res;
+    }
+
+    static uint ProbeAndPopulateWin64Abi(
+        IMemoryChannel mem,
+        IReadOnlyList<PeSectionInfo> sections,
+        JsonObject win64,
+        Dictionary<string, (uint RootRva, ulong TableInstanceAddr)> tables,
+        uint vecOff,
+        VtableResolutionMatch actualPlayerVt,
+        VtableResolutionMatch? actualNonPlayerVt,
+        VtableResolutionMatch? clubVt,
+        VtableResolutionMatch? teamVt,
+        VtableResolutionMatch? nationVt,
+        VtableResolutionMatch? compVt,
+        VtableResolutionMatch? stadiumVt,
+        VtableResolutionMatch? contractVt,
+        VtableResolutionMatch? financeVt,
+        VtableResolutionMatch? financeBaseVt)
+    {
+        uint subOff = actualPlayerVt.SubobjectOffset;
+        ulong playerVtAddr = actualPlayerVt.VtableAddress;
+        var personSamples = ReadSampleTablePointers(mem, tables["PERSON"].TableInstanceAddr, vecOff, 12000);
+
+        var playerSubs = new List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)>();
+        foreach (ulong sub in personSamples)
+        {
+            if (mem.ReadUInt64(sub) != playerVtAddr) continue;
+            ulong full = sub - subOff;
+            byte[] buf = new byte[subOff + 0x140];
+            if (mem.TryReadBytes(full, buf))
+                playerSubs.Add((sub, full, buf));
+            if (playerSubs.Count >= 120) break;
+        }
+        if (playerSubs.Count < 10) return 0;
+
+        var pNode = win64["player"]!.AsObject();
+        var cNode = win64["contract"]!.AsObject();
+        var tNode = win64["team"]!.AsObject();
+        var clNode = win64["club"]!.AsObject();
+        var nNode = win64["nation"]!.AsObject();
+        var cpNode = win64["competition"]!.AsObject();
+        var stNode = win64["stadium"]!.AsObject();
+        var sfNode = win64["staff"]!.AsObject();
+
+        // 1. PERSON subobject fields: UID, First/Last/CommonName, NationPtr, ContractPtr, ClubPtr, Personality (8x 1..20), DOB
+        uint subIdOff = FindUidOffset(playerSubs.Select(x => (ReadOnlyMemory<byte>)x.FullBuf.AsMemory((int)subOff, 0x30)).ToArray());
+        pNode["subobjectId"] = $"0x{subIdOff:X}";
+        pNode["id"] = $"0x{subOff + subIdOff:X}";
+
+        var namePtrOffs = new List<uint>();
+        for (uint off = 0x38; off <= 0x78; off += 8)
+        {
+            int hits = 0;
+            foreach (var x in playerSubs.Take(40))
+            {
+                ulong p = BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan((int)(subOff + off), 8));
+                string s = SiBinaryCodec.ReadSiNameField(mem, p, 48);
+                if (s.Length >= 2 && s.Any(char.IsLetter)) hits++;
+            }
+            if (hits >= 30) namePtrOffs.Add(off);
+        }
+        if (namePtrOffs.Count >= 2)
+        {
+            uint fnOff = namePtrOffs[0];
+            uint lnOff = namePtrOffs[1];
+            uint cnOff = fnOff == 0x50 && lnOff == 0x58 ? 0x60u : lnOff + 8;
+            pNode["firstName"] = $"0x{subOff + fnOff:X}";
+            pNode["lastName"] = $"0x{subOff + lnOff:X}";
+            pNode["commonName"] = $"0x{subOff + cnOff:X}";
+        }
+
+        uint nationPtrSubOff = FindPointerToVtable(mem, playerSubs, (int)subOff, 0x50, 0x130, nationVt?.VtableAddress);
+        uint contractPtrSubOff = FindPointerToVtable(mem, playerSubs, (int)subOff, 0x50, 0x130, contractVt?.VtableAddress);
+        uint clubPtrSubOff = FindPointerToVtable(mem, playerSubs, (int)subOff, 0x50, 0x130, clubVt?.VtableAddress);
+        pNode["nationPtr"] = $"0x{subOff + nationPtrSubOff:X}";
+        pNode["contractPtr"] = $"0x{subOff + contractPtrSubOff:X}";
+        pNode["clubPtr"] = $"0x{subOff + clubPtrSubOff:X}";
+
+        // Personality (8 consecutive bytes 1..20 with variance)
+        uint persSubOff = FindPersonalityOffset(playerSubs, (int)subOff);
+        var persObj = new JsonObject();
+        var traits = Enum.GetValues<PersonalityTrait>();
+        for (int i = 0; i < traits.Length; i++)
+            persObj[traits[i].ToString()] = $"0x{subOff + persSubOff + (uint)i:X}";
+        pNode["personality"] = persObj;
+
+        // DOB in PERSON subobject (year 1970..2012, day 1..366)
+        uint dobSubOff = FindPackedDateOffset(playerSubs.Select(x => x.FullBuf).ToArray(), (int)subOff + 0x50, (int)subOff + 0x120, 1970, 2012);
+        if (dobSubOff > 0) pNode["dateOfBirth"] = $"0x{dobSubOff:X}";
+
+        // 2. PLAYER base fields: Positions (15 bytes 1..20) + 54 Attributes (1..100 scale 5)
+        uint posBase = FindPositionsAndAttributesBlock(playerSubs, subOff);
+        if (posBase > 0)
+        {
+            var posObj = new JsonObject
+            {
+                [nameof(PositionSlot.Goalkeeper)] = $"0x{posBase + 0:X}",
+                [nameof(PositionSlot.DefenderLeft)] = $"0x{posBase + 2:X}",
+                [nameof(PositionSlot.DefenderCentral)] = $"0x{posBase + 3:X}",
+                [nameof(PositionSlot.DefenderRight)] = $"0x{posBase + 4:X}",
+                [nameof(PositionSlot.DefensiveMidfielder)] = $"0x{posBase + 5:X}",
+                [nameof(PositionSlot.MidfielderLeft)] = $"0x{posBase + 6:X}",
+                [nameof(PositionSlot.MidfielderCentral)] = $"0x{posBase + 7:X}",
+                [nameof(PositionSlot.MidfielderRight)] = $"0x{posBase + 8:X}",
+                [nameof(PositionSlot.AttackingMidLeft)] = $"0x{posBase + 9:X}",
+                [nameof(PositionSlot.AttackingMidCentral)] = $"0x{posBase + 10:X}",
+                [nameof(PositionSlot.AttackingMidRight)] = $"0x{posBase + 11:X}",
+                [nameof(PositionSlot.Striker)] = $"0x{posBase + 12:X}",
+                [nameof(PositionSlot.WingBackLeft)] = $"0x{posBase + 13:X}",
+                [nameof(PositionSlot.WingBackRight)] = $"0x{posBase + 14:X}",
+            };
+            pNode["positions"] = posObj;
+
+            uint attrBase = posBase + 15;
+            var attrObj = new JsonObject();
+            var allAttrs = Enum.GetValues<Attr>();
+            for (int i = 0; i < allAttrs.Length && i < 54; i++)
+                attrObj[allAttrs[i].ToString()] = $"0x{attrBase + (uint)i:X}";
+            pNode["attributes"] = attrObj;
+            pNode["attributeScale"] = 5;
+
+            uint scanStart = attrBase + 54;
+            ProbePlayerScalars(playerSubs, scanStart, subOff, pNode);
+        }
+
+        // 3. CONTRACT & TEAM
+        uint contractTeamOff = 0;
+        if (contractPtrSubOff > 0 && contractVt is not null && teamVt is not null)
+        {
+            var contracts = new List<byte[]>();
+            foreach (var x in playerSubs)
+            {
+                ulong cp = BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan((int)(subOff + contractPtrSubOff), 8));
+                if (cp < 0x1_0000_0000UL || mem.ReadUInt64(cp) != contractVt.VtableAddress) continue;
+                byte[] cb = new byte[0x90];
+                if (mem.TryReadBytes(cp, cb)) contracts.Add(cb);
+                if (contracts.Count >= 60) break;
+            }
+            if (contracts.Count >= 5)
+            {
+                contractTeamOff = FindPointerToVtableInBufs(mem, contracts, 0x08, 0x40, teamVt.VtableAddress);
+                uint wageOff = FindWageOffset(contracts);
+                uint expOff = FindPackedDateOffset(contracts, 0x20, 0x70, 2025, 2038);
+                cNode["owner"] = "0x8";
+                cNode["team"] = $"0x{contractTeamOff:X}";
+                cNode["wage"] = $"0x{wageOff:X}";
+                cNode["expiryDate"] = $"0x{expOff:X}";
+
+                if (contractTeamOff > 0 && clubVt is not null)
+                {
+                    var teams = new List<byte[]>();
+                    foreach (var cb in contracts)
+                    {
+                        ulong tp = BinaryPrimitives.ReadUInt64LittleEndian(cb.AsSpan((int)contractTeamOff, 8));
+                        if (tp < 0x1_0000_0000UL) continue;
+                        byte[] tb = new byte[0x120];
+                        if (mem.TryReadBytes(tp, tb)) teams.Add(tb);
+                        if (teams.Count >= 40) break;
+                    }
+                    uint teamClubOff = FindPointerToVtableInBufs(mem, teams, 0x10, 0x80, clubVt.VtableAddress);
+                    uint teamCompOff = compVt is not null ? FindPointerToVtableInBufs(mem, teams, 0x20, 0xA0, compVt.VtableAddress) : 0;
+                    cNode["teamClub"] = $"0x{teamClubOff:X}";
+                    tNode["clubPtr"] = $"0x{teamClubOff:X}";
+                    tNode["compPtr"] = $"0x{teamCompOff:X}";
+                }
+            }
+        }
+
+        // 4. CLUB & FINANCE
+        if (tables.TryGetValue("CLUB", out var clubTbl))
+        {
+            var clubPtrs = ReadSampleTablePointers(mem, clubTbl.TableInstanceAddr, vecOff, 500);
+            var clubBufs = new List<byte[]>();
+            foreach (ulong cp in clubPtrs)
+            {
+                byte[] cb = new byte[0x180];
+                if (mem.TryReadBytes(cp, cb)) clubBufs.Add(cb);
+                if (clubBufs.Count >= 80) break;
+            }
+            if (clubBufs.Count >= 10)
+            {
+                uint cUidOff = FindUidOffset(clubBufs.Select(b => (ReadOnlyMemory<byte>)b.AsMemory(0, 0x28)).ToArray());
+                var cStrOffs = FindDirectStringOffsets(mem, clubBufs, 0x18, 0x140);
+                clNode["id"] = $"0x{cUidOff:X}";
+                if (cStrOffs.Count >= 1) clNode["name"] = $"0x{cStrOffs[0]:X}";
+                if (cStrOffs.Count >= 2) clNode["shortName"] = $"0x{cStrOffs[1]:X}";
+                uint cNat = FindPointerToVtableInBufs(mem, clubBufs, 0x40, 0x160, nationVt?.VtableAddress ?? 0);
+                uint cStad = FindPointerToVtableInBufs(mem, clubBufs, 0x80, 0x168, stadiumVt?.VtableAddress ?? 0);
+                uint cFin = FindPointerToVtableInBufsAny(mem, clubBufs, 0x80, 0x170, financeVt?.VtableAddress ?? 0, financeBaseVt?.VtableAddress ?? 0);
+                clNode["nationPtr"] = $"0x{cNat:X}";
+                clNode["stadiumPtr"] = $"0x{cStad:X}";
+                clNode["financePtr"] = $"0x{cFin:X}";
+                uint cRep = FindRep16After(clubBufs, (int)cFin + 8, 0x178);
+                clNode["reputation"] = $"0x{cRep:X}";
+                clNode["balance"] = "0xC";
+            }
+        }
+
+        // 5. NATION
+        if (tables.TryGetValue("NATION", out var natTbl))
+        {
+            var natPtrs = ReadSampleTablePointers(mem, natTbl.TableInstanceAddr, vecOff, 100);
+            var natBufs = new List<byte[]>();
+            foreach (ulong np in natPtrs)
+            {
+                byte[] nb = new byte[0x80];
+                if (mem.TryReadBytes(np, nb)) natBufs.Add(nb);
+            }
+            if (natBufs.Count >= 5)
+            {
+                uint nUidOff = FindUidOffset(natBufs.Select(b => (ReadOnlyMemory<byte>)b.AsMemory(0, 0x20)).ToArray());
+                var nStrOffs = FindDirectStringOffsets(mem, natBufs, 0x10, 0x60);
+                nNode["id"] = $"0x{nUidOff:X}";
+                if (nStrOffs.Count >= 1) nNode["name"] = $"0x{nStrOffs[0]:X}";
+                if (nStrOffs.Count >= 2) nNode["shortName"] = $"0x{nStrOffs[1]:X}";
+            }
+        }
+
+        // 6. COMPETITION
+        if (tables.TryGetValue("COMP", out var compTbl))
+        {
+            var compPtrs = ReadSampleTablePointers(mem, compTbl.TableInstanceAddr, vecOff, 120);
+            var compBufs = new List<byte[]>();
+            foreach (ulong cpp in compPtrs)
+            {
+                byte[] cpb = new byte[0x90];
+                if (mem.TryReadBytes(cpp, cpb)) compBufs.Add(cpb);
+            }
+            if (compBufs.Count >= 5)
+            {
+                uint cpUidOff = FindUidOffset(compBufs.Select(b => (ReadOnlyMemory<byte>)b.AsMemory(0, 0x20)).ToArray());
+                var cpStrOffs = FindDirectStringOffsets(mem, compBufs, 0x18, 0x80);
+                cpNode["id"] = $"0x{cpUidOff:X}";
+                if (cpStrOffs.Count >= 1) cpNode["name"] = $"0x{cpStrOffs[0]:X}";
+                if (cpStrOffs.Count >= 2) cpNode["shortName"] = $"0x{cpStrOffs[^1]:X}";
+                uint cpNat = FindPointerToVtableInBufs(mem, compBufs, 0x30, 0x88, nationVt?.VtableAddress ?? 0);
+                cpNode["nationPtr"] = $"0x{cpNat:X}";
+            }
+        }
+
+        // 7. STADIUM
+        if (tables.TryGetValue("STADIUM", out var stadTbl))
+        {
+            var sPtrs = ReadSampleTablePointers(mem, stadTbl.TableInstanceAddr, vecOff, 150);
+            var sBufs = new List<byte[]>();
+            foreach (ulong sp in sPtrs)
+            {
+                byte[] sb = new byte[0xB0];
+                if (mem.TryReadBytes(sp, sb)) sBufs.Add(sb);
+            }
+            if (sBufs.Count >= 5)
+            {
+                uint sUidOff = FindUidOffset(sBufs.Select(b => (ReadOnlyMemory<byte>)b.AsMemory(0, 0x20)).ToArray());
+                var sStrOffs = FindDirectStringOffsets(mem, sBufs, 0x18, 0x78);
+                stNode["id"] = $"0x{sUidOff:X}";
+                if (sStrOffs.Count >= 1) stNode["name"] = $"0x{sStrOffs[0]:X}";
+                uint capOff = FindStadiumCapacityOffset(sBufs);
+                stNode["capacity"] = $"0x{capOff:X}";
+                stNode["seatingCapacity"] = $"0x{capOff + 4:X}";
+                uint expOff = FindStadiumCapacityOffset(sBufs, (int)capOff + 12);
+                stNode["expansionCapacity"] = $"0x{expOff:X}";
+                uint sClub = FindPointerToVtableInBufs(mem, sBufs, 0x60, 0xA8, clubVt?.VtableAddress ?? 0);
+                stNode["clubPtr"] = $"0x{sClub:X}";
+            }
+        }
+
+        // 8. STAFF (ACTUAL_NON_PLAYER)
+        if (actualNonPlayerVt is { SubobjectOffset: > 0 } npVt)
+        {
+            sfNode["id"] = $"0x{subIdOff:X}";
+            if (namePtrOffs.Count >= 2)
+            {
+                sfNode["firstName"] = $"0x{namePtrOffs[0]:X}";
+                sfNode["lastName"] = $"0x{namePtrOffs[1]:X}";
+                sfNode["commonName"] = $"0x{namePtrOffs[1] + 8:X}";
+            }
+            if (dobSubOff > subOff)
+                sfNode["dateOfBirth"] = $"0x{dobSubOff - subOff:X}";
+
+            var staffFulls = new List<byte[]>();
+            foreach (ulong sub in personSamples)
+            {
+                if (mem.ReadUInt64(sub) != npVt.VtableAddress) continue;
+                byte[] buf = new byte[npVt.SubobjectOffset];
+                if (mem.TryReadBytes(sub - npVt.SubobjectOffset, buf))
+                    staffFulls.Add(buf);
+                if (staffFulls.Count >= 60) break;
+            }
+            uint npCaOff = FindCaPaPairOffset(staffFulls, 0x40, (int)npVt.SubobjectOffset - 4);
+            if (npCaOff > 0)
+            {
+                sfNode["caOffset"] = $"0x{npCaOff:X}";
+                sfNode["paOffset"] = $"0x{npCaOff + 2:X}";
+            }
+        }
+
+        // 9. Direct GameDate near PERSON table RVA in writable data
+        uint personTblRva = tables["PERSON"].RootRva;
+        foreach (var sec in sections.Where(Fm27RuntimeScanner.IsWritableDataSection))
+        {
+            if (personTblRva < sec.VirtualAddress || personTblRva >= sec.VirtualAddress + sec.VirtualSize) continue;
+            uint winStart = personTblRva > sec.VirtualAddress + 0x10000 ? personTblRva - 0x10000 : sec.VirtualAddress;
+            uint winLen = Math.Min(0x20000u, sec.VirtualAddress + sec.VirtualSize - winStart);
+            byte[] wbuf = new byte[winLen];
+            if (!mem.TryReadBytes(mem.ModuleBase + winStart, wbuf)) break;
+            uint bestDateRva = 0;
+            for (int off = 0; off + 4 <= wbuf.Length; off += 4)
+            {
+                ushort d = BinaryPrimitives.ReadUInt16LittleEndian(wbuf.AsSpan(off, 2));
+                ushort y = BinaryPrimitives.ReadUInt16LittleEndian(wbuf.AsSpan(off + 2, 2));
+                if (y is >= 2026 and <= 2036 && d is >= 1 and <= 366)
+                {
+                    bestDateRva = winStart + (uint)off;
+                    break;
+                }
+            }
+            if (bestDateRva > 0) return bestDateRva;
+        }
+        return 0;
+    }
+
+    static uint FindUidOffset(IReadOnlyList<ReadOnlyMemory<byte>> slices)
+    {
+        // Primary invariant: FM DATABASE_RECORD stores UniqueId identically at two adjacent int32 fields (+0x0C and +0x10).
+        for (int off = 8; off <= 0x1C; off += 4)
+        {
+            var seen = new HashSet<int>();
+            int paired = 0;
+            for (int i = 0; i < slices.Count; i++)
+            {
+                var s = slices[i];
+                if (off + 8 > s.Length) continue;
+                int v = BinaryPrimitives.ReadInt32LittleEndian(s.Span.Slice(off, 4));
+                int vNext = BinaryPrimitives.ReadInt32LittleEndian(s.Span.Slice(off + 4, 4));
+                if (v > 0 && v < 2_000_000_000 && v == vNext) { paired++; seen.Add(v); }
+            }
+            if (paired >= slices.Count * 7 / 10 && seen.Count >= slices.Count * 6 / 10)
+                return (uint)off;
+        }
+        return 0x0C;
+    }
+
+    static uint FindPointerToVtableInBufsAny(IMemoryChannel mem, IReadOnlyList<byte[]> bufs, int minOff, int maxOff, ulong vtA, ulong vtB)
+    {
+        if (vtA == 0 && vtB == 0) return 0;
+        for (int off = minOff; off <= maxOff; off += 8)
+        {
+            int hits = 0;
+            foreach (var b in bufs.Take(60))
+            {
+                if (off + 8 > b.Length) continue;
+                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8));
+                if (ptr < 0x1_0000_0000UL || ptr > 0x7FFF_FFFF_FFFFUL) continue;
+                ulong vt = mem.ReadUInt64(ptr);
+                if ((vtA != 0 && vt == vtA) || (vtB != 0 && vt == vtB))
+                    hits++;
+            }
+            if (hits >= Math.Max(3, bufs.Count / 10)) return (uint)off;
+        }
+        return 0;
+    }
+
+    static uint FindPointerToVtable(IMemoryChannel mem, List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)> samples, int baseOff, int minOff, int maxOff, ulong? targetVt)
+    {
+        if (targetVt is null or 0) return 0;
+        for (int off = minOff; off <= maxOff; off += 8)
+        {
+            int hits = 0;
+            foreach (var x in samples.Take(50))
+            {
+                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan(baseOff + off, 8));
+                if (ptr >= 0x1_0000_0000UL && ptr <= 0x7FFF_FFFF_FFFFUL && mem.ReadUInt64(ptr) == targetVt.Value)
+                    hits++;
+            }
+            if (hits >= 5) return (uint)off;
+        }
+        return 0;
+    }
+
+    static uint FindPointerToVtableInBufs(IMemoryChannel mem, IReadOnlyList<byte[]> bufs, int minOff, int maxOff, ulong targetVt)
+    {
+        if (targetVt == 0) return 0;
+        for (int off = minOff; off <= maxOff; off += 8)
+        {
+            int hits = 0;
+            foreach (var b in bufs.Take(50))
+            {
+                if (off + 8 > b.Length) continue;
+                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8));
+                if (ptr >= 0x1_0000_0000UL && ptr <= 0x7FFF_FFFF_FFFFUL && mem.ReadUInt64(ptr) == targetVt)
+                    hits++;
+            }
+            if (hits >= Math.Max(3, bufs.Count / 10)) return (uint)off;
+        }
+        return 0;
+    }
+
+    static List<uint> FindDirectStringOffsets(IMemoryChannel mem, IReadOnlyList<byte[]> bufs, int minOff, int maxOff)
+    {
+        var list = new List<uint>();
+        for (int off = minOff; off <= maxOff; off += 8)
+        {
+            int hits = 0;
+            foreach (var b in bufs.Take(40))
+            {
+                if (off + 8 > b.Length) continue;
+                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8));
+                string s = SiBinaryCodec.ReadSiString(mem, ptr, 64);
+                if (s.Length >= 2 && s.Any(char.IsLetter)) hits++;
+            }
+            if (hits >= 25) list.Add((uint)off);
+        }
+        return list;
+    }
+
+    static uint FindPersonalityOffset(List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)> samples, int baseOff)
+    {
+        for (int off = 0x58; off <= 0xA0; off += 8)
+        {
+            int ok = 0;
+            foreach (var x in samples.Take(40))
+            {
+                bool rowOk = true;
+                int nonOne = 0;
+                for (int k = 0; k < 8; k++)
+                {
+                    byte b = x.FullBuf[baseOff + off + k];
+                    if (b < 1 || b > 20) { rowOk = false; break; }
+                    if (b > 1) nonOne++;
+                }
+                if (rowOk && nonOne >= 4) ok++;
+            }
+            if (ok >= 32) return (uint)off;
+        }
+        return 0x70;
+    }
+
+    static uint FindPackedDateOffset(IReadOnlyList<byte[]> bufs, int minOff, int maxOff, int minYear, int maxYear)
+    {
+        int bestOff = 0;
+        int bestHits = 0;
+        for (int off = minOff; off + 4 <= maxOff; off += 4)
+        {
+            int hits = 0;
+            foreach (var b in bufs)
+            {
+                if (off + 4 > b.Length) continue;
+                ushort d = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(off, 2));
+                ushort y = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(off + 2, 2));
+                if (y >= minYear && y <= maxYear && d >= 1 && d <= 366) hits++;
+            }
+            if (hits > bestHits) { bestHits = hits; bestOff = off; }
+        }
+        return bestHits >= Math.Max(3, bufs.Count / 4) ? (uint)bestOff : 0;
+    }
+
+    static uint FindPositionsAndAttributesBlock(List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)> samples, uint subOff)
+    {
+        int limit = (int)subOff - 72;
+        var slice = samples.Take(80).ToArray();
+        if (slice.Length == 0) return 0;
+        int needed = Math.Max(5, slice.Length * 85 / 100);
+        for (int off = 0x80; off <= limit; off++)
+        {
+            int posAttrOk = 0;
+            foreach (var x in slice)
+            {
+                bool has20 = false, posOk = true;
+                for (int i = 0; i < 15; i++)
+                {
+                    byte p = x.FullBuf[off + i];
+                    if (p < 1 || p > 20) { posOk = false; break; }
+                    if (p == 20) has20 = true;
+                }
+                if (!posOk || !has20) continue;
+
+                bool attrOk = true;
+                for (int i = 0; i < 54; i++)
+                {
+                    byte a = x.FullBuf[off + 15 + i];
+                    if (a > 100) { attrOk = false; break; }
+                }
+                if (attrOk) posAttrOk++;
+            }
+            if (posAttrOk >= needed) return (uint)off;
+        }
+        return 0;
+    }
+
+    static void ProbePlayerScalars(List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)> samples, uint startOff, uint subOff, JsonObject pNode)
+    {
+        int alignedStart = ((int)startOff + 1) & ~1;
+        // Height (155..215 cm)
+        for (int off = alignedStart; off + 2 <= (int)subOff; off += 2)
+        {
+            int hits = 0;
+            var distinct = new HashSet<ushort>();
+            foreach (var x in samples)
+            {
+                ushort v = BinaryPrimitives.ReadUInt16LittleEndian(x.FullBuf.AsSpan(off, 2));
+                if (v is >= 155 and <= 215) { hits++; distinct.Add(v); }
+            }
+            if (hits >= samples.Count * 85 / 100 && distinct.Count >= 8)
+            {
+                pNode["height"] = $"0x{off:X}";
+                break;
+            }
+        }
+
+        // CA & PA adjacent short pair (1..200, CA <= PA)
+        uint caOff = FindCaPaPairOffset(samples.Select(s => s.FullBuf).ToList(), alignedStart, (int)subOff - 4);
+        if (caOff > 0)
+        {
+            pNode["ca"] = $"0x{caOff:X}";
+            pNode["pa"] = $"0x{caOff + 2:X}";
+
+            // Reps right before CA: [caOff-6]=HomeRep, [caOff-4]=CurRep, [caOff-2]=WorldRep
+            if (caOff >= (uint)alignedStart + 6)
+            {
+                pNode["homeRep"] = $"0x{caOff - 6:X}";
+                pNode["curRep"] = $"0x{caOff - 4:X}";
+                pNode["worldRep"] = $"0x{caOff - 2:X}";
+            }
+
+            // Condition/Jadedness/Sharpness right before Reps
+            if (caOff >= (uint)alignedStart + 12)
+            {
+                pNode["condition"] = $"0x{caOff - 12:X}";
+                pNode["jadedness"] = $"0x{caOff - 10:X}";
+                pNode["sharpness"] = $"0x{caOff - 8:X}";
+            }
+
+            // Morale (1..20) shortly after PA
+            for (uint mo = caOff + 4; mo < Math.Min(subOff, caOff + 16); mo++)
+            {
+                int hits = samples.Count(x => x.FullBuf[mo] is >= 1 and <= 20);
+                if (hits >= samples.Count * 85 / 100)
+                {
+                    pNode["morale"] = $"0x{mo:X}";
+                    break;
+                }
+            }
+        }
+    }
+
+    static uint FindCaPaPairOffset(IReadOnlyList<byte[]> bufs, int minOff, int maxOff)
+    {
+        int bestOff = 0;
+        double bestScore = -1;
+        int start = (minOff + 1) & ~1;
+        for (int off = start; off + 4 <= maxOff; off += 2)
+        {
+            int ok = 0;
+            short maxPa = 0;
+            var distinct = new HashSet<short>();
+            foreach (var b in bufs)
+            {
+                short ca = BinaryPrimitives.ReadInt16LittleEndian(b.AsSpan(off, 2));
+                short pa = BinaryPrimitives.ReadInt16LittleEndian(b.AsSpan(off + 2, 2));
+                if (ca is >= 10 and <= 200 && pa is >= 10 and <= 200 && ca <= pa)
+                {
+                    ok++;
+                    distinct.Add(ca);
+                    if (pa > maxPa) maxPa = pa;
+                }
+            }
+            if (ok >= bufs.Count * 85 / 100 && distinct.Count >= 6 && maxPa >= 120)
+            {
+                double score = ok * 10.0 + distinct.Count;
+                if (score > bestScore) { bestScore = score; bestOff = off; }
+            }
+        }
+        return (uint)bestOff;
+    }
+
+    static uint FindWageOffset(IReadOnlyList<byte[]> contracts)
+    {
+        for (int off = 0x14; off <= 0x60; off += 4)
+        {
+            int hits = 0;
+            var vals = new HashSet<int>();
+            foreach (var cb in contracts)
+            {
+                int v = BinaryPrimitives.ReadInt32LittleEndian(cb.AsSpan(off, 4));
+                if (v is >= 100 and <= 2_500_000) { hits++; vals.Add(v); }
+            }
+            if (hits >= contracts.Count * 7 / 10 && vals.Count >= Math.Max(4, contracts.Count / 3))
+                return (uint)off;
+        }
+        return 0x20;
+    }
+
+    static uint FindRep16After(IReadOnlyList<byte[]> bufs, int minOff, int maxOff)
+    {
+        for (int off = Math.Max(0x20, minOff); off + 2 <= maxOff; off += 2)
+        {
+            int hits = 0;
+            var vals = new HashSet<short>();
+            foreach (var b in bufs)
+            {
+                short v = BinaryPrimitives.ReadInt16LittleEndian(b.AsSpan(off, 2));
+                if (v is >= 100 and <= 10000) { hits++; vals.Add(v); }
+            }
+            if (hits >= bufs.Count * 6 / 10 && vals.Count >= 10)
+                return (uint)off;
+        }
+        return 0;
+    }
+
+    static uint FindStadiumCapacityOffset(IReadOnlyList<byte[]> bufs, int minOff = 0x48)
+    {
+        for (int off = minOff; off + 4 <= 0x98; off += 4)
+        {
+            int hits = 0;
+            var vals = new HashSet<int>();
+            foreach (var b in bufs)
+            {
+                int v = BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(off, 4));
+                if (v is >= 500 and <= 150000) { hits++; vals.Add(v); }
+            }
+            if (hits >= bufs.Count * 5 / 10 && vals.Count >= 10)
+                return (uint)off;
+        }
+        return 0x7C;
+    }
 }

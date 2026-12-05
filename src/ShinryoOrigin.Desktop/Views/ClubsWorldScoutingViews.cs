@@ -209,6 +209,7 @@ public sealed class ClubsAndWorldView : UserControl
                          || s.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
                          || s.RoleTitle.Contains(q, StringComparison.OrdinalIgnoreCase)
                          || s.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .Take(300)
                 .Select(s => new StaffRowVm(s, s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, s.PreferredFormation))
                 .ToArray();
             staffGrid.ItemsSource = rows;
@@ -256,32 +257,29 @@ public sealed class ClubsAndWorldView : UserControl
         void BindComp()
         {
             string q = compSearch.Text?.Trim() ?? "";
-            var rows = _state.World.Competitions
+            var matches = _state.World.Competitions
                 .Where(c => string.IsNullOrEmpty(q) || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || c.NationName.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .Select(c => new CompRowVm(c.Name, c.ShortName, c.NationName, c.Reputation))
                 .ToArray();
-            compGrid.ItemsSource = rows;
-            if (compCountPill.Child is TextBlock ct) ct.Text = $"{rows.Length} {Loc.T("leagues", "giải")}";
+            compGrid.ItemsSource = matches.Take(300).Select(c => new CompRowVm(c.Name, c.ShortName, c.NationName, c.Reputation)).ToArray();
+            if (compCountPill.Child is TextBlock ct) ct.Text = $"{matches.Length:N0} {Loc.T("leagues", "giải")}";
         }
         void BindNat()
         {
             string q = natSearch.Text?.Trim() ?? "";
-            var rows = _state.World.Nations
+            var matches = _state.World.Nations
                 .Where(n => string.IsNullOrEmpty(q) || n.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || n.ShortName.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .Select(n => new NationRowVm(n.Name, n.ShortName, n.YouthRating, n.FifaRanking, n.FifaPoints))
                 .ToArray();
-            natGrid.ItemsSource = rows;
-            if (natCountPill.Child is TextBlock nt) nt.Text = $"{rows.Length} {Loc.T("nations", "quốc gia")}";
+            natGrid.ItemsSource = matches.Take(300).Select(n => new NationRowVm(n.Name, n.ShortName, n.YouthRating, n.FifaRanking, n.FifaPoints)).ToArray();
+            if (natCountPill.Child is TextBlock nt) nt.Text = $"{matches.Length:N0} {Loc.T("nations", "quốc gia")}";
         }
         void BindStad()
         {
             string q = stadSearch.Text?.Trim() ?? "";
-            var rows = _state.World.Stadiums
+            var matches = _state.World.Stadiums
                 .Where(st => string.IsNullOrEmpty(q) || st.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || st.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .Select(st => new StadiumRowVm(st.Name, st.ClubName, st.Capacity, st.SeatingCapacity))
                 .ToArray();
-            stadGrid.ItemsSource = rows;
-            if (stadCountPill.Child is TextBlock stTxt) stTxt.Text = $"{rows.Length} {Loc.T("stadiums", "SVĐ")}";
+            stadGrid.ItemsSource = matches.Take(300).Select(st => new StadiumRowVm(st.Name, st.ClubName, st.Capacity, st.SeatingCapacity)).ToArray();
+            if (stadCountPill.Child is TextBlock stTxt) stTxt.Text = $"{matches.Length:N0} {Loc.T("stadiums", "SVĐ")}";
         }
 
         void BindWorldTables()
@@ -367,9 +365,25 @@ public sealed class ClubsAndWorldView : UserControl
             .Where(c => string.IsNullOrEmpty(q)
                      || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                      || c.CompetitionName.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .Take(250)
             .ToArray();
         _clubsList.ItemsSource = clubs;
         _clubsList.SelectedItem = clubs.FirstOrDefault(c => c.Id == _state.SelectedClubId) ?? clubs.FirstOrDefault();
+        if (clubs.Length == 0)
+        {
+            _clubDetail.Content = new Border
+            {
+                Padding = new Thickness(24),
+                Child = new TextBlock
+                {
+                    Text = Loc.T("No clubs loaded yet. Attach running FM27 to inspect live clubs, finances & facilities.", "Chưa có CLB nào. Kết nối FM27 đang chạy để xem tài chính, sân tập & đội hình."),
+                    Foreground = OriginTheme.TextMuted,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                },
+            };
+        }
     }
 
     void ShowClub(ClubEntity club)

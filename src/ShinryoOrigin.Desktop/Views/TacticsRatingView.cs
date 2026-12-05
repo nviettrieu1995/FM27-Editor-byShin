@@ -191,18 +191,20 @@ public sealed class TacticsRatingView : UserControl
     public void RefreshAll()
     {
         bool vi = Loc.IsVi;
+        var pickerClubs = _state.TopClubsForPicker();
         _suppress = true;
         try
         {
-            _myClubBox.ItemsSource = _state.World.Clubs;
+            _myClubBox.ItemsSource = pickerClubs;
             _myClubBox.SelectedItem = _state.TargetClub;
             _myFormationBox.SelectedItem = _state.SelectedFormationName;
             _myPresetBox.SelectedItem = _state.SelectedPreset;
             _myMentalityBox.SelectedItem = _state.SelectedMentality;
             _optRoleCheck.IsChecked = _state.OptimizeRolesPerSlot;
 
-            _oppClubBox.ItemsSource = _state.World.Clubs;
-            if (_oppClubBox.SelectedItem is null) _oppClubBox.SelectedItem = _state.OpponentClub;
+            _oppClubBox.ItemsSource = pickerClubs;
+            if (_oppClubBox.SelectedItem is null || !pickerClubs.Contains(_oppClubBox.SelectedItem))
+                _oppClubBox.SelectedItem = _state.OpponentClub;
             if (_oppFormationBox.SelectedItem is null) _oppFormationBox.SelectedItem = "4-2-3-1";
             if (_oppPresetBox.SelectedItem is null) _oppPresetBox.SelectedItem = TacticalPresetKind.Gegenpress;
         }
@@ -212,7 +214,13 @@ public sealed class TacticsRatingView : UserControl
         }
 
         var myClub = _state.TargetClub;
-        if (myClub is null) return;
+        if (myClub is null)
+        {
+            _tabs.Items.Clear();
+            _myCrestHost.Content = null;
+            _oppCrestHost.Content = null;
+            return;
+        }
         var oppClub = _oppClubBox.SelectedItem as ClubEntity ?? _state.OpponentClub;
         _myCrestHost.Content = new ClubCrestControl(myClub, 24);
         _oppCrestHost.Content = oppClub is not null ? new ClubCrestControl(oppClub, 24) : new ClubCrestControl(0, Loc.T("Benchmark", "Chuẩn giải"), "AVG", 24);

@@ -60,18 +60,27 @@ public static class LeagueDataHubEngine
     {
         string leagueName = string.IsNullOrWhiteSpace(targetClub.CompetitionName) ? "League" : targetClub.CompetitionName;
         var leagueClubs = world.Clubs
-            .Where(c => string.IsNullOrWhiteSpace(targetClub.CompetitionName) || c.CompetitionName == targetClub.CompetitionName)
+            .Where(c => !string.IsNullOrWhiteSpace(targetClub.CompetitionName) && c.CompetitionName == targetClub.CompetitionName)
+            .OrderByDescending(c => c.Reputation)
+            .Take(24)
             .ToList();
+        if (leagueClubs.Count == 0)
+            leagueClubs = world.Clubs.OrderByDescending(c => c.Reputation).Take(20).ToList();
         if (!leagueClubs.Any(c => c.Id == targetClub.Id))
             leagueClubs.Insert(0, targetClub);
+
+        var targetClubIds = leagueClubs.Select(c => c.Id).ToHashSet();
+        var playersByClub = world.Players
+            .Where(p => targetClubIds.Contains(p.ClubId))
+            .GroupBy(p => p.ClubId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<PlayerEntity>)g.ToArray());
 
         var clubSummaries = new Dictionary<int, TacticalReviewSummary>();
         var clubVectors = new List<(ClubEntity Club, double[] Overview, double[] Attack, double[] Defence)>();
 
         foreach (var c in leagueClubs)
         {
-            var squad = world.Players.Where(p => p.ClubId == c.Id).ToArray();
-            if (squad.Length == 0) continue;
+            if (!playersByClub.TryGetValue(c.Id, out var squad) || squad.Count == 0) continue;
             var summary = TacticsEngine.EvaluateSquad(squad, formation, preset);
             clubSummaries[c.Id] = summary;
 
@@ -164,8 +173,9 @@ public static class LeagueDataHubEngine
         double avgAtk = scatter.Length == 0 ? 70 : Math.Round(scatter.Average(s => s.AttackScore), 1);
         double avgDef = scatter.Length == 0 ? 70 : Math.Round(scatter.Average(s => s.DefenceScore), 1);
 
-        var mySquad = world.Players.Where(p => p.ClubId == targetClub.Id).ToArray();
-        var leaguePlayers = world.Players.Where(p => leagueClubs.Any(c => c.Id == p.ClubId)).ToArray();
+        var mySquad = playersByClub.GetValueOrDefault(targetClub.Id) as PlayerEntity[]
+            ?? (playersByClub.TryGetValue(targetClub.Id, out var ms) ? ms.ToArray() : []);
+        var leaguePlayers = world.Players.Where(p => targetClubIds.Contains(p.ClubId)).ToArray();
         var standouts = BuildStandouts(mySquad, leaguePlayers);
 
         return new DataHubLeagueReport(

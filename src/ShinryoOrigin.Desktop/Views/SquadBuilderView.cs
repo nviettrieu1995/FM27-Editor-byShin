@@ -392,9 +392,10 @@ public sealed class SquadBuilderView : UserControl
         _suppress = true;
         try
         {
+            var pickerClubs = _state.TopClubsForPicker();
             _formationCombo.SelectedItem = _state.SelectedFormationName;
             _presetCombo.SelectedItem = _state.SelectedPreset;
-            _clubCombo.ItemsSource = _state.World.Clubs;
+            _clubCombo.ItemsSource = pickerClubs;
             _clubCombo.SelectedItem = _state.TargetClub;
             _optRoleCheck.IsChecked = _state.OptimizeRolesPerSlot;
 
@@ -423,6 +424,10 @@ public sealed class SquadBuilderView : UserControl
                     Padding = new Thickness(8, 6),
                     Child = clubBrief,
                 };
+            }
+            else
+            {
+                _leftClubBriefHost.Content = null;
             }
             _pinCountHint.Text = Loc.T($"{_state.PinnedStarters.Count}/11 slot(s) pinned", $"Đã chốt {_state.PinnedStarters.Count}/11 vị trí");
             _currentSummary = TacticsEngine.EvaluateSquad(

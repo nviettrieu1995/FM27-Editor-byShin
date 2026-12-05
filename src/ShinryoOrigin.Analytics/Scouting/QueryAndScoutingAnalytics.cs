@@ -152,6 +152,9 @@ public static class ScoutingAnalytics
     {
         return players
             .Where(p => p.AgeAt(refDate) <= maxAge && p.Pa >= minPa)
+            .OrderByDescending(p => p.Pa)
+            .ThenByDescending(p => p.Pa - p.Ca)
+            .Take(limit)
             .Select(p =>
             {
                 var top = RoleEvaluator.TopRoles(p, 1).FirstOrDefault();
@@ -163,9 +166,6 @@ public static class ScoutingAnalytics
                     top?.Score ?? 0,
                     $"€{p.AskingPriceEur / 1_000_000.0:0.0}M");
             })
-            .OrderByDescending(w => w.Player.Pa)
-            .ThenByDescending(w => w.Headroom)
-            .Take(limit)
             .ToArray();
     }
 

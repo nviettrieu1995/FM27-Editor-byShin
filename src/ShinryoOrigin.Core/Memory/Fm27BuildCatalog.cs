@@ -26,7 +26,24 @@ public sealed record Fm27BuildProfile(
     uint CompetitionListOffset,
     uint StadiumListRva,
     uint StadiumListOffset,
-    uint StaffListRva);
+    uint StaffListRva,
+    uint PersonTableRva = 0,
+    uint ClubTableRva = 0,
+    uint CompTableRva = 0,
+    uint NationTableRva = 0,
+    uint StadiumTableRva = 0,
+    uint TeamTableRva = 0,
+    uint TableVectorPtrOffset = 0,
+    uint DirectGameDateRva = 0,
+    IReadOnlyDictionary<uint, uint>? PlayerSubobjectOffsets = null,
+    uint NonPlayerVtableRva = 0,
+    uint NonPlayerSubobjectOffset = 0,
+    uint HumanVtableRva = 0,
+    uint TeamVtableRva = 0,
+    uint NationVtableRva = 0,
+    uint CompVtableRva = 0,
+    uint StadiumVtableRva = 0,
+    uint ContractVtableRva = 0);
 
 public sealed record Fm27Win64Abi(
     uint GameDateOffset,
@@ -94,7 +111,19 @@ public sealed record Fm27Win64Abi(
     uint StaffCommonName,
     uint StaffCa,
     uint StaffPa,
-    uint StaffDob);
+    uint StaffDob,
+    uint PlayerClubPtr = 0,
+    uint PersonSubobjectIdOffset = 0,
+    uint TeamClubOffset = 0,
+    uint TeamCompOffset = 0,
+    uint ClubStadiumPtr = 0,
+    uint ClubReputation = 0,
+    uint StadiumSeatingCapacity = 0,
+    uint StadiumExpansionCapacity = 0,
+    uint StadiumClubPtr = 0,
+    uint CompNationPtr = 0,
+    uint StaffCaOffset = 0,
+    uint StaffPaOffset = 0);
 
 public sealed class Fm27BuildCatalog
 {
@@ -249,12 +278,33 @@ public sealed class Fm27BuildCatalog
             StaffCommonName: Hex(sfNode["commonName"]),
             StaffCa: Hex(sfNode["ca"]),
             StaffPa: Hex(sfNode["pa"]),
-            StaffDob: Hex(sfNode["dateOfBirth"]));
+            StaffDob: Hex(sfNode["dateOfBirth"]),
+            PlayerClubPtr: Hex(pNode["clubPtr"]),
+            PersonSubobjectIdOffset: Hex(pNode["subobjectId"]),
+            TeamClubOffset: Hex(tNode["clubPtr"]),
+            TeamCompOffset: Hex(tNode["compPtr"]),
+            ClubStadiumPtr: Hex(clNode["stadiumPtr"]),
+            ClubReputation: Hex(clNode["reputation"]),
+            StadiumSeatingCapacity: Hex(stNode["seatingCapacity"]),
+            StadiumExpansionCapacity: Hex(stNode["expansionCapacity"]),
+            StadiumClubPtr: Hex(stNode["clubPtr"]),
+            CompNationPtr: Hex(cpNode["nationPtr"]),
+            StaffCaOffset: Hex(sfNode["caOffset"]),
+            StaffPaOffset: Hex(sfNode["paOffset"]));
 
         var builds = new List<Fm27BuildProfile>();
         foreach (var b in root["builds"]!.AsArray().OfType<JsonObject>())
         {
             var vtables = (b["playerVtables"] as JsonArray ?? []).Select(Hex).ToArray();
+            var subOffs = new Dictionary<uint, uint>();
+            if (b["playerSubobjectOffsets"] is JsonObject subObj)
+            {
+                foreach (var kv in subObj)
+                {
+                    if (HexStr(kv.Key, out uint vtRva))
+                        subOffs[vtRva] = Hex(kv.Value);
+                }
+            }
             builds.Add(new Fm27BuildProfile(
                 Build: b["build"]?.GetValue<string>() ?? "",
                 Store: b["store"]?.GetValue<string>() ?? "Steam",
@@ -275,8 +325,35 @@ public sealed class Fm27BuildCatalog
                 CompetitionListOffset: Hex(b["competitionListOffset"]),
                 StadiumListRva: Hex(b["stadiumListRva"]),
                 StadiumListOffset: Hex(b["stadiumListOffset"]),
-                StaffListRva: Hex(b["staffListRva"])));
+                StaffListRva: Hex(b["staffListRva"]),
+                PersonTableRva: Hex(b["personTableRva"]),
+                ClubTableRva: Hex(b["clubTableRva"]),
+                CompTableRva: Hex(b["compTableRva"]),
+                NationTableRva: Hex(b["nationTableRva"]),
+                StadiumTableRva: Hex(b["stadiumTableRva"]),
+                TeamTableRva: Hex(b["teamTableRva"]),
+                TableVectorPtrOffset: Hex(b["tableVectorPtrOffset"]),
+                DirectGameDateRva: Hex(b["directGameDateRva"]),
+                PlayerSubobjectOffsets: subOffs,
+                NonPlayerVtableRva: Hex(b["nonPlayerVtableRva"]),
+                NonPlayerSubobjectOffset: Hex(b["nonPlayerSubobjectOffset"]),
+                HumanVtableRva: Hex(b["humanVtableRva"]),
+                TeamVtableRva: Hex(b["teamVtableRva"]),
+                NationVtableRva: Hex(b["nationVtableRva"]),
+                CompVtableRva: Hex(b["compVtableRva"]),
+                StadiumVtableRva: Hex(b["stadiumVtableRva"]),
+                ContractVtableRva: Hex(b["contractVtableRva"])));
         }
         return new Fm27BuildCatalog(abi, builds);
+    }
+
+    static bool HexStr(string? raw, out uint value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        raw = raw.Trim();
+        return raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? uint.TryParse(raw[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value)
+            : uint.TryParse(raw, CultureInfo.InvariantCulture, out value);
     }
 }

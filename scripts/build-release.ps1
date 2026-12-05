@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$SkipTests,
-    [string]$Version = "3.0.0"
+    [string]$Version = "3.1.0"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,9 +59,9 @@ Xây dựng mới hoàn toàn từ đầu · Giấy phép MIT (LICENSE).
 
 - Thư mục dữ liệu riêng: %LocalApplicationData%\ShinryoFM27-Origin\
 - Kiến trúc clean-room 100% MIT: không đóng gói bảng offset từ bên thứ ba.
-  Khi kết nối trực tiếp FM27 đang chạy trên Windows, công cụ dùng bộ quét runtime PE32+/RTTI
-  hoặc file %LocalApplicationData%\ShinryoFM27-Origin\user-memory-profile.json do bạn tự cung cấp
-  (theo mẫu data\profile-schema.example.json). Chế độ Sandbox Demo hoạt động ngay không cần cấu hình.
+  Khi kết nối trực tiếp FM27 đang chạy trên Windows, công cụ tự động quét PE32+/RTTI runtime
+  và lưu hồ sơ cục bộ tại %LocalApplicationData%\ShinryoFM27-Origin\user-memory-profile.json
+  (theo chuẩn schema sạch data\profile-schema.example.json) để đọc ghi trực tiếp từ save thật.
 - Kiểm tra toàn vẹn file qua SHA256SUMS.txt.
 "@
 [System.IO.File]::WriteAllText((Join-Path $outDir 'READ-ME.txt'), $readme, [System.Text.UTF8Encoding]::new($true))

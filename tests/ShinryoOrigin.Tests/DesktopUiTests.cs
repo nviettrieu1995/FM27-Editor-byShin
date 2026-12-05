@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Core.Memory;
 using ShinryoOrigin.Core.Storage;
 using ShinryoOrigin.Desktop;
 using ShinryoOrigin.Desktop.Controls;
@@ -78,7 +79,7 @@ public class DesktopUiTests
 
         HeadlessDispatcher.Run(() =>
         {
-            var shell = new MainShellWindow(new WorkspaceState(), suppressAutoOnboarding: true);
+            var shell = new MainShellWindow(new WorkspaceState(SandboxWorldGenerator.Create()), suppressAutoOnboarding: true, autoConnectLive: false);
             shell.Width = 1480;
             shell.Height = 920;
             shell.Show();
@@ -185,7 +186,7 @@ public class DesktopUiTests
             shell.SelectSection(5);
             ForceLayout(shell);
             var liveTools = shell.GetVisualDescendants().OfType<LiveToolsView>().First();
-            Assert.Contains(liveTools.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Dữ liệu Demo");
+            Assert.Contains(liveTools.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Chờ FM27");
             Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => t.Text is { } txt && txt.Contains("cầu thủ"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "06-live-tools.png"));
@@ -280,11 +281,11 @@ public class DesktopUiTests
         string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
         HeadlessDispatcher.Run(() =>
         {
-            var lightState = new WorkspaceState();
+            var lightState = new WorkspaceState(SandboxWorldGenerator.Create());
             lightState.Preferences.Language = UiLanguage.English;
             lightState.Preferences.Theme = UiThemeMode.Light;
 
-            var shell = new MainShellWindow(lightState, suppressAutoOnboarding: true);
+            var shell = new MainShellWindow(lightState, suppressAutoOnboarding: true, autoConnectLive: false);
             Assert.False(Loc.IsVi);
             Assert.False(OriginTheme.IsDark);
             Assert.Equal(Avalonia.Media.Color.Parse("#0284C7"), OriginTheme.AccentCyan.Color);
@@ -377,7 +378,7 @@ public class DesktopUiTests
             var dlg = new OnboardingDialog(state, idx => jumpedSection = idx, initialStep: 0);
             dlg.Show();
             ForceLayout(dlg);
-            Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Dữ liệu Demo"));
+            Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Football Manager 27"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(dlg, Path.Combine(previewDir, "24-onboarding-step1.png"));
 
@@ -389,6 +390,42 @@ public class DesktopUiTests
                 SavePng(dlg, Path.Combine(previewDir, "25-onboarding-step2.png"));
 
             dlg.Close();
+            HeadlessDispatcher.Pump();
+        });
+    }
+
+    [Fact]
+    public void EmptyLiveReadyShellRendersWaitingStateWithoutErrors()
+    {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            var emptyState = new WorkspaceState();
+            Assert.Empty(emptyState.World.Players);
+            Assert.Empty(emptyState.World.Clubs);
+            Assert.False(emptyState.World.IsLiveProcess);
+
+            var shell = new MainShellWindow(emptyState, suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+
+            for (int sec = 0; sec <= 5; sec++)
+            {
+                shell.SelectSection(sec);
+                ForceLayout(shell);
+            }
+            shell.SelectSection(3);
+            ForceLayout(shell);
+
+            Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Football Manager 27"));
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "26-live-waiting-state.png"));
+
+            shell.Close();
             HeadlessDispatcher.Pump();
         });
     }

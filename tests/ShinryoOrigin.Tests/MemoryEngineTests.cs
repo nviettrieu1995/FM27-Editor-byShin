@@ -351,4 +351,69 @@ public class MemoryEngineTests
         registry.Remove(101);
         Assert.Empty(registry.Entries);
     }
+
+    [Fact]
+    public void SiBinaryCodecReadsUtf8LengthPrefixedStringsAndNameEntries()
+    {
+        using var ram = new SyntheticMemoryChannel(0x7FF7_0000_0000UL, 0x10000, 1);
+        ulong strAddr = 0x3000_0000UL;
+        ulong nameEntryAddr = 0x3000_1000UL;
+        byte[] payload = Encoding.UTF8.GetBytes("Rafael Leão\0");
+
+        ram.AllocateRegion(strAddr, 64);
+        ram.WriteUInt32(strAddr, (uint)(payload.Length - 1));
+        ram.TryWriteBytes(strAddr + 4, payload);
+
+        ram.AllocateRegion(nameEntryAddr, 16);
+        ram.WriteUInt64(nameEntryAddr, strAddr);
+
+        Assert.Equal("Rafael Leão", SiBinaryCodec.ReadSiString(ram, strAddr));
+        Assert.Equal("Rafael Leão", SiBinaryCodec.ReadSiNameField(ram, nameEntryAddr));
+    }
+
+    [Fact]
+    public void RuntimeScannerDetectsCustomSectionNamesViaPeCharacteristics()
+    {
+        const ulong ModBase = 0x7FF7_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(ModBase, 0x20000, 0x67009999u);
+        ram.AllocateRegion(ModBase, 0x1000);
+        ram.WriteByte(ModBase + 0, (byte)'M');
+        ram.WriteByte(ModBase + 1, (byte)'Z');
+        ram.WriteInt32(ModBase + 0x3C, 0x80);
+        ram.WriteByte(ModBase + 0x80, (byte)'P');
+        ram.WriteByte(ModBase + 0x81, (byte)'E');
+        ram.WriteUInt16(ModBase + 0x86, 2);
+        ram.WriteUInt16(ModBase + 0x94, 0xF0);
+
+        // .text marked Read-Only Non-Executable (0x40000040) & .xdata marked Read-Write Non-Executable (0xC0000040)
+        int secTable = 0x80 + 24 + 240;
+        ram.TryWriteBytes(ModBase + (uint)secTable, ".text\0\0\0"u8);
+        ram.WriteUInt32(ModBase + (uint)(secTable + 8), 0x1000);
+        ram.WriteUInt32(ModBase + (uint)(secTable + 12), 0x2000);
+        ram.WriteUInt32(ModBase + (uint)(secTable + 36), 0x40000040u);
+
+        ram.TryWriteBytes(ModBase + (uint)(secTable + 40), ".xdata\0\0"u8);
+        ram.WriteUInt32(ModBase + (uint)(secTable + 48), 0x1000);
+        ram.WriteUInt32(ModBase + (uint)(secTable + 52), 0x4000);
+        ram.WriteUInt32(ModBase + (uint)(secTable + 76), 0xC0000040u);
+
+        ram.AllocateRegion(ModBase + 0x2000, 0x1000);
+        ram.AllocateRegion(ModBase + 0x4000, 0x1000);
+
+        byte[] tdName = Encoding.ASCII.GetBytes(".?AVACTUAL_PLAYER@db@@\0");
+        ram.TryWriteBytes(ModBase + 0x4110, tdName);
+        ram.WriteUInt32(ModBase + 0x2200, 1);
+        ram.WriteUInt32(ModBase + 0x2204, 0x288u); // SubobjectOffset
+        ram.WriteUInt32(ModBase + 0x220C, 0x4100u);
+        ram.WriteUInt32(ModBase + 0x2214, 0x2200u);
+        ram.WriteUInt64(ModBase + 0x2300, ModBase + 0x2200);
+
+        var secs = Fm27RuntimeScanner.ReadPeSections(ram);
+        var tds = Fm27RuntimeScanner.DiscoverRttiTypeDescriptors(ram, secs, ["ACTUAL_PLAYER"]);
+        var vts = Fm27RuntimeScanner.ResolveVtablesFromRtti(ram, secs, tds);
+
+        var vt = Assert.Single(vts);
+        Assert.Equal(0x2308u, vt.VtableRva);
+        Assert.Equal(0x288u, vt.SubobjectOffset);
+    }
 }

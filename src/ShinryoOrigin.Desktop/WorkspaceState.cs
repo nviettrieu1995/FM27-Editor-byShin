@@ -6,7 +6,7 @@ using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Desktop;
 
-/// <summary>Central application state shared across live/sandbox world, tabs, Squad Builder, and Tactics Rating.</summary>
+/// <summary>Central application state shared across live world, tabs, Squad Builder, and Tactics Rating.</summary>
 public sealed class WorkspaceState : IDisposable
 {
     public WorldSnapshot World { get; private set; }
@@ -32,13 +32,16 @@ public sealed class WorkspaceState : IDisposable
 
     public void NotifyToast(string message, bool isWarning = false) => ToastRequested?.Invoke(message, isWarning);
 
+    public static WorldSnapshot CreateEmptyLiveReadyWorld() => new()
+    {
+        SourceLabel = "Waiting for FM27",
+        IsLiveProcess = false,
+    };
+
     public WorkspaceState(WorldSnapshot? initial = null)
     {
-        World = initial ?? SandboxWorldGenerator.Create();
-        var userClub = World.Clubs.FirstOrDefault(c => c.IsUserControlled) ?? World.Clubs.FirstOrDefault();
-        SelectedClubId = userClub?.Id ?? 0;
-        OpponentClubId = World.Clubs.FirstOrDefault(c => c.Name.Contains("Man Utd", StringComparison.OrdinalIgnoreCase))?.Id
-            ?? World.Clubs.FirstOrDefault(c => c.Id != SelectedClubId)?.Id;
+        World = initial ?? CreateEmptyLiveReadyWorld();
+        SelectDefaultClubsFromWorld();
     }
 
     public ClubEntity? TargetClub => World.Clubs.FirstOrDefault(c => c.Id == SelectedClubId) ?? World.Clubs.FirstOrDefault();
@@ -47,33 +50,63 @@ public sealed class WorkspaceState : IDisposable
     public IReadOnlyList<PlayerEntity> SquadOf(ClubEntity? club) =>
         club is null ? World.Players : World.Players.Where(p => p.ClubId == club.Id).ToArray();
 
-    public void LoadLiveWindows()
+    public IReadOnlyList<ClubEntity> TopClubsForPicker(int maxCount = 250)
     {
-        var next = Fm27LiveSession.ConnectWindowsLive();
-        var world = next.ReadWorldSnapshot();
+        if (World.Clubs.Count <= maxCount) return World.Clubs;
+
+        var selected = new List<ClubEntity>(maxCount);
+        var seenIds = new HashSet<int>();
+        void AddClub(ClubEntity? c)
+        {
+            if (c is not null && seenIds.Add(c.Id) && selected.Count < maxCount)
+                selected.Add(c);
+        }
+
+        AddClub(TargetClub);
+        AddClub(OpponentClub);
+        foreach (var uc in World.Clubs.Where(c => c.IsUserControlled)) AddClub(uc);
+        if (TargetClub is { CompetitionName.Length: > 0 } tc)
+        {
+            foreach (var lc in World.Clubs.Where(c => string.Equals(c.CompetitionName, tc.CompetitionName, StringComparison.OrdinalIgnoreCase)).OrderByDescending(c => c.Reputation))
+                AddClub(lc);
+        }
+        foreach (var c in World.Clubs.OrderByDescending(c => c.Reputation))
+        {
+            AddClub(c);
+            if (selected.Count >= maxCount) break;
+        }
+        return selected;
+    }
+
+    public void ApplyLiveWorld(Fm27LiveSession next, WorldSnapshot world)
+    {
         LiveSession?.Dispose();
         LiveSession = next;
         Ledger.Clear();
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
         World = world;
-        SelectedClubId = World.Clubs.FirstOrDefault(c => c.IsUserControlled)?.Id ?? World.Clubs.FirstOrDefault()?.Id ?? 0;
-        OpponentClubId = World.Clubs.FirstOrDefault(c => c.Id != SelectedClubId)?.Id;
+        SelectDefaultClubsFromWorld();
         WorldReloaded?.Invoke();
     }
 
-    public void LoadSandbox()
+    public void LoadLiveWindows()
     {
-        LiveSession?.Dispose();
-        LiveSession = null;
-        Ledger.Clear();
-        CustomSlotRoles.Clear();
-        PinnedStarters.Clear();
-        World = SandboxWorldGenerator.Create();
-        SelectedClubId = World.Clubs.FirstOrDefault(c => c.IsUserControlled)?.Id ?? World.Clubs.FirstOrDefault()?.Id ?? 0;
-        OpponentClubId = World.Clubs.FirstOrDefault(c => c.Name.Contains("Man Utd", StringComparison.OrdinalIgnoreCase))?.Id
+        var next = Fm27LiveSession.ConnectWindowsLive(autoCalibrate: true);
+        var world = next.ReadWorldSnapshot();
+        ApplyLiveWorld(next, world);
+    }
+
+    void SelectDefaultClubsFromWorld()
+    {
+        var userClub = World.Clubs.FirstOrDefault(c => c.IsUserControlled) ?? World.Clubs.FirstOrDefault();
+        SelectedClubId = userClub?.Id ?? 0;
+        OpponentClubId = World.Clubs
+            .Where(c => c.Id != SelectedClubId && userClub is not null && !string.IsNullOrWhiteSpace(userClub.CompetitionName)
+                        && string.Equals(c.CompetitionName, userClub.CompetitionName, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(c => c.Reputation)
+            .FirstOrDefault()?.Id
             ?? World.Clubs.FirstOrDefault(c => c.Id != SelectedClubId)?.Id;
-        WorldReloaded?.Invoke();
     }
 
     public void NotifyTacticsChanged() => TacticsStateChanged?.Invoke();

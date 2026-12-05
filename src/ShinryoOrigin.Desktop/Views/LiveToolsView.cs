@@ -59,7 +59,26 @@ public sealed class LiveToolsView : UserControl
             _autoFreezeCheck.Content = Loc.T("Auto-Freeze Loop (every 2s)", "Tự động đóng băng mỗi 2 giây");
         });
 
-        var runScanBtn = new Button { Content = Loc.T("Run Runtime PE/RTTI Scan", "Quét PE32+ / MSVC RTTI trực tiếp"), Height = 30, Classes = { "accent" } };
+        var connectNowBtn = new Button { Content = Loc.T("Attach & Load FM27 Now", "Kết nối & Nạp FM27 ngay"), Height = 30, Classes = { "accent" } };
+        connectNowBtn.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is MainShellWindow shell)
+                await shell.ConnectToLiveFm27Async(quietIfMissing: false);
+            else
+            {
+                try
+                {
+                    _state.LoadLiveWindows();
+                    _state.NotifyToast(Loc.T("Attached to live FM27 memory.", "Đã kết nối RAM FM27 đang chạy."));
+                }
+                catch (Exception ex)
+                {
+                    _state.NotifyToast(Loc.T($"Cannot attach FM27: {ex.Message}", $"Chưa kết nối được FM27: {ex.Message}"), isWarning: true);
+                }
+            }
+        };
+
+        var runScanBtn = new Button { Content = Loc.T("Run Runtime PE/RTTI Scan", "Quét PE32+ / MSVC RTTI trực tiếp"), Height = 30, Classes = { "ghost" } };
         runScanBtn.Click += (_, _) => RunCalibrationScan();
 
         var exportTemplateBtn = new Button { Content = Loc.T("Export Empty Schema…", "Xuất mẫu JSON trống…"), Height = 30 };
@@ -113,6 +132,7 @@ public sealed class LiveToolsView : UserControl
                         {
                             new TextBlock { Text = Loc.T("Known Game Date:", "Ngày trong game:"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary },
                             _dateAnchorBox,
+                            connectNowBtn,
                             runScanBtn,
                             saveCalibratedBtn,
                             exportTemplateBtn,
@@ -250,8 +270,8 @@ public sealed class LiveToolsView : UserControl
         _kpiStrip.Children.Clear();
         _kpiStrip.Children.Add(OriginTheme.KpiTile(
             Loc.T("Connection Mode", "Trạng thái kết nối"),
-            isLive ? Loc.T("Live RAM", "RAM Trực tiếp") : Loc.T("Sandbox Demo", "Dữ liệu Demo"),
-            isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
+            isLive ? Loc.T("Live RAM", "RAM Trực tiếp") : Loc.T("Waiting for FM27", "Chờ FM27"),
+            isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber,
             Loc.T("Target: game_plugin.dll", "Mục tiêu: game_plugin.dll")));
         var kProf = OriginTheme.KpiTile(
             Loc.T("Memory Profile", "Hồ sơ bộ nhớ"),
