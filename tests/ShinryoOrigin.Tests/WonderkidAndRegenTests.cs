@@ -185,4 +185,28 @@ public sealed class WonderkidAndRegenTests
             if (File.Exists(tempJson)) File.Delete(tempJson);
         }
     }
+
+    [Fact]
+    public void All15PersonalityPresetsClassifyAccuratelyAndHaveDetailedNotes()
+    {
+        Assert.Equal(15, PersonalityPresetCatalog.All.Count);
+        var world = SandboxWorldGenerator.Create();
+        var player = world.Players[0].Clone();
+
+        foreach (var preset in PersonalityPresetCatalog.All)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(preset.TrainingImpactVi));
+            Assert.False(string.IsNullOrWhiteSpace(preset.MatchImpactVi));
+            Assert.False(string.IsNullOrWhiteSpace(preset.DressingRoomImpactVi));
+
+            PersonalityPresetCatalog.Apply(
+                player,
+                preset,
+                (a, v) => player.SetAttr(a, v),
+                (pt, v) => player.Personality[(int)pt] = v);
+
+            var classified = PersonalityClassifier.Classify(player);
+            Assert.Equal(preset.NameEn, classified.NameEn);
+        }
+    }
 }

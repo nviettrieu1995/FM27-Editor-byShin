@@ -220,6 +220,7 @@ public class DesktopUiTests
             Assert.Contains(bioText, t => t.Contains("Lãnh đạo") || t.Contains("Leadership"));
             Assert.Contains(bioText, t => t.Contains("Quyết tâm") || t.Contains("Determination"));
             Assert.Contains(bioText, t => t.Contains("Thưởng ra sân") || t.Contains("Appearance Fee"));
+            Assert.Contains(bioText, t => t.Contains("Tác dụng trong game") || t.Contains("In-Game Impact"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "16-player-bio-personality.png"));
 

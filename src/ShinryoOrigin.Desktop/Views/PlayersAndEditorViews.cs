@@ -1998,55 +1998,173 @@ public sealed class PlayerProfileEditorView : UserControl
             },
         };
 
-        var applyModelCitizenBtn = new Button { Content = Loc.T("Apply Model Citizen", "Đặt Công dân gương mẫu"), Height = 28, Classes = { "accent" } };
-        applyModelCitizenBtn.Click += (_, _) =>
+        var currentArchetype = PersonalityClassifier.Classify(_player);
+        var presetCombo = new ComboBox
         {
-            void SetPers(PersonalityTrait trait, byte v)
+            ItemsSource = PersonalityPresetCatalog.All,
+            SelectedItem = PersonalityPresetCatalog.FindByNameEn(currentArchetype.NameEn) ?? PersonalityPresetCatalog.All[0],
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PersonalityPreset>((pr, _) =>
             {
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerPersonality(_player, _state.Ledger, trait, v);
-                else _player.Personality[(int)trait] = v;
+                if (pr is null) return new TextBlock();
+                string title = Loc.IsVi ? $"{pr.NameVi} ({pr.NameEn})" : pr.NameEn;
+                return new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        OriginTheme.Pill(pr.TierBadge, new SolidColorBrush(Color.Parse(pr.ColorHex)), 10),
+                        new TextBlock { Text = title, FontSize = OriginTheme.TypeBody, VerticalAlignment = VerticalAlignment.Center },
+                    },
+                };
+            }),
+        };
+
+        var applyPresetBtn = new Button
+        {
+            Content = Loc.T("Apply Preset", "Áp dụng tính cách"),
+            Height = 32,
+            Classes = { "accent" },
+        };
+
+        var presetGuideCard = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderThickness = new Thickness(3, 1, 1, 1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 10),
+        };
+
+        void RefreshPresetGuide()
+        {
+            if (presetCombo.SelectedItem is not PersonalityPreset pr) return;
+            var col = Color.Parse(pr.ColorHex);
+            presetGuideCard.BorderBrush = new SolidColorBrush(col, 0.72);
+
+            var statPill = OriginTheme.Pill($"CN {pr.Professionalism} · QT {pr.Determination} · LĐ {pr.Leadership} · Áp lực {pr.Pressure}", OriginTheme.AccentCyan, 10);
+            Grid.SetColumn(statPill, 1);
+
+            var guideBody = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new Grid
+                    {
+                        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                        ColumnSpacing = 8,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = Loc.T($"{pr.NameEn} — In-Game Impact", $"{pr.NameVi} — Tác dụng trong game"),
+                                FontSize = OriginTheme.TypeBody,
+                                FontWeight = FontWeight.Bold,
+                                Foreground = new SolidColorBrush(col),
+                                VerticalAlignment = VerticalAlignment.Center,
+                                TextTrimming = TextTrimming.CharacterEllipsis,
+                            },
+                            statPill,
+                        },
+                    },
+                    new TextBlock
+                    {
+                        Text = $"• {Loc.T("Training & Growth:", "Tập luyện & Phát triển:")} {(Loc.IsVi ? pr.TrainingImpactVi : pr.TrainingImpactEn)}",
+                        FontSize = OriginTheme.TypeSm,
+                        Foreground = OriginTheme.TextSecondary,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    new TextBlock
+                    {
+                        Text = $"• {Loc.T("Match & Pressure:", "Thi đấu & Áp lực:")} {(Loc.IsVi ? pr.MatchImpactVi : pr.MatchImpactEn)}",
+                        FontSize = OriginTheme.TypeSm,
+                        Foreground = OriginTheme.TextSecondary,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    new TextBlock
+                    {
+                        Text = $"• {Loc.T("Dressing Room & Loyalty:", "Phòng thay đồ & Hợp đồng:")} {(Loc.IsVi ? pr.DressingRoomImpactVi : pr.DressingRoomImpactEn)}",
+                        FontSize = OriginTheme.TypeSm,
+                        Foreground = OriginTheme.TextSecondary,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                },
+            };
+
+            string? caution = Loc.IsVi ? pr.CautionVi : pr.CautionEn;
+            if (!string.IsNullOrWhiteSpace(caution))
+            {
+                guideBody.Children.Add(new TextBlock
+                {
+                    Text = $"! {Loc.T("Note:", "Lưu ý:")} {caution}",
+                    FontSize = OriginTheme.TypeSm,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OriginTheme.AccentAmber,
+                    TextWrapping = TextWrapping.Wrap,
+                });
             }
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, Attr.Determination, 18);
-            else _player.SetAttr(Attr.Determination, 18);
-            SetPers(PersonalityTrait.Professionalism, 19);
-            SetPers(PersonalityTrait.Ambition, 17);
-            SetPers(PersonalityTrait.Loyalty, 17);
-            SetPers(PersonalityTrait.Pressure, 18);
-            SetPers(PersonalityTrait.Sportsmanship, 18);
-            SetPers(PersonalityTrait.Temperament, 18);
-            SetPers(PersonalityTrait.Controversy, 2);
-            _state.NotifyToast(Loc.T("Applied Model Citizen personality preset.", "Đã áp dụng tính cách Công dân gương mẫu."));
+
+            presetGuideCard.Child = guideBody;
+        }
+
+        presetCombo.SelectionChanged += (_, _) => RefreshPresetGuide();
+        RefreshPresetGuide();
+
+        applyPresetBtn.Click += (_, _) =>
+        {
+            if (presetCombo.SelectedItem is not PersonalityPreset pr) return;
+            byte oldProf = _player.Personality[(int)PersonalityTrait.Professionalism];
+            PersonalityPresetCatalog.Apply(
+                _player,
+                pr,
+                (a, v) =>
+                {
+                    if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, a, v);
+                    else _player.SetAttr(a, v);
+                },
+                (pt, v) =>
+                {
+                    if (_state.LiveSession is not null) _state.LiveSession.WritePlayerPersonality(_player, _state.Ledger, pt, v);
+                    else _player.Personality[(int)pt] = v;
+                });
+            if (_state.LiveSession is null)
+            {
+                _state.Ledger.Record(
+                    (ulong)Math.Max(1, _player.Id),
+                    [0],
+                    [1],
+                    $"{_player.DisplayName}: Personality -> {pr.NameEn} (Pro {oldProf}->{pr.Professionalism})");
+            }
+            _state.NotifyToast(Loc.T($"Applied {pr.NameEn} personality.", $"Đã áp dụng tính cách {pr.NameVi}."));
             BuildUi();
         };
 
-        var applyBornLeaderBtn = new Button { Content = Loc.T("Apply Born Leader", "Đặt Thủ lĩnh bẩm sinh"), Height = 28, Classes = { "chip" } };
-        applyBornLeaderBtn.Click += (_, _) =>
-        {
-            void SetPers(PersonalityTrait trait, byte v)
-            {
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerPersonality(_player, _state.Ledger, trait, v);
-                else _player.Personality[(int)trait] = v;
-            }
-            if (_state.LiveSession is not null)
-            {
-                _state.LiveSession.WritePlayerField(_player, _state.Ledger, Attr.Leadership, 19);
-                _state.LiveSession.WritePlayerField(_player, _state.Ledger, Attr.Determination, 18);
-            }
-            else
-            {
-                _player.SetAttr(Attr.Leadership, 19);
-                _player.SetAttr(Attr.Determination, 18);
-            }
-            SetPers(PersonalityTrait.Professionalism, 17);
-            SetPers(PersonalityTrait.Pressure, 18);
-            SetPers(PersonalityTrait.Temperament, 16);
-            SetPers(PersonalityTrait.Controversy, 3);
-            _state.NotifyToast(Loc.T("Applied Born Leader personality preset.", "Đã áp dụng tính cách Thủ lĩnh bẩm sinh."));
-            BuildUi();
-        };
+        var presetSelectorRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        presetSelectorRow.Children.Add(presetCombo);
+        Grid.SetColumn(applyPresetBtn, 1);
+        presetSelectorRow.Children.Add(applyPresetBtn);
 
-        persPanel.Children.Add(OriginTheme.SectionDivider());
-        persPanel.Children.Add(new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { applyModelCitizenBtn, applyBornLeaderBtn } });
+        var presetContainer = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Loc.T("QUICK PERSONALITY PRESET (SELECT TO INSPECT IN-GAME EFFECTS)", "CHỌN MẪU TÍNH CÁCH NHANH (CHỌN ĐỂ XEM TÁC DỤNG CHI TIẾT)"),
+                    FontSize = 10,
+                    FontWeight = FontWeight.Bold,
+                    LetterSpacing = 0.6,
+                    Foreground = OriginTheme.AccentCyan,
+                },
+                presetSelectorRow,
+                presetGuideCard,
+                OriginTheme.SectionDivider(),
+            },
+        };
+        persPanel.Children.Insert(1, presetContainer);
 
         var bioGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("1.18*,0.95*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
         bioGrid.Children.Add(bioLeftColumn);
