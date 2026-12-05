@@ -637,6 +637,41 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void EmptyStartupThenLiveWorldReloadPopulatesRegenLabCleanly()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            using var state = new WorkspaceState();
+            state.Preferences.OnboardingCompleted = true;
+
+            var shell = new MainShellWindow(state, suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+
+            state.ApplyLiveWorld(null, SandboxWorldGenerator.Create());
+            shell.EnterSection(6);
+            ForceLayout(shell);
+
+            var regenView = shell.GetVisualDescendants().OfType<RegenLabView>().First();
+            Assert.Contains(regenView.GetVisualDescendants().OfType<ComboBox>(), cb => cb.SelectedItem is ClubEntity);
+
+            regenView.SelectTab(1);
+            ForceLayout(shell);
+
+            Assert.Contains(regenView.GetVisualDescendants().OfType<ComboBox>(), cb => cb.SelectedItem is PlayerEntity);
+            Assert.DoesNotContain(regenView.GetVisualDescendants().OfType<TextBlock>(),
+                t => (t.Text ?? "").Contains("Chưa tìm thấy cầu thủ phù hợp", StringComparison.Ordinal));
+
+            shell.Close();
+            HeadlessDispatcher.Pump();
+        });
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

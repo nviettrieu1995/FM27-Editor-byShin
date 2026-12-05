@@ -193,7 +193,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.5.8", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.5.9", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -418,6 +418,7 @@ public sealed class MainShellWindow : Window
         _tacticsView = new TacticsRatingView(State, OpenPlayerProfile);
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
         _liveToolsView = new LiveToolsView(State);
+        _regenLabView?.Detach();
         _regenLabView = new RegenLabView(State, OpenPlayerProfile);
 
         _railPanel.Children.Clear();

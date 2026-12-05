@@ -19,7 +19,8 @@ public sealed class RegenLabView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity> _openPlayer;
-    readonly StackPanel _headerPills = new()
+    readonly Action _worldReloadedHandler;
+    StackPanel _headerPills = new()
     {
         Orientation = Orientation.Horizontal,
         Spacing = 8,
@@ -38,6 +39,21 @@ public sealed class RegenLabView : UserControl
         _state = state;
         _openPlayer = openPlayer;
         _newgenEntries = _state.NewgenVault.LoadAll().ToList();
+        EnsureDefaultNewgens();
+
+        BuildUi();
+        _worldReloadedHandler = () =>
+        {
+            _savedTabIndex = _tabs.SelectedIndex;
+            BuildUi();
+        };
+        _state.WorldReloaded += _worldReloadedHandler;
+    }
+
+    public void Detach() => _state.WorldReloaded -= _worldReloadedHandler;
+
+    void EnsureDefaultNewgens()
+    {
         bool hasLegacyStaleBatch = _newgenEntries.Count == 0
             || _newgenEntries.Any(e => e.FirstName.Contains("Jr.", StringComparison.OrdinalIgnoreCase))
             || _newgenEntries.Select(e => e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() < _newgenEntries.Count;
@@ -48,13 +64,6 @@ public sealed class RegenLabView : UserControl
                 _state.World.GameDate).ToList();
             _state.NewgenVault.ReplaceAll(_newgenEntries);
         }
-
-        BuildUi();
-        _state.WorldReloaded += () =>
-        {
-            _savedTabIndex = _tabs.SelectedIndex;
-            BuildUi();
-        };
     }
 
     public void SelectTab(int index)
@@ -69,6 +78,14 @@ public sealed class RegenLabView : UserControl
         if (_tabChangedHandler is not null)
             _tabs.SelectionChanged -= _tabChangedHandler;
 
+        Content = null;
+        _headerPills = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        EnsureDefaultNewgens();
         RefreshHeaderPills();
 
         var clubs = _state.TopClubsForPicker(250);
@@ -396,11 +413,11 @@ public sealed class RegenLabView : UserControl
         };
 
         var wkLegendSection = new StackPanel { Spacing = 8 };
-        var wkKeepPos = new CheckBox { Content = Loc.T("Keep original positions", "Giữ vị trí thi đấu gốc"), IsChecked = false };
-        var wkTraits = new CheckBox { Content = Loc.T("Apply exact Legend Traits", "Gán bộ Traits chuẩn"), IsChecked = true };
-        var wkPers = new CheckBox { Content = Loc.T("Optimize Hidden Personality", "Tối ưu Tính cách ẩn"), IsChecked = true };
-        var wkTwoFoot = new CheckBox { Content = Loc.T("Both Feet 20/20", "Thuận 2 chân (20/20)"), IsChecked = false };
-        var wkStarter = new CheckBox { Content = Loc.T("Immediate 1st-Team CA", "Đá chính ngay (tăng CA)"), IsChecked = false };
+        var wkKeepPos = new CheckBox { Content = Loc.T("Keep original positions", "Giữ vị trí thi đấu gốc"), IsChecked = false, VerticalContentAlignment = VerticalAlignment.Center };
+        var wkTraits = new CheckBox { Content = Loc.T("Apply exact Legend Traits", "Gán bộ Traits chuẩn"), IsChecked = true, VerticalContentAlignment = VerticalAlignment.Center };
+        var wkPers = new CheckBox { Content = Loc.T("Optimize Hidden Personality", "Tối ưu Tính cách ẩn"), IsChecked = true, VerticalContentAlignment = VerticalAlignment.Center };
+        var wkTwoFoot = new CheckBox { Content = Loc.T("Both Feet 20/20", "Thuận 2 chân (20/20)"), IsChecked = false, VerticalContentAlignment = VerticalAlignment.Center };
+        var wkStarter = new CheckBox { Content = Loc.T("Immediate 1st-Team CA", "Đá chính ngay (tăng CA)"), IsChecked = false, VerticalContentAlignment = VerticalAlignment.Center };
 
         var previewContentHost = new StackPanel { Spacing = 12 };
         var wkResultBanner = new TextBlock { FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.AccentEmerald, TextWrapping = TextWrapping.Wrap };
@@ -449,14 +466,25 @@ public sealed class RegenLabView : UserControl
             var target = wkPlayerCombo.SelectedItem as PlayerEntity;
             var tierBrush = new SolidColorBrush(Color.Parse(spec.AccentHex));
 
-            string curCaText = target is not null ? target.Ca.ToString() : "—";
-            string curPaText = target is not null ? target.Pa.ToString() : "—";
             string targetRole = wkUseLegend
                 ? (wkKeepPos.IsChecked == true && target is not null ? $"{target.PrimaryPositionCode()} ({wkLegend.RoleCode})" : wkLegend.RoleCode)
                 : (target is not null ? target.PrimaryPositionCode() : "Best Role");
-            string caRange = wkStarter.IsChecked == true
-                ? $"{spec.StarterCaMin}–{spec.StarterCaMax}"
-                : $"{spec.YouthCaMin}–{spec.YouthCaMax}";
+            int caMin = wkStarter.IsChecked == true ? spec.StarterCaMin : spec.YouthCaMin;
+            int caMax = wkStarter.IsChecked == true ? spec.StarterCaMax : spec.YouthCaMax;
+            string caProj = target is null
+                ? $"— → {caMin}–{caMax}"
+                : target.Ca >= caMax
+                    ? $"{target.Ca} ({Loc.T("kept", "giữ nguyên")})"
+                    : target.Ca > caMin
+                        ? $"{target.Ca} → {target.Ca}–{caMax}"
+                        : $"{target.Ca} → {caMin}–{caMax}";
+            string paProj = target is null
+                ? $"— → {spec.PaMin}–{spec.PaMax}"
+                : target.Pa >= spec.PaMax
+                    ? $"{target.Pa} ({Loc.T("kept", "giữ nguyên")})"
+                    : target.Pa > spec.PaMin
+                        ? $"{target.Pa} → {target.Pa}–{spec.PaMax}"
+                        : $"{target.Pa} → {spec.PaMin}–{spec.PaMax}";
 
             if (!wkUseLegend)
             {
@@ -481,8 +509,8 @@ public sealed class RegenLabView : UserControl
 
             // Before -> After 3-tile strip
             var projGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 8 };
-            projGrid.Children.Add(ProjectionTile(Loc.T("Projected CA", "CA dự kiến"), $"{curCaText} → {caRange}", OriginTheme.AccentCyan));
-            var t2 = ProjectionTile(Loc.T("Target PA", "PA mục tiêu"), $"{curPaText} → {spec.PaMin}–{spec.PaMax}", tierBrush);
+            projGrid.Children.Add(ProjectionTile(Loc.T("Projected CA", "CA dự kiến"), caProj, OriginTheme.AccentCyan));
+            var t2 = ProjectionTile(Loc.T("Target PA", "PA mục tiêu"), paProj, tierBrush);
             Grid.SetColumn(t2, 1);
             projGrid.Children.Add(t2);
             var t3 = ProjectionTile(Loc.T("Role / Foot", "Vai trò / Chân"), wkTwoFoot.IsChecked == true ? $"{targetRole} · 20/20" : targetRole, OriginTheme.AccentEmerald);
@@ -628,8 +656,8 @@ public sealed class RegenLabView : UserControl
                 {
                     Content = label,
                     Classes = { "chip" },
-                    Height = 26,
-                    Padding = new Thickness(9, 2),
+                    Height = 28,
+                    Padding = new Thickness(10, 0),
                     FontSize = 11.5,
                     FontWeight = active ? FontWeight.Bold : FontWeight.Medium,
                     BorderBrush = active ? OriginTheme.AccentViolet : OriginTheme.BorderSubtle,
@@ -745,7 +773,7 @@ public sealed class RegenLabView : UserControl
             ColumnDefinitions = new ColumnDefinitions("*,*"),
             RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
             ColumnSpacing = 12,
-            RowSpacing = 6,
+            RowSpacing = 4,
         };
         optGrid.Children.Add(wkTraits);
         Grid.SetColumn(wkTwoFoot, 1); optGrid.Children.Add(wkTwoFoot);
@@ -790,15 +818,17 @@ public sealed class RegenLabView : UserControl
             _state.NotifyToast(wkResultBanner.Text);
         };
 
-        var rightLayout = new Grid
-        {
-            RowDefinitions = new RowDefinitions("*,Auto"),
-            RowSpacing = 14,
-        };
-        rightLayout.Children.Add(previewContentHost);
         var footerPanel = new StackPanel { Spacing = 8, Children = { applyWkBtn, wkResultBanner } };
-        Grid.SetRow(footerPanel, 1);
-        rightLayout.Children.Add(footerPanel);
+        var rightLayout = new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                previewContentHost,
+                new Border { Height = 1, Background = OriginTheme.BorderSubtle },
+                footerPanel,
+            },
+        };
 
         var rightPreviewCard = new Border
         {
@@ -807,6 +837,7 @@ public sealed class RegenLabView : UserControl
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(18, 16),
+            VerticalAlignment = VerticalAlignment.Top,
             BoxShadow = OriginTheme.CardShadow(),
             Child = rightLayout,
         };
@@ -816,7 +847,7 @@ public sealed class RegenLabView : UserControl
             ColumnDefinitions = new ColumnDefinitions("1.12*,0.88*"),
             ColumnSpacing = 14,
         };
-        studioGrid.Children.Add(new StackPanel { Spacing = 10, Children = { step1Card, step2Card, step3Card } });
+        studioGrid.Children.Add(new StackPanel { Spacing = 8, Children = { step1Card, step2Card, step3Card } });
         Grid.SetColumn(rightPreviewCard, 1);
         studioGrid.Children.Add(rightPreviewCard);
         return studioGrid;

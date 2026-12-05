@@ -380,8 +380,14 @@ public static class OriginTheme
         combo.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         combo.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
         combo.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, SurfaceBg));
+        combo.Setters.Add(new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center));
         combo.Setters.Add(new Setter(Layoutable.MinHeightProperty, 30.0));
         styles.Add(combo);
+
+        var checkBox = new Style(x => x.OfType<CheckBox>());
+        checkBox.Setters.Add(new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+        checkBox.Setters.Add(new Setter(Layoutable.VerticalAlignmentProperty, VerticalAlignment.Center));
+        styles.Add(checkBox);
 
         var nud = new Style(x => x.OfType<NumericUpDown>());
         nud.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));

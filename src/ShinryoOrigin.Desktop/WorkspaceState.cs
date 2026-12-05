@@ -81,7 +81,7 @@ public sealed class WorkspaceState : IDisposable
         return selected;
     }
 
-    public void ApplyLiveWorld(Fm27LiveSession next, WorldSnapshot world)
+    public void ApplyLiveWorld(Fm27LiveSession? next, WorldSnapshot world)
     {
         LiveSession?.Dispose();
         LiveSession = next;
