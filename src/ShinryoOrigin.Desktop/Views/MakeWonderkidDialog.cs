@@ -1,0 +1,394 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ShinryoOrigin.Analytics.Regen;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Desktop.Controls;
+using ShinryoOrigin.Desktop.Theme;
+
+namespace ShinryoOrigin.Desktop.Views;
+
+/// <summary>
+/// Wonderkid Forge modal dialog supporting Tier presets (C-SS) and
+/// 28 Football Legend DNA + exact signature Traits templates.
+/// </summary>
+public sealed class MakeWonderkidDialog : Window
+{
+    readonly WorkspaceState _state;
+    readonly PlayerEntity _player;
+    WonderkidTier _selectedTier = WonderkidTier.S;
+    bool _useLegendTemplate = true;
+    LegendTemplate _selectedLegend = LegendCatalog.All[0];
+
+    public MakeWonderkidResult? AppliedResult { get; private set; }
+
+    public MakeWonderkidDialog(WorkspaceState state, PlayerEntity player)
+    {
+        _state = state;
+        _player = player;
+        bool vi = Loc.IsVi;
+
+        Title = Loc.T($"Make Wonderkid — {player.DisplayName}", $"Biến thành Wonderkid — {player.DisplayName}");
+        Width = 840;
+        Height = 710;
+        MinWidth = 760;
+        MinHeight = 640;
+        Background = OriginTheme.CanvasBg;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+        // Pre-pick matching Legend for player's position
+        var bestPos = WonderkidForge.DeterminePrimarySlot(player);
+        _selectedLegend = LegendCatalog.All.FirstOrDefault(l => l.PrimaryPosition == bestPos)
+                          ?? LegendCatalog.All.FirstOrDefault(l => l.SecondaryPositions.Contains(bestPos))
+                          ?? LegendCatalog.All[0];
+
+        var modePanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var tierChipsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+        var tierDescText = new TextBlock { FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap };
+
+        var legendFilterBox = new TextBox
+        {
+            Watermark = Loc.T("Filter 28 legends by name, role, club or nation…", "Tìm 28 huyền thoại theo tên, vai trò, CLB hoặc quốc gia…"),
+            Height = 32,
+        };
+        var legendList = new ListBox { Height = 162 };
+        var legendSection = new StackPanel { Spacing = 8 };
+        var previewCard = new Border
+        {
+            Background = OriginTheme.CardElevatedBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 12),
+        };
+
+        var keepPosCheck = new CheckBox { Content = Loc.T("Keep player's current positions", "Giữ vị trí thi đấu gốc của cầu thủ"), IsChecked = false };
+        var applyTraitsCheck = new CheckBox { Content = Loc.T("Apply signature FM27 Traits", "Gán bộ Tuyệt kỹ (Traits) chuẩn huyền thoại"), IsChecked = true };
+        var optPersCheck = new CheckBox { Content = Loc.T("Optimize Professionalism & Hidden stats", "Tối ưu Tính cách & chỉ số ẩn (Chuyên nghiệp/Ổn định)"), IsChecked = true };
+        var twoFootedCheck = new CheckBox { Content = Loc.T("Both Feet 20/20", "Thuận cả hai chân (20/20)"), IsChecked = false };
+        var starterCaCheck = new CheckBox { Content = Loc.T("Boost CA for immediate 1st-team starter", "Đẩy CA lên mức đá chính ngay lập tức"), IsChecked = false };
+
+        void RefreshTierUi()
+        {
+            tierChipsWrap.Children.Clear();
+            foreach (var spec in WonderkidTierCatalog.All)
+            {
+                bool active = spec.Tier == _selectedTier;
+                var c = Color.Parse(spec.AccentHex);
+                var b = new Button
+                {
+                    Content = spec.Code,
+                    MinWidth = 64,
+                    Height = 32,
+                    Classes = { "chip" },
+                    FontWeight = active ? FontWeight.Bold : FontWeight.SemiBold,
+                    Foreground = active ? new SolidColorBrush(c) : OriginTheme.TextSecondary,
+                    BorderBrush = active ? new SolidColorBrush(c) : OriginTheme.BorderSubtle,
+                    Background = active ? new SolidColorBrush(c, 0.16) : OriginTheme.SurfaceBg,
+                };
+                var captured = spec.Tier;
+                b.Click += (_, _) =>
+                {
+                    _selectedTier = captured;
+                    RefreshTierUi();
+                    RefreshPreview();
+                };
+                tierChipsWrap.Children.Add(b);
+            }
+            var cur = WonderkidTierCatalog.Get(_selectedTier);
+            tierDescText.Text = $"{(vi ? cur.LabelVi : cur.LabelEn)} — {cur.SubtitleVi}";
+        }
+
+        void RefreshLegendList()
+        {
+            string q = legendFilterBox.Text?.Trim() ?? "";
+            var filtered = string.IsNullOrWhiteSpace(q)
+                ? LegendCatalog.All.ToArray()
+                : LegendCatalog.All.Where(l =>
+                    l.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || l.RoleCode.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || l.FavouredClub.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || l.NationalityName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || l.ArchetypeVi.Contains(q, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+            legendList.ItemsSource = filtered;
+            if (filtered.Length > 0)
+            {
+                int idx = Array.FindIndex(filtered, x => x.Key == _selectedLegend.Key);
+                legendList.SelectedIndex = idx >= 0 ? idx : 0;
+            }
+        }
+
+        legendList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LegendTemplate>((l, _) =>
+        {
+            if (l is null) return new TextBlock();
+            return new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+                ColumnSpacing = 10,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = $"{l.Name} · {EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.RoleCode}",
+                        FontSize = OriginTheme.TypeBody,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = OriginTheme.TextPrimary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                    SetCol(new TextBlock
+                    {
+                        Text = $"{l.FavouredClub} ({l.NationalityName})",
+                        FontSize = OriginTheme.TypeSm,
+                        Foreground = OriginTheme.TextMuted,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    }, 1),
+                    SetCol(OriginTheme.Pill(l.Era.Split('·')[0].Trim(), OriginTheme.AccentCyan, 10.5), 2),
+                },
+            };
+        });
+
+        void RefreshPreview()
+        {
+            var spec = WonderkidTierCatalog.Get(_selectedTier);
+            if (!_useLegendTemplate)
+            {
+                string posCode = EnumCatalog.ShortPosCode(bestPos);
+                previewCard.Child = new StackPanel
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = Loc.T(
+                                $"Pure Tier {spec.Code} Upgrade ({posCode}) · PA {spec.PaMin}–{spec.PaMax}",
+                                $"Nâng cấp theo Cấp độ {spec.Code} ({posCode}) · Tiềm năng PA {spec.PaMin}–{spec.PaMax}"),
+                            FontSize = OriginTheme.TypeSubhead,
+                            FontWeight = FontWeight.Bold,
+                            Foreground = new SolidColorBrush(Color.Parse(spec.AccentHex)),
+                        },
+                        new TextBlock
+                        {
+                            Text = Loc.T(
+                                $"Boosts key attributes of {player.DisplayName}'s best role ({spec.KeyAttrMin}–{spec.KeyAttrMax}), sets Determination/Professionalism to {spec.ProDetMin}–{spec.ProDetMax}, Consistency/Big Matches ≥ {spec.ConsImpMin}, and keeps Injury Proneness ≤ {spec.InjMax}.",
+                                $"Đẩy mạnh các chỉ số cốt lõi cho vai trò sở trường của {player.DisplayName} ({spec.KeyAttrMin}–{spec.KeyAttrMax}), Quyết tâm/Chuyên nghiệp {spec.ProDetMin}–{spec.ProDetMax}, Ổn định/Trận lớn ≥ {spec.ConsImpMin}, Dễ chấn thương ≤ {spec.InjMax}."),
+                            FontSize = OriginTheme.TypeSm,
+                            Foreground = OriginTheme.TextSecondary,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    },
+                };
+                return;
+            }
+
+            var lg = _selectedLegend;
+            var traitWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+            foreach (TraitFlag tf in EnumCatalog.AllTraits)
+            {
+                if ((lg.SignatureTraits & tf) == tf)
+                    traitWrap.Children.Add(OriginTheme.Pill(EnumCatalog.TraitName(tf).Vi, OriginTheme.AccentViolet, 10.5));
+            }
+            var topAttrs = lg.PrimeAttributes
+                .Where(kv => kv.Key != Attr.InjuryProneness && kv.Key != Attr.Dirtiness)
+                .OrderByDescending(kv => kv.Value)
+                .Take(7)
+                .Select(kv => $"{EnumCatalog.AttrName(kv.Key).Vi} {kv.Value}");
+
+            previewCard.Child = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new Grid
+                    {
+                        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                        ColumnSpacing = 10,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = $"{lg.Name} · {(vi ? lg.ArchetypeVi : lg.ArchetypeEn)}",
+                                FontSize = OriginTheme.TypeSubhead,
+                                FontWeight = FontWeight.Bold,
+                                Foreground = OriginTheme.AccentCyan,
+                                TextTrimming = TextTrimming.CharacterEllipsis,
+                            },
+                            SetCol(OriginTheme.Pill($"{lg.RoleCode} · Tier {spec.Code}", new SolidColorBrush(Color.Parse(spec.AccentHex)), 11), 1),
+                        },
+                    },
+                    new TextBlock
+                    {
+                        Text = vi ? lg.BackstoryVi : lg.BackstoryEn,
+                        FontSize = OriginTheme.TypeSm,
+                        Foreground = OriginTheme.TextSecondary,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    new TextBlock
+                    {
+                        Text = Loc.T($"Key DNA: {string.Join(" · ", topAttrs)}", $"Chỉ số DNA nổi bật: {string.Join(" · ", topAttrs)}"),
+                        FontSize = OriginTheme.TypeSm,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = OriginTheme.AccentEmerald,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    new StackPanel
+                    {
+                        Spacing = 4,
+                        Children =
+                        {
+                            new TextBlock { Text = Loc.T("EXACT HISTORICAL TRAITS:", "TUYỆT KỸ (TRAITS) ĐÚNG BẢN GỐC HUYỀN THOẠI:"), FontSize = 10.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted },
+                            traitWrap,
+                        },
+                    },
+                },
+            };
+        }
+
+        void RefreshModeUi()
+        {
+            modePanel.Children.Clear();
+            var mTier = new Button
+            {
+                Content = Loc.T("By Tier (C → SS)", "Theo Cấp độ (C → SS)"),
+                Classes = { "chip" },
+                Height = 30,
+                FontWeight = !_useLegendTemplate ? FontWeight.Bold : FontWeight.Medium,
+                BorderBrush = !_useLegendTemplate ? OriginTheme.AccentCyan : OriginTheme.BorderSubtle,
+                Foreground = !_useLegendTemplate ? OriginTheme.AccentCyan : OriginTheme.TextSecondary,
+            };
+            var mLeg = new Button
+            {
+                Content = Loc.T("By Football Legend DNA & Traits (28)", "Theo DNA & Traits Huyền thoại (28 mẫu)"),
+                Classes = { "chip" },
+                Height = 30,
+                FontWeight = _useLegendTemplate ? FontWeight.Bold : FontWeight.Medium,
+                BorderBrush = _useLegendTemplate ? OriginTheme.AccentCyan : OriginTheme.BorderSubtle,
+                Foreground = _useLegendTemplate ? OriginTheme.AccentCyan : OriginTheme.TextSecondary,
+            };
+            mTier.Click += (_, _) => { _useLegendTemplate = false; RefreshModeUi(); RefreshPreview(); };
+            mLeg.Click += (_, _) => { _useLegendTemplate = true; RefreshModeUi(); RefreshPreview(); };
+            modePanel.Children.Add(mTier);
+            modePanel.Children.Add(mLeg);
+            legendSection.IsVisible = _useLegendTemplate;
+        }
+
+        legendFilterBox.TextChanged += (_, _) => RefreshLegendList();
+        legendList.SelectionChanged += (_, _) =>
+        {
+            if (legendList.SelectedItem is LegendTemplate lt)
+            {
+                _selectedLegend = lt;
+                RefreshPreview();
+            }
+        };
+
+        legendSection.Children.Add(legendFilterBox);
+        legendSection.Children.Add(legendList);
+
+        RefreshTierUi();
+        RefreshLegendList();
+        RefreshModeUi();
+        RefreshPreview();
+
+        var header = new Border
+        {
+            Background = OriginTheme.CardBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 10),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 12,
+                Children =
+                {
+                    new PlayerPortraitControl(player, OriginTheme.AccentCyan, 46, showPositionBadge: true),
+                    SetCol(new StackPanel
+                    {
+                        Spacing = 2,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock { Text = player.DisplayName, FontSize = OriginTheme.TypeSubhead, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                            new TextBlock { Text = $"{player.ClubName} · {player.PrimaryPositionCode()} · {player.AgeAt(_state.World.GameDate)}t · CA {player.Ca} / PA {player.Pa}", FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary },
+                        },
+                    }, 1),
+                    SetCol(OriginTheme.Pill("WONDERKID FORGE", OriginTheme.AccentCyan, 11), 2),
+                },
+            },
+        };
+
+        var applyBtn = new Button
+        {
+            Content = Loc.T("Apply Make Wonderkid", "Áp dụng Make Wonderkid"),
+            Classes = { "accent" },
+            Height = 34,
+        };
+        applyBtn.Click += (_, _) =>
+        {
+            AppliedResult = WonderkidForge.ApplyToPlayer(
+                _player,
+                new MakeWonderkidOptions(
+                    Tier: _selectedTier,
+                    LegendKey: _useLegendTemplate ? _selectedLegend.Key : null,
+                    KeepOriginalPositions: keepPosCheck.IsChecked == true,
+                    ApplyTraits: applyTraitsCheck.IsChecked == true,
+                    OptimizePersonality: optPersCheck.IsChecked == true,
+                    TwoFooted: twoFootedCheck.IsChecked == true,
+                    ImmediateStarterCa: starterCaCheck.IsChecked == true),
+                _state.LiveSession,
+                _state.Ledger);
+            _state.NotifyToast(Loc.T(
+                $"Made {player.DisplayName} a Tier {AppliedResult.Tier} Wonderkid (PA {AppliedResult.PaAfter}).",
+                $"Đã biến {player.DisplayName} thành Wonderkid Hạng {AppliedResult.Tier} (PA {AppliedResult.PaAfter})."));
+            Close();
+        };
+
+        var cancelBtn = new Button { Content = Loc.T("Cancel", "Hủy"), Height = 34 };
+        cancelBtn.Click += (_, _) => Close();
+
+        Content = new Grid
+        {
+            Margin = new Thickness(18),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            RowSpacing = 12,
+            Children =
+            {
+                header,
+                SetRow(new ScrollViewer
+                {
+                    Content = new StackPanel
+                    {
+                        Spacing = 10,
+                        Children =
+                        {
+                            modePanel,
+                            new StackPanel { Spacing = 6, Children = { tierChipsWrap, tierDescText } },
+                            legendSection,
+                            previewCard,
+                            new WrapPanel
+                            {
+                                ItemSpacing = 14,
+                                LineSpacing = 6,
+                                Children = { keepPosCheck, applyTraitsCheck, optPersCheck, twoFootedCheck, starterCaCheck },
+                            },
+                        },
+                    },
+                }, 1),
+                SetRow(new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { cancelBtn, applyBtn },
+                }, 2),
+            },
+        };
+    }
+
+    static Control SetRow(Control c, int r) { Grid.SetRow(c, r); return c; }
+    static Control SetCol(Control c, int col) { Grid.SetColumn(c, col); return c; }
+}

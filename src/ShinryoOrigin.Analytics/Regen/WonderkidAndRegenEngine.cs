@@ -1,0 +1,967 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using ShinryoOrigin.Analytics.Roles;
+using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Memory;
+using ShinryoOrigin.Core.Storage;
+
+namespace ShinryoOrigin.Analytics.Regen;
+
+public sealed record MakeWonderkidOptions(
+    WonderkidTier Tier = WonderkidTier.S,
+    string? LegendKey = null,
+    bool KeepOriginalPositions = true,
+    bool ApplyTraits = true,
+    bool OptimizePersonality = true,
+    bool TwoFooted = false,
+    bool ImmediateStarterCa = false);
+
+public sealed record MakeWonderkidResult(
+    PlayerEntity Player,
+    WonderkidTier Tier,
+    string? LegendName,
+    short CaBefore,
+    short CaAfter,
+    short PaBefore,
+    short PaAfter,
+    string TopRoleLabel,
+    double TopRoleScore,
+    int AppliedTraitCount);
+
+public enum GoldenGenScope
+{
+    Club,
+    DomesticNation,
+}
+
+public sealed record GoldenGenOptions(
+    GoldenGenScope Scope = GoldenGenScope.Club,
+    int TargetClubId = 0,
+    string? TargetNationName = null,
+    int Count = 5,
+    int MaxAge = 21,
+    WonderkidTier? FixedTier = null,
+    int LegendDnaPct = 60,
+    bool OptimizePersonality = true,
+    bool ApplyTraits = true,
+    bool ImmediateStarterCa = false,
+    int? Seed = null);
+
+public sealed record GoldenGenBatchResult(
+    int ModifiedCount,
+    int RequestedCount,
+    string ScopeSummaryVi,
+    string ScopeSummaryEn,
+    IReadOnlyList<MakeWonderkidResult> Results);
+
+/// <summary>
+/// Clean-room Make Wonderkid engine &amp; Golden Generation regen forge
+/// supporting 5 tiers (C-SS), 28 historic Legend DNA + Trait templates, and full TransactionLedger Undo/Redo.
+/// </summary>
+public static class WonderkidForge
+{
+    static readonly IReadOnlyDictionary<PositionSlot, TraitFlag> RoleDefaultTraits = new Dictionary<PositionSlot, TraitFlag>
+    {
+        [PositionSlot.Goalkeeper] = TraitFlag.PlaysWayOutOfTrouble | TraitFlag.PossessesLongFlatThrow,
+        [PositionSlot.DefenderLeft] = TraitFlag.GetsForwardWheneverPossible | TraitFlag.RunsWithBallDownLeft,
+        [PositionSlot.DefenderCentral] = TraitFlag.MarksOpponentTightly | TraitFlag.BringsBallOutOfDefence,
+        [PositionSlot.DefenderRight] = TraitFlag.GetsForwardWheneverPossible | TraitFlag.RunsWithBallDownRight,
+        [PositionSlot.WingBackLeft] = TraitFlag.GetsForwardWheneverPossible | TraitFlag.HugsLine | TraitFlag.RunsWithBallDownLeft,
+        [PositionSlot.WingBackRight] = TraitFlag.GetsForwardWheneverPossible | TraitFlag.HugsLine | TraitFlag.RunsWithBallDownRight,
+        [PositionSlot.DefensiveMidfielder] = TraitFlag.DictatesTempo | TraitFlag.PlaysShortSimplePasses | TraitFlag.ComesDeepToGetBall,
+        [PositionSlot.MidfielderLeft] = TraitFlag.CutsInsideFromLeftWing | TraitFlag.PlaysOneTwos,
+        [PositionSlot.MidfielderCentral] = TraitFlag.DictatesTempo | TraitFlag.TriesKillerBallsOften | TraitFlag.PlaysOneTwos,
+        [PositionSlot.MidfielderRight] = TraitFlag.CutsInsideFromRightWing | TraitFlag.CurlsBall,
+        [PositionSlot.AttackingMidLeft] = TraitFlag.CutsInsideFromLeftWing | TraitFlag.PlacesShots | TraitFlag.MovesIntoChannels,
+        [PositionSlot.AttackingMidCentral] = TraitFlag.TriesKillerBallsOften | TraitFlag.PlaysOneTwos | TraitFlag.ComesDeepToGetBall,
+        [PositionSlot.AttackingMidRight] = TraitFlag.CutsInsideFromRightWing | TraitFlag.PlacesShots | TraitFlag.CurlsBall,
+        [PositionSlot.Striker] = TraitFlag.PlacesShots | TraitFlag.MovesIntoChannels | TraitFlag.GetsIntoOppositionArea,
+    };
+
+    public static MakeWonderkidResult ApplyToPlayer(
+        PlayerEntity player,
+        MakeWonderkidOptions options,
+        Fm27LiveSession? liveSession = null,
+        TransactionLedger? ledger = null,
+        Random? rng = null)
+    {
+        rng ??= Random.Shared;
+        var spec = WonderkidTierCatalog.Get(options.Tier);
+        var legend = LegendCatalog.Find(options.LegendKey);
+
+        short caBefore = player.Ca;
+        short paBefore = player.Pa;
+
+        short newPa = (short)Math.Clamp(rng.Next(spec.PaMin, spec.PaMax + 1), 1, 200);
+        if (player.Pa > newPa && player.Pa <= 200)
+            newPa = (short)Math.Max(player.Pa, spec.PaMin);
+
+        short minCa = options.ImmediateStarterCa ? spec.StarterCaMin : spec.YouthCaMin;
+        short maxCa = options.ImmediateStarterCa ? spec.StarterCaMax : spec.YouthCaMax;
+        short targetCa = (short)Math.Clamp(rng.Next(minCa, maxCa + 1), player.Ca, newPa);
+        targetCa = Math.Min(newPa, Math.Max(player.Ca, targetCa));
+
+        WriteAbilities(player, targetCa, newPa, liveSession, ledger);
+
+        // Positions
+        PositionSlot primarySlot = DeterminePrimarySlot(player);
+        if (legend is not null && !options.KeepOriginalPositions)
+        {
+            primarySlot = legend.PrimaryPosition;
+            for (int i = 0; i < player.Positions.Length; i++)
+            {
+                var slot = (PositionSlot)i;
+                byte targetPos = slot == legend.PrimaryPosition
+                    ? (byte)20
+                    : legend.SecondaryPositions.Contains(slot)
+                        ? (byte)rng.Next(15, 19)
+                        : (byte)Math.Min((int)player.Positions[i], 8);
+                WritePosition(player, slot, targetPos, liveSession, ledger);
+            }
+            if (options.TwoFooted)
+            {
+                WriteAttr(player, Attr.LeftFoot, 20, liveSession, ledger);
+                WriteAttr(player, Attr.RightFoot, 20, liveSession, ledger);
+            }
+            else
+            {
+                WriteAttr(player, Attr.LeftFoot, legend.LeftFoot, liveSession, ledger);
+                WriteAttr(player, Attr.RightFoot, legend.RightFoot, liveSession, ledger);
+            }
+        }
+        else if (options.TwoFooted)
+        {
+            WriteAttr(player, Attr.LeftFoot, 20, liveSession, ledger);
+            WriteAttr(player, Attr.RightFoot, 20, liveSession, ledger);
+        }
+
+        // Attributes
+        if (legend is not null)
+        {
+            double tierScale = spec.Tier switch
+            {
+                WonderkidTier.C => 0.78,
+                WonderkidTier.B => 0.85,
+                WonderkidTier.A => 0.91,
+                WonderkidTier.S => 0.96,
+                _ => 1.00,
+            };
+
+            foreach (var (attr, target20) in legend.PrimeAttributes)
+            {
+                int scaled = attr == Attr.InjuryProneness
+                    ? Math.Min((int)target20, spec.InjMax)
+                    : (int)Math.Round(Math.Clamp(target20 * tierScale + rng.Next(-1, 2), spec.KeyAttrMin - 1, 20));
+                byte next = (byte)Math.Clamp(Math.Max(player.GetAttr(attr), scaled), 1, 20);
+                if (attr == Attr.InjuryProneness)
+                    next = (byte)Math.Clamp(scaled, 1, spec.InjMax);
+                WriteAttr(player, attr, next, liveSession, ledger);
+            }
+        }
+        else
+        {
+            var topRole = RoleEvaluator.TopRoles(player, 1).FirstOrDefault()?.Role
+                          ?? RoleCatalog.ForSlot(primarySlot).First();
+            foreach (Attr a in topRole.Primary)
+            {
+                int roll = rng.Next(spec.KeyAttrMin, spec.KeyAttrMax + 1);
+                WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
+            }
+            foreach (Attr a in topRole.Secondary)
+            {
+                int roll = rng.Next(Math.Max(10, spec.KeyAttrMin - 2), Math.Min(20, spec.KeyAttrMax));
+                WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
+            }
+        }
+
+        // Mental / Hidden growth backbone
+        WriteAttr(player, Attr.Determination, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Determination), rng.Next(spec.ProDetMin, spec.ProDetMax + 1)), 1, 20), liveSession, ledger);
+        WriteAttr(player, Attr.NaturalFitness, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.NaturalFitness), rng.Next(spec.ConsImpMin, 19)), 1, 20), liveSession, ledger);
+        WriteAttr(player, Attr.Consistency, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Consistency), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
+        WriteAttr(player, Attr.ImportantMatches, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.ImportantMatches), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
+        WriteAttr(player, Attr.InjuryProneness, (byte)Math.Clamp(Math.Min(player.GetAttr(Attr.InjuryProneness) == 0 ? spec.InjMax : player.GetAttr(Attr.InjuryProneness), rng.Next(1, spec.InjMax + 1)), 1, 20), liveSession, ledger);
+
+        // Personality
+        if (options.OptimizePersonality)
+        {
+            if (legend is not null)
+            {
+                foreach (var (pt, pv) in legend.PersonalityTargets)
+                {
+                    byte v = pt == PersonalityTrait.Controversy
+                        ? pv
+                        : (byte)Math.Clamp(pv - (WonderkidTier.SS - spec.Tier), 10, 20);
+                    WritePersonality(player, pt, v, liveSession, ledger);
+                }
+            }
+            else
+            {
+                WritePersonality(player, PersonalityTrait.Professionalism, (byte)rng.Next(spec.ProDetMin, spec.ProDetMax + 1), liveSession, ledger);
+                WritePersonality(player, PersonalityTrait.Ambition, (byte)rng.Next(spec.ProDetMin, 20), liveSession, ledger);
+                WritePersonality(player, PersonalityTrait.Pressure, (byte)rng.Next(spec.ConsImpMin, 20), liveSession, ledger);
+                WritePersonality(player, PersonalityTrait.Temperament, (byte)rng.Next(13, 19), liveSession, ledger);
+                WritePersonality(player, PersonalityTrait.Controversy, (byte)rng.Next(1, 7), liveSession, ledger);
+            }
+        }
+
+        // Traits
+        if (options.ApplyTraits)
+        {
+            TraitFlag nextTraits = player.Traits;
+            if (legend is not null)
+            {
+                nextTraits |= legend.SignatureTraits;
+            }
+            else if (RoleDefaultTraits.TryGetValue(primarySlot, out var defTraits))
+            {
+                nextTraits |= defTraits;
+            }
+            WriteTraits(player, nextTraits, liveSession, ledger);
+        }
+
+        if (liveSession is null && ledger is not null)
+        {
+            string tag = legend is not null ? $"{spec.Code} ({legend.Name})" : $"Tier {spec.Code}";
+            ledger.Record(
+                (ulong)Math.Max(1, player.Id),
+                [0],
+                [1],
+                $"{player.DisplayName}: Wonderkid {tag} (CA {caBefore}->{player.Ca}, PA {paBefore}->{player.Pa})");
+        }
+
+        var topFit = RoleEvaluator.TopRoles(player, 1).FirstOrDefault();
+        return new MakeWonderkidResult(
+            player,
+            spec.Tier,
+            legend?.Name,
+            caBefore,
+            player.Ca,
+            paBefore,
+            player.Pa,
+            topFit?.Role.ShortLabel ?? EnumCatalog.ShortPosCode(primarySlot),
+            topFit?.Score ?? 0,
+            player.OwnedTraits().Count);
+    }
+
+    public static GoldenGenBatchResult GenerateGoldenGeneration(
+        WorldSnapshot world,
+        GoldenGenOptions options,
+        Fm27LiveSession? liveSession = null,
+        TransactionLedger? ledger = null)
+    {
+        var rng = options.Seed is { } s ? new Random(s) : new Random();
+        var refDate = world.GameDate;
+        int targetCount = Math.Clamp(options.Count, 1, 20);
+
+        IEnumerable<PlayerEntity> pool = world.Players.Where(p => p.AgeAt(refDate) <= options.MaxAge);
+        string clubName = "";
+        string nationName = options.TargetNationName ?? "";
+
+        if (options.Scope == GoldenGenScope.Club)
+        {
+            var club = world.Clubs.FirstOrDefault(c => c.Id == options.TargetClubId) ?? world.Clubs.FirstOrDefault();
+            if (club is not null)
+            {
+                clubName = club.Name;
+                pool = pool.Where(p => p.ClubId == club.Id);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(nationName))
+        {
+            pool = pool.Where(p => string.Equals(p.NationalityName, nationName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var ordered = pool
+            .OrderBy(p => p.Pa >= 165 ? 1 : 0)
+            .ThenBy(p => p.Pa)
+            .ThenBy(p => p.Ca)
+            .Take(targetCount)
+            .ToArray();
+
+        // Fallback if very small club has fewer U-MaxAge players: widen age cap cleanly by +2 years
+        if (ordered.Length < targetCount && options.Scope == GoldenGenScope.Club)
+        {
+            var club = world.Clubs.FirstOrDefault(c => c.Id == options.TargetClubId) ?? world.Clubs.FirstOrDefault();
+            if (club is not null)
+            {
+                ordered = world.Players
+                    .Where(p => p.ClubId == club.Id && p.AgeAt(refDate) <= options.MaxAge + 2)
+                    .OrderBy(p => p.AgeAt(refDate))
+                    .ThenBy(p => p.Pa)
+                    .Take(targetCount)
+                    .ToArray();
+            }
+        }
+
+        var results = new List<MakeWonderkidResult>(ordered.Length);
+        foreach (var player in ordered)
+        {
+            WonderkidTier tier = options.FixedTier ?? RollGoldenGenTier(rng);
+            string? legendKey = null;
+            if (rng.Next(100) < options.LegendDnaPct)
+            {
+                var posSlot = DeterminePrimarySlot(player);
+                var matchingLegends = LegendCatalog.All
+                    .Where(l => l.PrimaryPosition == posSlot || l.SecondaryPositions.Contains(posSlot))
+                    .ToArray();
+                var candidatePool = matchingLegends.Length > 0 ? matchingLegends : [.. LegendCatalog.All];
+                if (options.Scope == GoldenGenScope.DomesticNation && !string.IsNullOrWhiteSpace(nationName))
+                {
+                    var sameNation = candidatePool.Where(l => string.Equals(l.NationalityName, nationName, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    if (sameNation.Length > 0 && rng.Next(100) < 65)
+                        candidatePool = sameNation;
+                }
+                legendKey = candidatePool[rng.Next(candidatePool.Length)].Key;
+            }
+
+            var res = ApplyToPlayer(
+                player,
+                new MakeWonderkidOptions(
+                    Tier: tier,
+                    LegendKey: legendKey,
+                    KeepOriginalPositions: legendKey is null,
+                    ApplyTraits: options.ApplyTraits,
+                    OptimizePersonality: options.OptimizePersonality,
+                    TwoFooted: false,
+                    ImmediateStarterCa: options.ImmediateStarterCa),
+                liveSession,
+                ledger,
+                rng);
+            results.Add(res);
+        }
+
+        string scopeVi = options.Scope == GoldenGenScope.Club
+            ? $"Thế hệ Vàng CLB {clubName}: {results.Count}/{targetCount} cầu thủ trẻ được nâng cấp"
+            : $"Thế hệ Vàng Quốc gia {nationName}: {results.Count}/{targetCount} tài năng nội địa";
+        string scopeEn = options.Scope == GoldenGenScope.Club
+            ? $"Club Golden Generation ({clubName}): upgraded {results.Count}/{targetCount} youth prospects"
+            : $"Domestic Golden Generation ({nationName}): upgraded {results.Count}/{targetCount} domestic prospects";
+
+        return new GoldenGenBatchResult(results.Count, targetCount, scopeVi, scopeEn, results);
+    }
+
+    static WonderkidTier RollGoldenGenTier(Random rng)
+    {
+        int r = rng.Next(100);
+        return r switch
+        {
+            < 10 => WonderkidTier.SS,
+            < 35 => WonderkidTier.S,
+            < 70 => WonderkidTier.A,
+            < 90 => WonderkidTier.B,
+            _ => WonderkidTier.C,
+        };
+    }
+
+    public static PositionSlot DeterminePrimarySlot(PlayerEntity p)
+    {
+        PositionSlot best = PositionSlot.MidfielderCentral;
+        byte max = 0;
+        for (int i = 0; i < p.Positions.Length; i++)
+        {
+            if (p.Positions[i] > max)
+            {
+                max = p.Positions[i];
+                best = (PositionSlot)i;
+            }
+        }
+        return best;
+    }
+
+    static void WriteAbilities(PlayerEntity p, short ca, short pa, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            live.WritePlayerAbilities(p, ledger, ca, pa);
+        else
+        {
+            p.Ca = ca;
+            p.Pa = pa;
+        }
+    }
+
+    static void WriteAttr(PlayerEntity p, Attr a, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            live.WritePlayerField(p, ledger, a, val);
+        else
+            p.SetAttr(a, val);
+    }
+
+    static void WritePosition(PlayerEntity p, PositionSlot s, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            live.WritePlayerPosition(p, ledger, s, val);
+        else
+            p.Positions[(int)s] = Math.Clamp(val, (byte)1, (byte)20);
+    }
+
+    static void WritePersonality(PlayerEntity p, PersonalityTrait pt, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            live.WritePlayerPersonality(p, ledger, pt, val);
+        else
+            p.Personality[(int)pt] = Math.Clamp(val, (byte)1, (byte)20);
+    }
+
+    static void WriteTraits(PlayerEntity p, TraitFlag traits, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            live.WritePlayerTraits(p, ledger, traits);
+        else
+            p.Traits = traits;
+    }
+}
+
+public sealed class NewgenEntry
+{
+    public int Id { get; set; }
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public DateOnly DateOfBirth { get; set; }
+    public int HeightCm { get; set; } = 180;
+    public string NationalityName { get; set; } = "";
+    public string SuggestedClubName { get; set; } = "";
+    public WonderkidTier Tier { get; set; }
+    public short Ca { get; set; }
+    public short Pa { get; set; }
+    public PositionSlot PrimaryPosition { get; set; }
+    public byte[] Positions { get; set; } = new byte[14];
+    public byte[] Attributes { get; set; } = new byte[54];
+    public byte[] Personality { get; set; } = new byte[8];
+    public TraitFlag Traits { get; set; }
+
+    public bool IsLegendDescendant { get; set; }
+    public string? ParentLegendKey { get; set; }
+    public string? ParentLegendName { get; set; }
+    public string? RelationshipLabelVi { get; set; }
+    public string? RelationshipLabelEn { get; set; }
+    public string? FavouredClubName { get; set; }
+    public string BackstoryVi { get; set; } = "";
+    public string BackstoryEn { get; set; } = "";
+
+    public string FullName => $"{FirstName} {LastName}".Trim();
+    public string PosCode => EnumCatalog.ShortPosCode(PrimaryPosition);
+
+    public int AgeAt(DateOnly refDate)
+    {
+        int age = refDate.Year - DateOfBirth.Year;
+        if (DateOfBirth > refDate.AddYears(-age)) age--;
+        return Math.Max(14, age);
+    }
+
+    public PlayerEntity ToPlayerEntity() => new()
+    {
+        Id = Id,
+        FirstName = FirstName,
+        LastName = LastName,
+        DateOfBirth = DateOfBirth,
+        HeightCm = HeightCm,
+        NationalityName = NationalityName,
+        ClubName = SuggestedClubName,
+        Ca = Ca,
+        Pa = Pa,
+        Positions = (byte[])Positions.Clone(),
+        Attributes = (byte[])Attributes.Clone(),
+        Personality = (byte[])Personality.Clone(),
+        Traits = Traits,
+        Condition = 9800,
+        MatchSharpness = 9500,
+        Morale = 18,
+        AskingPriceEur = Pa * 240_000,
+        WageWeeklyEur = Math.Max(1200, Ca * 160),
+    };
+}
+
+public sealed record NewgenBatchOptions(
+    int Count = 50,
+    string? NationFilter = null,
+    int LegendDescendantPct = 30,
+    bool GoldenEraDistribution = false,
+    int MinAge = 15,
+    int MaxAge = 18,
+    int? Seed = null);
+
+public sealed record NewgenInjectResult(int InjectedCount, int RequestedCount, IReadOnlyList<string> MappedNames);
+
+/// <summary>
+/// Generates full Newgen databases (~30% Legend Descendants with surname/club/traits lineage),
+/// supports direct injection into live youth squads, and exports Football Manager Editor XML/JSON/CSV.
+/// </summary>
+public static class NewgenDatabaseGenerator
+{
+    static readonly IReadOnlyDictionary<string, (string[] First, string[] Last, string[] Clubs)> CulturePools =
+        new Dictionary<string, (string[] First, string[] Last, string[] Clubs)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Italy"] = (["Lorenzo", "Matteo", "Alessandro", "Federico", "Nicolo", "Tommaso", "Gabriele", "Davide", "Riccardo", "Simone"],
+                         ["Esposito", "Conti", "Moretti", "De Luca", "Galli", "Barbieri", "Lombardi", "Rinaldi", "Greco", "Mancini"],
+                         ["Milan", "Inter", "Juventus", "AS Roma", "Napoli", "Atalanta", "Fiorentina"]),
+            ["Spain"] = (["Pablo", "Hugo", "Martín", "Álvaro", "Iker", "Unai", "Gavi", "Adrián", "Javier", "Sergio"],
+                         ["García", "Fernández", "Navarro", "Torres", "Ruiz", "Domínguez", "Morales", "Ortega", "Vázquez"],
+                         ["Barcelona", "Real Madrid", "Atlético Madrid", "Athletic Club", "Real Sociedad", "Sevilla", "Villarreal"]),
+            ["England"] = (["Jude", "Bukayo", "Cole", "Kobbie", "Oliver", "Archie", "Ethan", "Lewis", "Harry", "Charlie"],
+                           ["Taylor", "Walker", "Bellingham", "Palmer", "Foden", "Ward", "Hughes", "Bennett", "Wright", "Cook"],
+                           ["Arsenal", "Man City", "Liverpool", "Chelsea", "Man Utd", "Newcastle", "Aston Villa"]),
+            ["France"] = (["Léo", "Noah", "Sacha", "Mathis", "Théo", "Kylian", "Antoine", "Jules", "Lucas", "Raphaël"],
+                          ["Laurent", "Morel", "Dupont", "Lefèvre", "Mercier", "Chevalier", "Girard", "Camara", "Konaté"],
+                          ["PSG", "Monaco", "Lyon", "Marseille", "Lille", "Rennes"]),
+            ["Germany"] = (["Lukas", "Felix", "Jonas", "Florian", "Jamal", "Maximilian", "Leon", "Tim", "Julian", "Paul"],
+                           ["Müller", "Weber", "Schäfer", "Wagner", "Becker", "Hoffmann", "Koch", "Richter", "Krüger"],
+                           ["FC Bayern", "Dortmund", "Leverkusen", "RB Leipzig", "Stuttgart"]),
+            ["Brazil"] = (["Gabriel", "Lucas", "Vinícius", "Endrick", "Estevão", "Matheus", "Rafael", "Cauã", "Bruno", "João"],
+                          ["Silva", "Santos", "Oliveira", "Pereira", "Costa", "Rodrigues", "Almeida", "Ferreira", "Souza"],
+                          ["Flamengo", "Palmeiras", "Santos", "São Paulo", "Real Madrid", "Barcelona"]),
+            ["Argentina"] = (["Thiago", "Mateo", "Julián", "Valentín", "Santino", "Lautaro", "Franco", "Nicolás", "Enzo", "Claudio"],
+                             ["Álvarez", "Fernández", "Romero", "Paz", "Gómez", "Díaz", "López", "Sosa", "Correa"],
+                             ["River Plate", "Boca Juniors", "Inter", "Atlético Madrid", "Napoli"]),
+            ["Holland"] = (["Siem", "Jorrel", "Daan", "Luuk", "Timo", "Bram", "Koen", "Sem", "Ruben", "Max"],
+                           ["de Jong", "Bakker", "van Dijk", "Meijer", "Vermeer", "de Vries", "Koopmeiners", "Kluivert"],
+                           ["Ajax", "PSV", "Feyenoord", "AZ Alkmaar"]),
+            ["Portugal"] = (["Diogo", "João", "Rafael", "Rodrigo", "Martim", "Tiago", "Vítor", "Gonçalo", "Pedro", "Nuno"],
+                            ["Silva", "Fernandes", "Neves", "Mendes", "Costa", "Ferreira", "Pereira", "Cardoso"],
+                            ["Benfica", "Sporting CP", "FC Porto", "PSG"]),
+        };
+
+    static readonly string[] FallbackNations = [.. CulturePools.Keys];
+
+    public static IReadOnlyList<NewgenEntry> GenerateBatch(NewgenBatchOptions options, DateOnly gameDate)
+    {
+        int count = Math.Clamp(options.Count, 1, 500);
+        int descendantCount = (int)Math.Round(count * Math.Clamp(options.LegendDescendantPct, 0, 100) / 100.0);
+        var rng = options.Seed is { } s ? new Random(s) : new Random();
+
+        var legendsPool = string.IsNullOrWhiteSpace(options.NationFilter)
+            ? LegendCatalog.All.ToArray()
+            : LegendCatalog.All.Where(l => string.Equals(l.NationalityName, options.NationFilter, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (legendsPool.Length == 0) legendsPool = [.. LegendCatalog.All];
+
+        var list = new List<NewgenEntry>(count);
+        for (int i = 0; i < count; i++)
+        {
+            bool isDescendant = i < descendantCount;
+            var legend = isDescendant ? legendsPool[i % legendsPool.Length] : null;
+            list.Add(BuildSingleNewgen(200_000_001 + i, gameDate, options, legend, rng));
+        }
+
+        // Fisher-Yates shuffle so descendants blend organically across the database
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+        return list;
+    }
+
+    static NewgenEntry BuildSingleNewgen(int id, DateOnly gameDate, NewgenBatchOptions opt, LegendTemplate? legend, Random rng)
+    {
+        int age = rng.Next(Math.Min(opt.MinAge, opt.MaxAge), Math.Max(opt.MinAge, opt.MaxAge) + 1);
+        var dob = gameDate.AddYears(-age).AddDays(-rng.Next(0, 360));
+
+        string nation = legend?.NationalityName
+            ?? (!string.IsNullOrWhiteSpace(opt.NationFilter) ? opt.NationFilter! : FallbackNations[rng.Next(FallbackNations.Length)]);
+
+        var culture = CulturePools.TryGetValue(nation, out var cp) ? cp : CulturePools["Italy"];
+        string first = legend is not null
+            ? legend.HeirFirstNames[rng.Next(legend.HeirFirstNames.Count)]
+            : culture.First[rng.Next(culture.First.Length)];
+        string last = legend is not null
+            ? legend.LegacySurname
+            : culture.Last[rng.Next(culture.Last.Length)];
+
+        string club = legend is not null && rng.Next(100) < 70
+            ? legend.FavouredClub
+            : culture.Clubs[rng.Next(culture.Clubs.Length)];
+
+        WonderkidTier tier = legend is not null
+            ? RollDescendantTier(opt.GoldenEraDistribution, rng)
+            : RollOrganicTier(opt.GoldenEraDistribution, rng);
+
+        var spec = WonderkidTierCatalog.Get(tier);
+        short pa = (short)rng.Next(spec.PaMin, spec.PaMax + 1);
+        short ca = (short)rng.Next(spec.YouthCaMin, Math.Min(pa, spec.YouthCaMax) + 1);
+
+        PositionSlot primaryPos = legend?.PrimaryPosition ?? Enum.GetValues<PositionSlot>()[rng.Next(14)];
+        int height = legend is not null
+            ? Math.Clamp(legend.TypicalHeightCm + rng.Next(-4, 5), 163, 202)
+            : (primaryPos == PositionSlot.Goalkeeper ? rng.Next(186, 198) : rng.Next(170, 190));
+
+        var entry = new NewgenEntry
+        {
+            Id = id,
+            FirstName = first,
+            LastName = last,
+            DateOfBirth = dob,
+            HeightCm = height,
+            NationalityName = nation,
+            SuggestedClubName = club,
+            Tier = tier,
+            Ca = ca,
+            Pa = pa,
+            PrimaryPosition = primaryPos,
+            IsLegendDescendant = legend is not null,
+            ParentLegendKey = legend?.Key,
+            ParentLegendName = legend?.Name,
+            RelationshipLabelVi = legend is not null ? $"{legend.RelationPrefixVi} {legend.Name}" : null,
+            RelationshipLabelEn = legend is not null ? $"{legend.RelationPrefixEn} {legend.Name}" : null,
+            FavouredClubName = legend?.FavouredClub,
+            BackstoryVi = legend is not null
+                ? legend.BackstoryVi
+                : $"Tài năng trẻ tự đào tạo nổi bật trưởng thành từ lò {club} ({nation}).",
+            BackstoryEn = legend is not null
+                ? legend.BackstoryEn
+                : $"Homegrown academy prospect rising through the ranks at {club} ({nation}).",
+        };
+
+        // Populate positions & baseline attributes + apply WonderkidForge with optional Legend DNA
+        var tempPlayer = entry.ToPlayerEntity();
+        tempPlayer.Positions[(int)primaryPos] = 20;
+        if (legend is not null)
+        {
+            foreach (var sp in legend.SecondaryPositions)
+                tempPlayer.Positions[(int)sp] = (byte)rng.Next(14, 18);
+        }
+        else
+        {
+            foreach (Attr a in EnumCatalog.StandardPlayerAttrs)
+                tempPlayer.SetAttr(a, (byte)rng.Next(8, 13));
+            if (primaryPos == PositionSlot.Goalkeeper)
+            {
+                foreach (Attr a in EnumCatalog.GoalkeeperAttrs)
+                    tempPlayer.SetAttr(a, (byte)rng.Next(10, 14));
+            }
+        }
+
+        WonderkidForge.ApplyToPlayer(
+            tempPlayer,
+            new MakeWonderkidOptions(
+                Tier: tier,
+                LegendKey: legend?.Key,
+                KeepOriginalPositions: true,
+                ApplyTraits: legend is not null || rng.Next(100) < 55,
+                OptimizePersonality: legend is not null || tier >= WonderkidTier.B,
+                TwoFooted: false,
+                ImmediateStarterCa: false),
+            null, null, rng);
+
+        entry.Positions = tempPlayer.Positions;
+        entry.Attributes = tempPlayer.Attributes;
+        entry.Personality = tempPlayer.Personality;
+        entry.Traits = tempPlayer.Traits;
+        entry.Ca = tempPlayer.Ca;
+        entry.Pa = tempPlayer.Pa;
+        return entry;
+    }
+
+    static WonderkidTier RollDescendantTier(bool goldenEra, Random rng)
+    {
+        int r = rng.Next(100);
+        if (goldenEra)
+        {
+            return r switch
+            {
+                < 20 => WonderkidTier.SS,
+                < 55 => WonderkidTier.S,
+                < 85 => WonderkidTier.A,
+                _ => WonderkidTier.B,
+            };
+        }
+        return r switch
+        {
+            < 8 => WonderkidTier.SS,
+            < 28 => WonderkidTier.S,
+            < 62 => WonderkidTier.A,
+            < 88 => WonderkidTier.B,
+            _ => WonderkidTier.C,
+        };
+    }
+
+    static WonderkidTier RollOrganicTier(bool goldenEra, Random rng)
+    {
+        int r = rng.Next(100);
+        if (goldenEra)
+        {
+            return r switch
+            {
+                < 8 => WonderkidTier.SS,
+                < 28 => WonderkidTier.S,
+                < 60 => WonderkidTier.A,
+                < 88 => WonderkidTier.B,
+                _ => WonderkidTier.C,
+            };
+        }
+        return r switch
+        {
+            < 3 => WonderkidTier.SS,
+            < 14 => WonderkidTier.S,
+            < 38 => WonderkidTier.A,
+            < 72 => WonderkidTier.B,
+            _ => WonderkidTier.C,
+        };
+    }
+
+    /// <summary>
+    /// Maps generated Newgen entries onto youth/reserve players in the active save and writes their stats cleanly
+    /// via <see cref="TransactionLedger"/>. Prioritizes the selected club first, then matching nations/youth players.
+    /// </summary>
+    public static NewgenInjectResult InjectIntoLiveYouth(
+        IReadOnlyList<NewgenEntry> entries,
+        WorldSnapshot world,
+        int targetClubId,
+        Fm27LiveSession? liveSession = null,
+        TransactionLedger? ledger = null,
+        int maxCount = 25)
+    {
+        if (entries.Count == 0 || world.Players.Count == 0)
+            return new NewgenInjectResult(0, entries.Count, []);
+
+        var refDate = world.GameDate;
+        int limit = Math.Clamp(maxCount, 1, entries.Count);
+        var youthHosts = world.Players
+            .OrderBy(p => p.ClubId == targetClubId ? 0 : 1)
+            .ThenBy(p => p.AgeAt(refDate) <= 21 ? 0 : 1)
+            .ThenBy(p => p.Pa)
+            .ThenBy(p => p.Ca)
+            .Take(limit)
+            .ToArray();
+
+        int injected = 0;
+        var mapped = new List<string>(limit);
+        for (int i = 0; i < youthHosts.Length && i < entries.Count; i++)
+        {
+            var host = youthHosts[i];
+            var ng = entries[i];
+
+            if (liveSession is not null && ledger is not null)
+            {
+                liveSession.WritePlayerAbilities(host, ledger, ng.Ca, ng.Pa);
+                for (int s = 0; s < ng.Positions.Length; s++)
+                    liveSession.WritePlayerPosition(host, ledger, (PositionSlot)s, Math.Max((byte)1, ng.Positions[s]));
+                foreach (Attr a in Enum.GetValues<Attr>())
+                {
+                    if (ng.Attributes[(int)a] > 0)
+                        liveSession.WritePlayerField(host, ledger, a, ng.Attributes[(int)a]);
+                }
+                foreach (PersonalityTrait pt in Enum.GetValues<PersonalityTrait>())
+                {
+                    if (ng.Personality[(int)pt] > 0)
+                        liveSession.WritePlayerPersonality(host, ledger, pt, ng.Personality[(int)pt]);
+                }
+                liveSession.WritePlayerTraits(host, ledger, ng.Traits);
+            }
+            else
+            {
+                short caBefore = host.Ca;
+                short paBefore = host.Pa;
+                host.Ca = ng.Ca;
+                host.Pa = ng.Pa;
+                Array.Copy(ng.Positions, host.Positions, 14);
+                Array.Copy(ng.Attributes, host.Attributes, 54);
+                Array.Copy(ng.Personality, host.Personality, 8);
+                host.Traits = ng.Traits;
+                ledger?.Record(
+                    (ulong)Math.Max(1, host.Id),
+                    [0],
+                    [1],
+                    $"{host.DisplayName} <- DNA Newgen {ng.FullName} (CA {caBefore}->{ng.Ca}, PA {paBefore}->{ng.Pa})");
+            }
+
+            string relTag = ng.IsLegendDescendant ? $" [{ng.RelationshipLabelVi ?? ng.ParentLegendName}]" : "";
+            mapped.Add($"{host.DisplayName} ({host.ClubName}) ← {ng.FullName}{relTag}");
+            injected++;
+        }
+        return new NewgenInjectResult(injected, entries.Count, mapped);
+    }
+
+    public static string ExportFmEditorXml(IReadOnlyList<NewgenEntry> entries, DateOnly gameDate)
+    {
+        var dbChanges = new XElement("list", new XAttribute("id", "db_changes"));
+        foreach (var e in entries)
+        {
+            var rec = new XElement("record",
+                new XComment(e.IsLegendDescendant
+                    ? $"Legend Descendant: {e.FullName} | {e.RelationshipLabelEn} | Club: {e.SuggestedClubName} | Traits: {e.Traits}"
+                    : $"Newgen: {e.FullName} | Tier {e.Tier} | Club: {e.SuggestedClubName}"),
+                new XElement("unsigned", new XAttribute("id", "database_table_type"), new XAttribute("value", "1")),
+                new XElement("large", new XAttribute("id", "db_unique_id"), new XAttribute("value", e.Id.ToString(CultureInfo.InvariantCulture))),
+                new XElement("string", new XAttribute("id", "first_name"), new XAttribute("value", e.FirstName)),
+                new XElement("string", new XAttribute("id", "last_name"), new XAttribute("value", e.LastName)),
+                new XElement("string", new XAttribute("id", "nationality"), new XAttribute("value", e.NationalityName)),
+                new XElement("string", new XAttribute("id", "club_hint"), new XAttribute("value", e.SuggestedClubName)),
+                new XElement("date", new XAttribute("id", "date_of_birth"),
+                    new XAttribute("day", e.DateOfBirth.Day),
+                    new XAttribute("month", e.DateOfBirth.Month),
+                    new XAttribute("year", e.DateOfBirth.Year),
+                    new XAttribute("age", e.AgeAt(gameDate))),
+                new XElement("integer", new XAttribute("id", "height"), new XAttribute("value", e.HeightCm)),
+                new XElement("integer", new XAttribute("id", "current_ability"), new XAttribute("value", e.Ca)),
+                new XElement("integer", new XAttribute("id", "potential_ability"), new XAttribute("value", e.Pa)),
+                new XElement("string", new XAttribute("id", "primary_position"), new XAttribute("value", e.PosCode)),
+                new XElement("unsigned", new XAttribute("id", "preferred_moves_mask"), new XAttribute("value", ((ulong)e.Traits).ToString(CultureInfo.InvariantCulture))));
+
+            if (e.IsLegendDescendant)
+            {
+                rec.Add(new XElement("record", new XAttribute("id", "legend_lineage"),
+                    new XElement("string", new XAttribute("id", "legend_key"), new XAttribute("value", e.ParentLegendKey ?? "")),
+                    new XElement("string", new XAttribute("id", "legend_name"), new XAttribute("value", e.ParentLegendName ?? "")),
+                    new XElement("string", new XAttribute("id", "relationship"), new XAttribute("value", e.RelationshipLabelEn ?? "")),
+                    new XElement("string", new XAttribute("id", "favoured_club"), new XAttribute("value", e.FavouredClubName ?? "")),
+                    new XElement("string", new XAttribute("id", "backstory"), new XAttribute("value", e.BackstoryEn))));
+            }
+
+            dbChanges.Add(rec);
+        }
+
+        var root = new XElement("record",
+            new XElement("string", new XAttribute("id", "generator"), new XAttribute("value", "ShinryoFM27-Origin Newgen Legacy Studio")),
+            new XElement("integer", new XAttribute("id", "version"), new XAttribute("value", "1")),
+            dbChanges);
+
+        var doc = new XDocument(new XDeclaration("1.0", "utf-8", null), root);
+        return doc.ToString();
+    }
+
+    public static string ExportJson(IReadOnlyList<NewgenEntry> entries, DateOnly gameDate)
+    {
+        var arr = new JsonArray();
+        foreach (var e in entries)
+        {
+            arr.Add((JsonNode)SerializeEntry(e, gameDate));
+        }
+        return new JsonObject
+        {
+            ["exportedAt"] = DateTimeOffset.UtcNow.ToString("O"),
+            ["total"] = entries.Count,
+            ["legendDescendants"] = entries.Count(x => x.IsLegendDescendant),
+            ["newgens"] = arr,
+        }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    internal static JsonObject SerializeEntry(NewgenEntry e, DateOnly? refDate = null)
+    {
+        var posArr = new JsonArray();
+        foreach (byte b in e.Positions) posArr.Add((JsonNode)JsonValue.Create((int)b)!);
+        var attrArr = new JsonArray();
+        foreach (byte b in e.Attributes) attrArr.Add((JsonNode)JsonValue.Create((int)b)!);
+        var persArr = new JsonArray();
+        foreach (byte b in e.Personality) persArr.Add((JsonNode)JsonValue.Create((int)b)!);
+
+        var obj = new JsonObject
+        {
+            ["id"] = e.Id,
+            ["firstName"] = e.FirstName,
+            ["lastName"] = e.LastName,
+            ["dob"] = e.DateOfBirth.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["heightCm"] = e.HeightCm,
+            ["nation"] = e.NationalityName,
+            ["club"] = e.SuggestedClubName,
+            ["tier"] = e.Tier.ToString(),
+            ["ca"] = e.Ca,
+            ["pa"] = e.Pa,
+            ["primaryPos"] = (int)e.PrimaryPosition,
+            ["positions"] = posArr,
+            ["attributes"] = attrArr,
+            ["personality"] = persArr,
+            ["traitsMask"] = ((ulong)e.Traits).ToString(CultureInfo.InvariantCulture),
+            ["isLegendDescendant"] = e.IsLegendDescendant,
+            ["parentLegendKey"] = e.ParentLegendKey ?? "",
+            ["parentLegendName"] = e.ParentLegendName ?? "",
+            ["relationshipVi"] = e.RelationshipLabelVi ?? "",
+            ["relationshipEn"] = e.RelationshipLabelEn ?? "",
+            ["favouredClub"] = e.FavouredClubName ?? "",
+            ["backstoryVi"] = e.BackstoryVi,
+            ["backstoryEn"] = e.BackstoryEn,
+        };
+        if (refDate is { } d) obj["age"] = e.AgeAt(d);
+        return obj;
+    }
+
+    internal static NewgenEntry? DeserializeEntry(JsonObject o)
+    {
+        try
+        {
+            var e = new NewgenEntry
+            {
+                Id = o["id"]?.GetValue<int>() ?? 0,
+                FirstName = o["firstName"]?.GetValue<string>() ?? "",
+                LastName = o["lastName"]?.GetValue<string>() ?? "",
+                DateOfBirth = DateOnly.TryParse(o["dob"]?.GetValue<string>(), out var dt) ? dt : new DateOnly(2009, 5, 1),
+                HeightCm = o["heightCm"]?.GetValue<int>() ?? 180,
+                NationalityName = o["nation"]?.GetValue<string>() ?? "",
+                SuggestedClubName = o["club"]?.GetValue<string>() ?? "",
+                Tier = Enum.TryParse<WonderkidTier>(o["tier"]?.GetValue<string>(), out var t) ? t : WonderkidTier.B,
+                Ca = (short)(o["ca"]?.GetValue<int>() ?? 100),
+                Pa = (short)(o["pa"]?.GetValue<int>() ?? 150),
+                PrimaryPosition = (PositionSlot)(o["primaryPos"]?.GetValue<int>() ?? 8),
+                IsLegendDescendant = o["isLegendDescendant"]?.GetValue<bool>() ?? false,
+                ParentLegendKey = o["parentLegendKey"]?.GetValue<string>() is { Length: > 0 } pk ? pk : null,
+                ParentLegendName = o["parentLegendName"]?.GetValue<string>() is { Length: > 0 } pn ? pn : null,
+                RelationshipLabelVi = o["relationshipVi"]?.GetValue<string>() is { Length: > 0 } rv ? rv : null,
+                RelationshipLabelEn = o["relationshipEn"]?.GetValue<string>() is { Length: > 0 } re ? re : null,
+                FavouredClubName = o["favouredClub"]?.GetValue<string>() is { Length: > 0 } fc ? fc : null,
+                BackstoryVi = o["backstoryVi"]?.GetValue<string>() ?? "",
+                BackstoryEn = o["backstoryEn"]?.GetValue<string>() ?? "",
+            };
+            if (ulong.TryParse(o["traitsMask"]?.GetValue<string>(), out ulong mask)) e.Traits = (TraitFlag)mask;
+            var posArr = (o["positions"] as JsonArray ?? []).ToArray();
+            for (int i = 0; i < Math.Min(14, posArr.Length); i++) e.Positions[i] = (byte)(posArr[i]?.GetValue<int>() ?? 1);
+            var attrArr = (o["attributes"] as JsonArray ?? []).ToArray();
+            for (int i = 0; i < Math.Min(54, attrArr.Length); i++) e.Attributes[i] = (byte)(attrArr[i]?.GetValue<int>() ?? 10);
+            var persArr = (o["personality"] as JsonArray ?? []).ToArray();
+            for (int i = 0; i < Math.Min(8, persArr.Length); i++) e.Personality[i] = (byte)(persArr[i]?.GetValue<int>() ?? 10);
+            return e;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>Persistent local store for the user's generated Newgen & Legend Descendant database.</summary>
+public sealed class NewgenDatabaseVault
+{
+    readonly string _filePath;
+    readonly object _gate = new();
+
+    public NewgenDatabaseVault(string? filePath = null)
+    {
+        _filePath = filePath ?? OriginPaths.File("newgen-database.json");
+    }
+
+    public IReadOnlyList<NewgenEntry> LoadAll()
+    {
+        lock (_gate)
+        {
+            try
+            {
+                if (!File.Exists(_filePath)) return [];
+                var obj = JsonNode.Parse(File.ReadAllText(_filePath, Encoding.UTF8))?.AsObject();
+                var list = new List<NewgenEntry>();
+                foreach (var node in (obj?["newgens"] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    if (NewgenDatabaseGenerator.DeserializeEntry(node) is { } e)
+                        list.Add(e);
+                }
+                return list;
+            }
+            catch
+            {
+                return [];
+            }
+        }
+    }
+
+    public void ReplaceAll(IEnumerable<NewgenEntry> entries)
+    {
+        lock (_gate)
+        {
+            if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+            var arr = new JsonArray();
+            foreach (var e in entries)
+                arr.Add((JsonNode)NewgenDatabaseGenerator.SerializeEntry(e));
+            File.WriteAllText(_filePath, new JsonObject { ["newgens"] = arr }.ToJsonString(), Encoding.UTF8);
+        }
+    }
+}

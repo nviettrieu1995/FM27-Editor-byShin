@@ -83,6 +83,9 @@ public static class OriginTheme
         app.Resources["DataGridRowSelectedHoveredBackgroundBrush"] = RowSelectedBg;
         app.Resources["DataGridRowSelectedHoveredUnfocusedBackgroundBrush"] = RowSelectedBg;
         app.Resources["DataGridRowHoveredBackgroundBrush"] = new SolidColorBrush(hoverColor);
+        app.Resources["SystemControlHighlightListAccentLowBrush"] = RowSelectedBg;
+        app.Resources["SystemControlHighlightListAccentMediumBrush"] = RowSelectedBg;
+        app.Resources["SystemControlHighlightListAccentHighBrush"] = RowSelectedBg;
         app.Resources["DataGridCellFocusVisualPrimaryBrush"] = Brushes.Transparent;
         app.Resources["DataGridCellFocusVisualSecondaryBrush"] = Brushes.Transparent;
     }

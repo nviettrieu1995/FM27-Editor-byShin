@@ -299,6 +299,30 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "23-world-nations.png"));
 
+            // Render Regen Lab (section 6): Golden Generation + Newgen Descendant DB
+            shell.SelectSection(6);
+            ForceLayout(shell);
+            var regenView = shell.GetVisualDescendants().OfType<RegenLabView>().First();
+            var forgeGgBtn = regenView.GetVisualDescendants().OfType<Button>().First(b => (b.Content?.ToString() ?? "").Contains("Thế hệ Vàng") || (b.Content?.ToString() ?? "").Contains("Golden Generation"));
+            forgeGgBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "26-regen-golden-gen.png"));
+
+            regenView.SelectTab(2);
+            ForceLayout(shell);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "27-regen-newgen-db.png"));
+
+            // Render MakeWonderkidDialog (Tier C-SS + 28 Legends)
+            var wkDlg = new MakeWonderkidDialog(shell.State, pulisic);
+            wkDlg.Show();
+            ForceLayout(wkDlg);
+            Assert.Contains(wkDlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Pirlo") || (t.Text ?? "").Contains("Traits"));
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(wkDlg, Path.Combine(previewDir, "28-make-wonderkid-dialog.png"));
+            wkDlg.Close();
+
             shell.Close();
             HeadlessDispatcher.Pump();
         });

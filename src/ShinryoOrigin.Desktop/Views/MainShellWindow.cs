@@ -58,6 +58,7 @@ public sealed class MainShellWindow : Window
     TacticsRatingView? _tacticsView;
     ScoutingHubView? _scoutingView;
     LiveToolsView? _liveToolsView;
+    RegenLabView? _regenLabView;
 
     public MainShellWindow() : this(new WorkspaceState(), suppressAutoOnboarding: false, autoConnectLive: true) { }
 
@@ -153,6 +154,7 @@ public sealed class MainShellWindow : Window
                 case Key.D4: if (State.World.Players.Count > 0) EnterSection(3); e.Handled = true; break;
                 case Key.D5: if (State.World.Players.Count > 0) EnterSection(4); e.Handled = true; break;
                 case Key.D6: SelectSection(5); e.Handled = true; break;
+                case Key.D7: if (State.World.Players.Count > 0) EnterSection(6); e.Handled = true; break;
             }
         };
     }
@@ -185,7 +187,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.3.0", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.4.0", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -406,6 +408,7 @@ public sealed class MainShellWindow : Window
         _tacticsView = new TacticsRatingView(State, OpenPlayerProfile);
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
         _liveToolsView = new LiveToolsView(State);
+        _regenLabView = new RegenLabView(State, OpenPlayerProfile);
 
         _railPanel.Children.Clear();
         _navButtons.Clear();
@@ -465,6 +468,7 @@ public sealed class MainShellWindow : Window
         AddNav("Squad Builder", "Xếp đội hình", 2, "M3,3H21V21H3V3M5,5V19H19V5H5M12,7A2,2 0 0,1 14,9A2,2 0 0,1 12,11A2,2 0 0,1 10,9A2,2 0 0,1 12,7M7,14A2,2 0 0,1 9,16A2,2 0 0,1 7,18A2,2 0 0,1 5,16A2,2 0 0,1 7,14M17,14A2,2 0 0,1 19,16A2,2 0 0,1 17,18A2,2 0 0,1 15,16A2,2 0 0,1 17,14Z");
         AddNav("Tactics & Data Hub", "Đánh giá chiến thuật", 3, "M3,13H7V21H3V13M10,7H14V21H10V7M17,2H21V21H17V2Z");
         AddNav("Scouting Hub", "Tuyển trạch", 4, "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15Z");
+        AddNav("Regen & Wonderkids", "Lò Đào tạo & Regen", 6, "M12,2L14.8,8.5L22,9.3L16.5,14L18.2,21L12,17.3L5.8,21L7.5,14L2,9.3L9.2,8.5L12,2Z");
 
         AddSectionHeader("Live Tools", "Kết nối & Tiện ích");
         AddNav("Live Tools", "Công cụ Live", 5, "M7,2V13H10V22L17,10H13L17,2H7Z");
@@ -489,7 +493,7 @@ public sealed class MainShellWindow : Window
     public void SelectSection(int index)
     {
         _activePlayerId = null;
-        _activeSectionIdx = Math.Clamp(index, 0, 5);
+        _activeSectionIdx = Math.Clamp(index, 0, 6);
         bool showProgressiveLaunch = !IsShowingWorkspaceContent && _activeSectionIdx != 5;
         _sectionHost.Content = showProgressiveLaunch
             ? BuildProgressiveLaunchView()
@@ -500,6 +504,7 @@ public sealed class MainShellWindow : Window
                 2 => _squadBuilderView,
                 3 => _tacticsView,
                 4 => _scoutingView,
+                6 => _regenLabView,
                 _ => _liveToolsView,
             };
 
@@ -1058,7 +1063,7 @@ public sealed class MainShellWindow : Window
             ("Ctrl + K", Loc.T("Open unified Players & Clubs Command Palette", "Mở Command Palette tìm nhanh Cầu thủ & CLB")),
             ("Ctrl + S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
             ("Ctrl + Z / Y", Loc.T("Undo / Redo the last memory patch", "Hoàn tác / Làm lại thay đổi gần nhất")),
-            ("Ctrl + 1 – 6", Loc.T("Switch between workspace sections", "Chuyển nhanh giữa 6 phân khu làm việc")),
+            ("Ctrl + 1 – 7", Loc.T("Switch between workspace sections", "Chuyển nhanh giữa 7 phân khu làm việc")),
             ("F1", Loc.T("Open this Keyboard Shortcuts & App Info guide", "Mở bảng phím tắt & thông tin ứng dụng")),
         };
         var rows = new StackPanel { Spacing = 8 };
@@ -1074,7 +1079,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.3.0", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.4.0", new StackPanel
         {
             Spacing = 6,
             Children =

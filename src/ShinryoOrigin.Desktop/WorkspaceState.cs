@@ -1,3 +1,4 @@
+using ShinryoOrigin.Analytics.Regen;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Tactics;
 using ShinryoOrigin.Core.Domain;
@@ -15,6 +16,7 @@ public sealed class WorkspaceState : IDisposable
     public FreezeRegistry Freezes { get; } = new();
     public TacticVault TacticVault { get; } = new();
     public ShortlistVault ShortlistVault { get; } = new();
+    public NewgenDatabaseVault NewgenVault { get; } = new();
     public UserPreferences Preferences { get; } = UserPreferences.Load();
 
     public string SelectedFormationName { get; set; } = "4-2-3-1";

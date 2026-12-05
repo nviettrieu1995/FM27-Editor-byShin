@@ -404,6 +404,21 @@ public sealed class PlayerProfileEditorView : UserControl
             BuildUi();
         };
 
+        var makeWkBtn = new Button { Content = Loc.T("Make Wonderkid…", "Biến thành Wonderkid…"), Height = 30 };
+        makeWkBtn.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var dlg = new MakeWonderkidDialog(_state, _player);
+            await dlg.ShowDialog(owner);
+            if (dlg.AppliedResult is { } res)
+            {
+                BuildUi();
+                _statusLabel.Text = Loc.T(
+                    $"Applied Wonderkid Tier {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.",
+                    $"Đã nâng cấp Wonderkid Hạng {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.");
+            }
+        };
+
         var addShortlistBtn = new Button { Content = Loc.T("+ Add to Shortlist", "+ Thêm vào Shortlist"), Height = 30 };
         addShortlistBtn.Click += (_, _) =>
         {
@@ -2236,12 +2251,12 @@ public sealed class PlayerProfileEditorView : UserControl
 
         var heroActions = new WrapPanel
         {
-            MaxWidth = 365,
+            MaxWidth = 390,
             ItemSpacing = 6,
             LineSpacing = 6,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { healBtn, maxPotBtn, freezeBtn, compareVsBtn, addShortlistBtn },
+            Children = { healBtn, maxPotBtn, makeWkBtn, freezeBtn, compareVsBtn, addShortlistBtn },
         };
         Grid.SetColumn(heroActions, 2);
         heroGrid.Children.Add(heroActions);
