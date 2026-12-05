@@ -646,4 +646,45 @@ public class MemoryEngineTests
         Assert.Equal((ulong)nextMessi, ram.ReadUInt64(p2Sub + 0xC0UL));
         Assert.Equal(0UL, ram.ReadUInt64(p2Base + 0x348UL));
     }
+
+    [Fact]
+    public void TryDecodePackedDateRejectsInvalidBytesAndSelfHealingGameDateFixesStaleRva()
+    {
+        // 1. Invalid raw packed date bytes must be rejected instead of falling back to 2026-01-01
+        Assert.False(SiBinaryCodec.TryDecodePackedDate(0u, out _));
+        Assert.False(SiBinaryCodec.TryDecodePackedDate(0x07EA0000u, out _)); // day = 0
+        Assert.False(SiBinaryCodec.TryDecodePackedDate(0x07EA016Eu, out _)); // day = 366 in non-leap 2026
+        Assert.True(SiBinaryCodec.TryDecodePackedDate(0x076C0001u, out var sentinel1900));
+        Assert.Equal(new DateOnly(1900, 1, 1), sentinel1900);
+
+        // 2. TryReadLiveGameDate returns null when DirectGameDateRva holds 0 or 1900-01-01 sentinel
+        const ulong ModBase = 0x7FF6_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(ModBase, 0x200000, 0x77778888u);
+        ram.AllocateRegion(ModBase + 0x1000UL, 0x200);
+        ram.WriteUInt32(ModBase + 0x1000UL, 0u);
+        ram.WriteUInt32(ModBase + 0x1004UL, 0x076C0001u);
+
+        var cat = Fm27BuildCatalog.Parse(SyntheticProfileJson.Replace("\"gameDateRva\": \"0x1000\"", "\"gameDateRva\": \"0x0\", \"directGameDateRva\": \"0x1000\""));
+        using var session = new Fm27LiveSession(ram, cat, cat.Builds[0]);
+        Assert.Null(session.TryReadLiveGameDate());
+
+        ram.WriteUInt32(ModBase + 0x1000UL, SiBinaryCodec.EncodePackedDate(new DateOnly(1900, 1, 1)));
+        Assert.Null(session.TryReadLiveGameDate());
+
+        ram.WriteUInt32(ModBase + 0x1000UL, SiBinaryCodec.EncodePackedDate(new DateOnly(2029, 4, 28)));
+        Assert.Equal(new DateOnly(2029, 4, 28), session.TryReadLiveGameDate());
+
+        // 3. Clustered contract date outlier rejection + Joshua Abe age at 28/04/2029
+        var counts = new Dictionary<DateOnly, int>
+        {
+            [new DateOnly(2031, 7, 1)] = 1,   // future arranged transfer outlier
+            [new DateOnly(2029, 4, 28)] = 2,
+            [new DateOnly(2029, 4, 27)] = 18,
+            [new DateOnly(2029, 4, 26)] = 55,
+        };
+        Assert.Equal(new DateOnly(2029, 4, 28), Fm27LiveSession.ComputeClusteredLatestDate(counts));
+
+        var joshuaAbe = new PlayerEntity { Id = 1, FirstName = "Joshua", LastName = "Abe", DateOfBirth = new DateOnly(2010, 7, 17) };
+        Assert.Equal(18, joshuaAbe.AgeAt(new DateOnly(2029, 4, 28)));
+    }
 }

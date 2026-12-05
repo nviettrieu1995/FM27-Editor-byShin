@@ -357,6 +357,8 @@ public sealed class Fm27BuildCatalog
         return new Fm27BuildCatalog(abi, builds);
     }
 
+    internal static bool TryParseHex(string? raw, out uint value) => HexStr(raw, out value);
+
     static bool HexStr(string? raw, out uint value)
     {
         value = 0;

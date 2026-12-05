@@ -113,15 +113,27 @@ public static class MemoryChannelExtensions
 /// <summary>Sports Interactive binary string and date codecs used by FM27 x64 objects.</summary>
 public static class SiBinaryCodec
 {
-    public static DateOnly DecodePackedDate(uint raw)
+    public static bool TryDecodePackedDate(uint raw, out DateOnly date)
     {
         ushort day = (ushort)(raw & 0xFFFF);
         short year = (short)((raw >> 16) & 0xFFFF);
-        if (year is < 1900 or > 2200 || day is < 1 or > 366)
-            return new DateOnly(2026, 1, 1);
+        if (year is < 1900 or > 2200 || day < 1)
+        {
+            date = default;
+            return false;
+        }
         int maxDays = DateTime.IsLeapYear(year) ? 366 : 365;
-        return new DateOnly(year, 1, 1).AddDays(Math.Min((int)day, maxDays) - 1);
+        if (day > maxDays)
+        {
+            date = default;
+            return false;
+        }
+        date = new DateOnly(year, 1, 1).AddDays(day - 1);
+        return true;
     }
+
+    public static DateOnly DecodePackedDate(uint raw) =>
+        TryDecodePackedDate(raw, out var d) ? d : new DateOnly(2026, 1, 1);
 
     public static uint EncodePackedDate(DateOnly date)
     {

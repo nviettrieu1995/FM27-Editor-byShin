@@ -715,6 +715,7 @@ public static class Fm27AutoCalibrator
 
         // 3. CONTRACT & TEAM
         uint contractTeamOff = 0;
+        uint contractExpOff = 0;
         if (contractPtrSubOff > 0 && contractVt is not null && teamVt is not null)
         {
             var contracts = new List<byte[]>();
@@ -731,6 +732,7 @@ public static class Fm27AutoCalibrator
                 contractTeamOff = FindPointerToVtableInBufs(mem, contracts, 0x08, 0x40, teamVt.VtableAddress);
                 uint wageOff = FindWageOffset(contracts);
                 uint expOff = FindPackedDateOffset(contracts, 0x20, 0x70, 2025, 2038);
+                contractExpOff = expOff;
                 uint squadNumOff = FindContractSquadNumberOffset(contracts, expOff);
                 cNode["owner"] = "0x8";
                 cNode["team"] = $"0x{contractTeamOff:X}";
@@ -886,29 +888,87 @@ public static class Fm27AutoCalibrator
             }
         }
 
-        // 9. Direct GameDate near PERSON table RVA in writable data
-        uint personTblRva = tables["PERSON"].RootRva;
-        foreach (var sec in sections.Where(Fm27RuntimeScanner.IsWritableDataSection))
+        // 9. Direct GameDate in the writable data section anchored by active contract start dates
+        DateOnly? contractAnchor = null;
+        if (contractPtrSubOff > 0 && contractVt is not null && contractExpOff >= 4)
         {
-            if (personTblRva < sec.VirtualAddress || personTblRva >= sec.VirtualAddress + sec.VirtualSize) continue;
-            uint winStart = personTblRva > sec.VirtualAddress + 0x10000 ? personTblRva - 0x10000 : sec.VirtualAddress;
-            uint winLen = Math.Min(0x20000u, sec.VirtualAddress + sec.VirtualSize - winStart);
-            byte[] wbuf = new byte[winLen];
-            if (!mem.TryReadBytes(mem.ModuleBase + winStart, wbuf)) break;
-            uint bestDateRva = 0;
-            for (int off = 0; off + 4 <= wbuf.Length; off += 4)
+            var startCounts = new Dictionary<DateOnly, int>();
+            int checkedContracts = 0;
+            byte[] cSmall = new byte[contractExpOff];
+            foreach (ulong sub in personSamples.Take(3000))
             {
-                ushort d = BinaryPrimitives.ReadUInt16LittleEndian(wbuf.AsSpan(off, 2));
-                ushort y = BinaryPrimitives.ReadUInt16LittleEndian(wbuf.AsSpan(off + 2, 2));
-                if (y is >= 2026 and <= 2036 && d is >= 1 and <= 366)
+                ulong cPtr = mem.ReadUInt64(sub + contractPtrSubOff);
+                if (cPtr < 0x1_0000_0000UL || cPtr > 0x7FFF_FFFF_FFFFUL) continue;
+                if (mem.ReadUInt64(cPtr) != contractVt.VtableAddress) continue;
+                if (!mem.TryReadBytes(cPtr, cSmall)) continue;
+                uint rawStart = BinaryPrimitives.ReadUInt32LittleEndian(cSmall.AsSpan((int)contractExpOff - 4, 4));
+                if (SiBinaryCodec.TryDecodePackedDate(rawStart, out var ds) && ds.Year is >= 2025 and <= 2060)
+                    startCounts[ds] = startCounts.GetValueOrDefault(ds) + 1;
+                if (++checkedContracts >= 1500) break;
+            }
+            contractAnchor = Fm27LiveSession.ComputeClusteredLatestDate(startCounts);
+        }
+
+        uint personTblRva = tables["PERSON"].RootRva;
+        var (bestDateRva, _) = FindBestDirectGameDateRva(mem, sections, personTblRva, contractAnchor);
+        return bestDateRva;
+    }
+
+    /// <summary>Clean-room search for the live packed GameDate static field inside writable PE data sections.</summary>
+    public static (uint Rva, DateOnly Date) FindBestDirectGameDateRva(
+        IMemoryChannel mem,
+        IReadOnlyList<PeSectionInfo> sections,
+        uint personTableRva,
+        DateOnly? anchorDate)
+    {
+        var targetSecs = sections
+            .Where(s => Fm27RuntimeScanner.IsWritableDataSection(s)
+                        && (personTableRva == 0 || (personTableRva >= s.VirtualAddress && personTableRva < s.VirtualAddress + s.VirtualSize)))
+            .ToArray();
+        if (targetSecs.Length == 0)
+            targetSecs = sections.Where(Fm27RuntimeScanner.IsWritableDataSection).ToArray();
+
+        uint bestRva = 0;
+        DateOnly bestDate = default;
+        double bestScore = double.NegativeInfinity;
+
+        foreach (var sec in targetSecs)
+        {
+            byte[] buf = Fm27RuntimeScanner.ReadSectionBytes(mem, sec, 0x0400_0000u);
+            for (int off = 0; off + 4 <= buf.Length; off += 4)
+            {
+                uint raw = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(off, 4));
+                if (!SiBinaryCodec.TryDecodePackedDate(raw, out var cand) || cand.Year is < 2025 or > 2060)
+                    continue;
+
+                bool has1900Sentinel = off >= 4 && BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(off - 4, 4)) == 0x076C0001u;
+                double score;
+                if (anchorDate is { } anchor)
                 {
-                    bestDateRva = winStart + (uint)off;
-                    break;
+                    int deltaDays = cand.DayNumber - anchor.DayNumber;
+                    if (deltaDays < -7 || deltaDays > 120) continue;
+                    score = 200.0 - Math.Abs(deltaDays) * 2.0 + (deltaDays >= 0 ? 50.0 : -40.0);
+                    if (has1900Sentinel) score += 35.0;
+                    if (cand.Month == 1 && cand.Day == 1 && Math.Abs(deltaDays) > 2) score -= 20.0;
+                }
+                else
+                {
+                    if (cand.Year > 2040) continue;
+                    score = (cand.Year - 2024) * 20.0 + cand.DayOfYear * 0.05;
+                    if (has1900Sentinel) score += 35.0;
+                    if (cand.Month == 1 && cand.Day == 1) score -= 25.0;
+                }
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestRva = sec.VirtualAddress + (uint)off;
+                    bestDate = cand;
                 }
             }
-            if (bestDateRva > 0) return bestDateRva;
         }
-        return 0;
+
+        return (bestRva, bestDate);
     }
 
     static uint FindUidOffset(IReadOnlyList<ReadOnlyMemory<byte>> slices)

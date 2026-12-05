@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ShinryoOrigin.Core.Domain;
+using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Core.Memory;
 
@@ -25,6 +28,8 @@ public sealed class Fm27ProfileMissingException : InvalidOperationException
 /// <summary>Clean-room reader & live patcher for FM27 Win64 process memory using <see cref="Fm27BuildCatalog"/>.</summary>
 public sealed class Fm27LiveSession : IDisposable
 {
+    uint _resolvedDirectGameDateRva;
+
     public IMemoryChannel Memory { get; }
     public Fm27BuildCatalog Catalog { get; }
     public Fm27BuildProfile Build { get; }
@@ -35,6 +40,7 @@ public sealed class Fm27LiveSession : IDisposable
         Memory = memory;
         Catalog = catalog;
         Build = build;
+        _resolvedDirectGameDateRva = build.DirectGameDateRva;
     }
 
     public static Fm27LiveSession ConnectWindowsLive(bool autoCalibrate = true)
@@ -136,8 +142,10 @@ public sealed class Fm27LiveSession : IDisposable
 
         int scale = Math.Max(1, Abi.PlayerAttributeScale);
         var rawPersons = ReadDatabaseTablePointers(Build.PersonTableRva, vecOff, 250000);
-        var clubWageTotals = new Dictionary<int, long>(4096);
+        var contractWageTotals = new Dictionary<int, long>(4096);
+        var clubWageTotals = contractWageTotals;
         var clubPlayerCounts = new Dictionary<int, int>(4096);
+        var contractStartCounts = new Dictionary<DateOnly, int>();
         var contractBuf = new byte[0x80];
         var vtableBuf = new byte[8];
         ulong userFirstTeamAddr = 0;
@@ -211,19 +219,23 @@ public sealed class Fm27LiveSession : IDisposable
 
                     if (expOff > 0 && expOff + 4 <= (uint)contractBuf.Length)
                     {
-                        expiry = SiBinaryCodec.DecodePackedDate(BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)expOff, 4)));
+                        uint rawExp = BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)expOff, 4));
+                        if (SiBinaryCodec.TryDecodePackedDate(rawExp, out var dExp))
+                            expiry = dExp;
                         if (expOff >= 4)
                         {
                             uint rawStart = BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)expOff - 4, 4));
-                            var dStart = SiBinaryCodec.DecodePackedDate(rawStart);
-                            if (dStart.Year is >= 1990 and <= 2060 && rawStart != 0)
+                            if (SiBinaryCodec.TryDecodePackedDate(rawStart, out var dStart) && dStart.Year is >= 1990 and <= 2060)
+                            {
                                 started = dStart;
+                                if (dStart.Year is >= 2025 and <= 2100)
+                                    contractStartCounts[dStart] = contractStartCounts.GetValueOrDefault(dStart) + 1;
+                            }
                         }
                         if (expOff + 8 <= (uint)contractBuf.Length)
                         {
                             uint rawJoined = BinaryPrimitives.ReadUInt32LittleEndian(contractBuf.AsSpan((int)expOff + 4, 4));
-                            var dJoined = SiBinaryCodec.DecodePackedDate(rawJoined);
-                            if (dJoined.Year is >= 1990 and <= 2060 && rawJoined != 0)
+                            if (SiBinaryCodec.TryDecodePackedDate(rawJoined, out var dJoined) && dJoined.Year is >= 1990 and <= 2060)
                                 joined = dJoined;
                         }
                         if (expOff + 0x0E <= (uint)contractBuf.Length)
@@ -417,6 +429,29 @@ public sealed class Fm27LiveSession : IDisposable
         {
             ReadUserActiveTactic(userFirstTeamAddr, snapshot);
             ReadNextUserFixture(userFirstTeamAddr, teamMap, snapshot);
+        }
+
+        // Cross-validate & self-heal live GameDate against active contract start timeline
+        DateOnly? latestActiveDate = ComputeClusteredLatestDate(contractStartCounts);
+        DateOnly? liveDate = TryReadLiveGameDate();
+        if (latestActiveDate is { } anchor && (liveDate is null || liveDate < anchor.AddDays(-7) || liveDate > anchor.AddYears(2)))
+        {
+            var sections = Fm27RuntimeScanner.ReadPeSections(Memory);
+            var (healedRva, healedDate) = Fm27AutoCalibrator.FindBestDirectGameDateRva(Memory, sections, Build.PersonTableRva, anchor);
+            if (healedRva != 0 && healedDate >= anchor.AddDays(-7))
+            {
+                _resolvedDirectGameDateRva = healedRva;
+                snapshot.GameDate = healedDate;
+                TryPersistHealedDirectGameDateRva(healedRva);
+            }
+            else
+            {
+                snapshot.GameDate = anchor;
+            }
+        }
+        else if (liveDate is { } validLive)
+        {
+            snapshot.GameDate = validLive;
         }
 
         return snapshot;
@@ -1221,15 +1256,64 @@ public sealed class Fm27LiveSession : IDisposable
         return snapshot;
     }
 
+    public static DateOnly? ComputeClusteredLatestDate(IReadOnlyDictionary<DateOnly, int> dateCounts)
+    {
+        if (dateCounts.Count == 0) return null;
+        var ordered = dateCounts
+            .Where(kv => kv.Key.Year is >= 2025 and <= 2100 && kv.Value > 0)
+            .OrderByDescending(kv => kv.Key)
+            .ToArray();
+        if (ordered.Length == 0) return null;
+
+        int total = ordered.Sum(kv => kv.Value);
+        if (total < 3) return ordered[0].Key;
+
+        foreach (var cand in ordered)
+        {
+            var minWin = cand.Key.AddDays(-21);
+            int windowCount = ordered.Where(x => x.Key >= minWin && x.Key <= cand.Key).Sum(x => x.Value);
+            if (windowCount >= 3)
+                return cand.Key;
+        }
+        return ordered[0].Key;
+    }
+
+    void TryPersistHealedDirectGameDateRva(uint healedRva)
+    {
+        try
+        {
+            string path = Fm27RuntimeScanner.UserProfilePath;
+            if (!File.Exists(path)) return;
+            var root = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8))?.AsObject();
+            if (root?["builds"] is not JsonArray builds) return;
+            bool updated = false;
+            foreach (var b in builds.OfType<JsonObject>())
+            {
+                string peStr = b["peTimestamp"]?.GetValue<string>() ?? "";
+                if (Fm27BuildCatalog.TryParseHex(peStr, out uint pe) && pe == Memory.PeTimestamp)
+                {
+                    b["directGameDateRva"] = $"0x{healedRva:X}";
+                    updated = true;
+                }
+            }
+            if (updated)
+                OriginPaths.WriteTextAtomic(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
+        }
+        catch
+        {
+            // Never fail snapshot load due to profile persistence error
+        }
+    }
+
     public DateOnly? TryReadLiveGameDate()
     {
         try
         {
-            if (Build.DirectGameDateRva != 0)
+            uint directRva = _resolvedDirectGameDateRva != 0 ? _resolvedDirectGameDateRva : Build.DirectGameDateRva;
+            if (directRva != 0)
             {
-                uint rawDirect = Memory.ReadUInt32(Memory.ModuleBase + Build.DirectGameDateRva);
-                var decodedDirect = SiBinaryCodec.DecodePackedDate(rawDirect);
-                if (decodedDirect.Year is >= 2024 and <= 2100)
+                uint rawDirect = Memory.ReadUInt32(Memory.ModuleBase + directRva);
+                if (SiBinaryCodec.TryDecodePackedDate(rawDirect, out var decodedDirect) && decodedDirect.Year is >= 2024 and <= 2100)
                     return decodedDirect;
             }
             if (Build.GameDateRva != 0)
@@ -1237,8 +1321,8 @@ public sealed class Fm27LiveSession : IDisposable
                 ulong mgr = Memory.ReadUInt64(Memory.ModuleBase + Build.GameDateRva);
                 if (mgr >= 0x10000)
                 {
-                    var decoded = SiBinaryCodec.DecodePackedDate(Memory.ReadUInt32(mgr + Abi.GameDateOffset));
-                    if (decoded.Year is >= 2024 and <= 2100)
+                    uint rawMgr = Memory.ReadUInt32(mgr + Abi.GameDateOffset);
+                    if (SiBinaryCodec.TryDecodePackedDate(rawMgr, out var decoded) && decoded.Year is >= 2024 and <= 2100)
                         return decoded;
                 }
             }
