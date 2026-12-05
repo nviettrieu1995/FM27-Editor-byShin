@@ -20,7 +20,15 @@ if (-not $SkipTests) {
 }
 
 $outDir = Join-Path $repoRoot 'dist\ShinryoFM27-Origin'
-if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+if (Test-Path $outDir) {
+    try {
+        Remove-Item -Recurse -Force $outDir -ErrorAction Stop
+    } catch {
+        $outDir = Join-Path $repoRoot "dist\ShinryoFM27-Origin-v$Version"
+        Write-Warning "dist\ShinryoFM27-Origin is currently locked by a running instance; publishing to $outDir instead."
+        if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+    }
+}
 
 & $dotnet publish "$repoRoot\src\ShinryoOrigin.Desktop\ShinryoOrigin.Desktop.csproj" `
     -c Release `

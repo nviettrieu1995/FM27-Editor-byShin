@@ -78,7 +78,7 @@ public class DesktopUiTests
 
         HeadlessDispatcher.Run(() =>
         {
-            var shell = new MainShellWindow();
+            var shell = new MainShellWindow(new WorkspaceState(), suppressAutoOnboarding: true);
             shell.Width = 1480;
             shell.Height = 920;
             shell.Show();
@@ -284,7 +284,7 @@ public class DesktopUiTests
             lightState.Preferences.Language = UiLanguage.English;
             lightState.Preferences.Theme = UiThemeMode.Light;
 
-            var shell = new MainShellWindow(lightState);
+            var shell = new MainShellWindow(lightState, suppressAutoOnboarding: true);
             Assert.False(Loc.IsVi);
             Assert.False(OriginTheme.IsDark);
             Assert.Equal(Avalonia.Media.Color.Parse("#0284C7"), OriginTheme.AccentCyan.Color);
@@ -362,6 +362,35 @@ public class DesktopUiTests
             MediaAssetResolver.SetCustomDirectory(null);
             if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void OnboardingDialogRendersBothStepsCleanly()
+    {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            var state = new WorkspaceState();
+            int jumpedSection = -1;
+            var dlg = new OnboardingDialog(state, idx => jumpedSection = idx, initialStep: 0);
+            dlg.Show();
+            ForceLayout(dlg);
+            Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Dữ liệu Demo"));
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(dlg, Path.Combine(previewDir, "24-onboarding-step1.png"));
+
+            dlg.SelectStep(1);
+            ForceLayout(dlg);
+            Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Cầu thủ"));
+            Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Công cụ Live"));
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(dlg, Path.Combine(previewDir, "25-onboarding-step2.png"));
+
+            dlg.Close();
+            HeadlessDispatcher.Pump();
+        });
     }
 
     static void ForceLayout(Window win)

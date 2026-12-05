@@ -54,9 +54,9 @@ public sealed class MainShellWindow : Window
     ScoutingHubView? _scoutingView;
     LiveToolsView? _liveToolsView;
 
-    public MainShellWindow() : this(new WorkspaceState()) { }
+    public MainShellWindow() : this(new WorkspaceState(), false) { }
 
-    public MainShellWindow(WorkspaceState state)
+    public MainShellWindow(WorkspaceState state, bool suppressAutoOnboarding = false)
     {
         State = state;
         Loc.SetLanguage(state.Preferences.Language);
@@ -73,6 +73,14 @@ public sealed class MainShellWindow : Window
 
         BuildLayout();
         RefreshStatusBar();
+
+        Opened += (_, _) =>
+        {
+            if (!suppressAutoOnboarding && !State.Preferences.OnboardingCompleted)
+            {
+                Dispatcher.UIThread.Post(() => _ = OpenOnboardingAsync(0));
+            }
+        };
 
         State.WorldReloaded += RefreshStatusBar;
         State.Ledger.Changed += RefreshStatusBar;
@@ -255,6 +263,7 @@ public sealed class MainShellWindow : Window
         var langBtn = new Button { Height = 32, MinWidth = 42, Classes = { "ghost" } };
         var themeBtn = new Button { Height = 32, MinWidth = 52, Classes = { "ghost" } };
         var graphicsBtn = new Button { Height = 32, Classes = { "ghost" } };
+        var guideBtn = new Button { Height = 32, Classes = { "ghost" } };
 
         langBtn.Click += (_, _) =>
         {
@@ -286,7 +295,9 @@ public sealed class MainShellWindow : Window
             langBtn.Content = Loc.IsVi ? "VI" : "EN";
             themeBtn.Content = OriginTheme.IsDark ? Loc.T("Dark", "Tối") : Loc.T("Light", "Sáng");
             graphicsBtn.Content = Loc.T("Faces/Logos…", "Ảnh/Logo…");
+            guideBtn.Content = Loc.T("Guide", "Hướng dẫn");
         });
+        guideBtn.Click += async (_, _) => await OpenOnboardingAsync(0);
         graphicsBtn.Click += async (_, _) =>
         {
             if (StorageProvider is null) return;
@@ -333,7 +344,7 @@ public sealed class MainShellWindow : Window
                 {
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { brandBadge, loadLiveBtn, loadSandboxBtn } },
                     SetCol(searchBtn, 1),
-                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _undoBtn, _redoBtn, _saveBtn, topDivider, graphicsBtn, langBtn, themeBtn, helpBtn } }, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _undoBtn, _redoBtn, _saveBtn, topDivider, graphicsBtn, langBtn, themeBtn, guideBtn, helpBtn } }, 2),
                 },
             },
         };
@@ -720,7 +731,15 @@ public sealed class MainShellWindow : Window
             },
         }, OriginTheme.AccentCyan);
 
-        var closeBtn = new Button { Content = Loc.T("Close", "Đóng"), Classes = { "accent" }, Height = 30, HorizontalAlignment = HorizontalAlignment.Right };
+        var openGuideBtn = new Button { Content = Loc.T("Open 2-Step Quick Guide", "Mở Hướng dẫn khởi động 2 bước"), Classes = { "ghost" }, Height = 30 };
+        var closeBtn = new Button { Content = Loc.T("Close", "Đóng"), Classes = { "accent" }, Height = 30 };
+        var footerActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { openGuideBtn, closeBtn },
+        };
         var dlg = new Window
         {
             Title = Loc.T("Keyboard Shortcuts & Clean-Room Architecture", "Phím tắt & Thông tin ShinryoFM27-Origin"),
@@ -736,12 +755,23 @@ public sealed class MainShellWindow : Window
                 {
                     aboutHero,
                     OriginTheme.Card(Loc.T("Keyboard Shortcuts", "Phím tắt thao tác nhanh"), rows),
-                    closeBtn,
+                    footerActions,
                 },
             },
         };
+        openGuideBtn.Click += async (_, _) =>
+        {
+            dlg.Close();
+            await OpenOnboardingAsync(0);
+        };
         closeBtn.Click += (_, _) => dlg.Close();
         dlg.KeyDown += (_, ke) => { if (ke.Key == Key.Escape) { dlg.Close(); ke.Handled = true; } };
+        await dlg.ShowDialog(this);
+    }
+
+    async Task OpenOnboardingAsync(int initialStep)
+    {
+        var dlg = new OnboardingDialog(State, idx => SelectSection(idx), initialStep);
         await dlg.ShowDialog(this);
     }
 

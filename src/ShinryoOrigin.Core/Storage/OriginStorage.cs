@@ -29,6 +29,7 @@ public sealed class UserPreferences
     public string CurrencyCode { get; set; } = "EUR";
     public string DatePattern { get; set; } = "dd-MM-yyyy";
     public string GraphicsDirectory { get; set; } = "";
+    public bool OnboardingCompleted { get; set; } = false;
 
     public static UserPreferences Load(string? path = null)
     {
@@ -44,6 +45,7 @@ public sealed class UserPreferences
             if (obj["currency"]?.GetValue<string>() is { Length: > 0 } cur) prefs.CurrencyCode = cur;
             if (obj["datePattern"]?.GetValue<string>() is { Length: > 0 } dp) prefs.DatePattern = dp;
             if (obj["graphicsDirectory"]?.GetValue<string>() is { } gd) prefs.GraphicsDirectory = gd;
+            if (obj["onboardingCompleted"] is { } ob) prefs.OnboardingCompleted = ob.GetValue<bool>();
         }
         catch { /* fallback to defaults */ }
         return prefs;
@@ -62,6 +64,7 @@ public sealed class UserPreferences
                 ["currency"] = CurrencyCode,
                 ["datePattern"] = DatePattern,
                 ["graphicsDirectory"] = GraphicsDirectory,
+                ["onboardingCompleted"] = OnboardingCompleted,
             };
             System.IO.File.WriteAllText(path, obj.ToJsonString(), Encoding.UTF8);
         }
