@@ -274,6 +274,22 @@ public static class OriginTheme
         textBox.Setters.Add(new Setter(Layoutable.MinHeightProperty, 34.0));
         styles.Add(textBox);
 
+        foreach (var sel in new[]
+        {
+            new Style(x => x.OfType<TextBox>().Class("attr-num")),
+            new Style(x => x.OfType<TextBox>().Class("attr-num").Class(":pointerover")),
+            new Style(x => x.OfType<TextBox>().Class("attr-num").Class(":focus")),
+        })
+        {
+            sel.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent));
+            sel.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, Brushes.Transparent));
+            sel.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)));
+            sel.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(0)));
+            sel.Setters.Add(new Setter(Layoutable.MinHeightProperty, 0.0));
+            sel.Setters.Add(new Setter(Layoutable.MinWidthProperty, 0.0));
+            styles.Add(sel);
+        }
+
         var combo = new Style(x => x.OfType<ComboBox>());
         combo.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         combo.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, BorderSubtle));
@@ -342,13 +358,35 @@ public static class OriginTheme
         _ => AccentRed,
     };
 
-    public static IBrush AttrBrush(int val) => val switch
+    public readonly record struct AttrVisualStyle(IBrush Text, IBrush Fill, IBrush Border, FontWeight Weight);
+
+    public static AttrVisualStyle AttrStyle(int val, bool lowerIsBetter = false)
     {
-        >= 16 => AccentEmerald,
-        >= 12 => AccentCyan,
-        >= 8 => AccentAmber,
-        _ => TextMuted,
-    };
+        int eff = lowerIsBetter ? Math.Clamp(21 - val, 1, 20) : Math.Clamp(val, 1, 20);
+        if (eff <= 5)
+        {
+            var c = Color.Parse(IsDark ? "#F87171" : "#DC2626");
+            return new(new SolidColorBrush(c), new SolidColorBrush(c, 0.12), new SolidColorBrush(c, 0.38), FontWeight.SemiBold);
+        }
+        if (eff <= 9)
+        {
+            return new(TextMuted, SurfaceBg, BorderSubtle, FontWeight.Medium);
+        }
+        if (eff <= 13)
+        {
+            var c = Color.Parse(IsDark ? "#FBBF24" : "#B45309");
+            return new(new SolidColorBrush(c), new SolidColorBrush(c, 0.10), new SolidColorBrush(c, 0.35), FontWeight.SemiBold);
+        }
+        if (eff <= 16)
+        {
+            var c = AccentCyan.Color;
+            return new(new SolidColorBrush(c), new SolidColorBrush(c, 0.15), new SolidColorBrush(c, 0.45), FontWeight.Bold);
+        }
+        var em = AccentEmerald.Color;
+        return new(new SolidColorBrush(em), new SolidColorBrush(em, 0.24), new SolidColorBrush(em, 0.72), FontWeight.Black);
+    }
+
+    public static IBrush AttrBrush(int val) => AttrStyle(val).Text;
 
     public static Border Card(string title, Control body, Control? headerRight = null, IBrush? accentBorder = null)
     {

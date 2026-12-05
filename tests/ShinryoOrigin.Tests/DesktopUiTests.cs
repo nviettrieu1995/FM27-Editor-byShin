@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
 using ShinryoOrigin.Core.Storage;
 using ShinryoOrigin.Desktop;
@@ -460,6 +461,48 @@ public class DesktopUiTests
         Assert.Equal(TacticalPresetKind.Gegenpress, state.SelectedPreset);
         Assert.Equal(TeamMentality.Attacking, state.SelectedMentality);
         Assert.Equal(nextOpp.Id, state.OpponentClubId);
+    }
+
+    [Fact]
+    public void AttributeTierStylingAndGoalkeeperProfileRenderCleanly()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+
+            var sLow = OriginTheme.AttrStyle(3);
+            var sWeak = OriginTheme.AttrStyle(7);
+            var sAvg = OriginTheme.AttrStyle(11);
+            var sGood = OriginTheme.AttrStyle(15);
+            var sElite = OriginTheme.AttrStyle(18);
+            Assert.NotEqual(((Avalonia.Media.SolidColorBrush)sLow.Text).Color, ((Avalonia.Media.SolidColorBrush)sWeak.Text).Color);
+            Assert.NotEqual(((Avalonia.Media.SolidColorBrush)sWeak.Text).Color, ((Avalonia.Media.SolidColorBrush)sAvg.Text).Color);
+            Assert.NotEqual(((Avalonia.Media.SolidColorBrush)sAvg.Text).Color, ((Avalonia.Media.SolidColorBrush)sGood.Text).Color);
+            Assert.NotEqual(((Avalonia.Media.SolidColorBrush)sGood.Text).Color, ((Avalonia.Media.SolidColorBrush)sElite.Text).Color);
+
+            // Lower injury proneness must map to Elite emerald, high injury proneness to Very Low red
+            var invGood = OriginTheme.AttrStyle(3, lowerIsBetter: true);
+            var invBad = OriginTheme.AttrStyle(18, lowerIsBetter: true);
+            Assert.Equal(((Avalonia.Media.SolidColorBrush)sElite.Text).Color, ((Avalonia.Media.SolidColorBrush)invGood.Text).Color);
+            Assert.Equal(((Avalonia.Media.SolidColorBrush)sLow.Text).Color, ((Avalonia.Media.SolidColorBrush)invBad.Text).Color);
+
+            var world = SandboxWorldGenerator.Create();
+            using var state = new WorkspaceState(world);
+            var gk = world.Players.First(p => p.GetPos(PositionSlot.Goalkeeper) >= 15);
+            var editor = new PlayerProfileEditorView(state, gk);
+            var win = new Window { Width = 1280, Height = 860, Content = editor };
+            win.Show();
+            ForceLayout(win);
+
+            var texts = win.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+            Assert.Contains(texts, t => t == "Thủ môn");
+            Assert.Contains(texts, t => t.Contains("CHỈ SỐ ẨN"));
+            Assert.Contains(texts, t => t.Contains("Yếu quá"));
+
+            win.Close();
+            HeadlessDispatcher.Pump();
+        });
     }
 
     static void ForceLayout(Window win)

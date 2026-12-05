@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -416,74 +418,271 @@ public sealed class PlayerProfileEditorView : UserControl
             _statusLabel.Text = Loc.T("Player frozen at 100% fitness.", "Đã đóng băng cầu thủ ở 100% thể lực.");
         };
 
-        // Attributes columns (Technical, Mental, Physical, Goalkeeping/Hidden)
+        var topRoles = RoleEvaluator.TopRoles(_player, 5);
+        var primaryRoleAttrs = topRoles.Count > 0 ? topRoles[0].Role.Primary.ToHashSet() : new HashSet<Attr>();
+        var secondaryRoleAttrs = topRoles.Count > 0 ? topRoles[0].Role.Secondary.ToHashSet() : new HashSet<Attr>();
+        bool isGk = _player.GetPos(PositionSlot.Goalkeeper) >= 15;
+
+        // Attributes columns (Technical/GK, Mental, Physical + separated Hidden)
         var attrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 12 };
-        Control AttrGroupCard(string title, IEnumerable<Attr> attrs)
+
+        Control BuildAttrRow(Attr a, int rowIdx)
         {
-            var sp = new StackPanel { Spacing = 5 };
-            foreach (Attr a in attrs)
+            bool lowerIsBetter = a is Attr.InjuryProneness or Attr.Dirtiness;
+            bool isPrimary = primaryRoleAttrs.Contains(a);
+            bool isSecondary = !isPrimary && secondaryRoleAttrs.Contains(a);
+            var (en, vn) = EnumCatalog.AttrName(a);
+            string displayLabel = (vi ? vn : en) + (lowerIsBetter ? " ↓" : "");
+
+            int initVal = _player.GetAttr(a);
+            var st = OriginTheme.AttrStyle(initVal, lowerIsBetter);
+
+            var roleDot = new Ellipse
             {
-                var (en, vn) = EnumCatalog.AttrName(a);
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("122,*,54"), ColumnSpacing = 8 };
-                row.Children.Add(new TextBlock
-                {
-                    Text = vi ? vn : en,
-                    FontSize = 12,
-                    Foreground = OriginTheme.TextSecondary,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-                int initVal = _player.GetAttr(a);
-                var initBrush = OriginTheme.AttrBrush(initVal);
-                var barHost = new ContentControl
-                {
-                    Content = new MetricBar(initVal, 20, initBrush) { Height = 5 },
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                var nud = new NumericUpDown
-                {
-                    Minimum = 1, Maximum = 20, Value = initVal,
-                    Increment = 1, FormatString = "0", Height = 26, MinHeight = 26, Width = 50,
-                    ShowButtonSpinner = false,
-                    HorizontalContentAlignment = HorizontalAlignment.Center,
-                    Padding = new Thickness(4, 2),
-                    FontWeight = FontWeight.Bold,
-                    Foreground = initBrush,
-                    BorderBrush = initBrush,
-                };
-                Attr captured = a;
-                nud.ValueChanged += (_, e) =>
-                {
-                    if (e.NewValue is decimal d)
-                    {
-                        byte v = (byte)Math.Clamp((int)d, 1, 20);
-                        var brush = OriginTheme.AttrBrush(v);
-                        nud.Foreground = brush;
-                        nud.BorderBrush = brush;
-                        barHost.Content = new MetricBar(v, 20, brush) { Height = 5 };
-                        if (_state.LiveSession is not null)
-                            _state.LiveSession.WritePlayerField(_player, _state.Ledger, captured, v);
-                        else
-                            _player.SetAttr(captured, v);
-                    }
-                };
-                Grid.SetColumn(barHost, 1);
-                row.Children.Add(barHost);
-                Grid.SetColumn(nud, 2);
-                row.Children.Add(nud);
-                sp.Children.Add(row);
+                Width = 6,
+                Height = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Fill = isPrimary ? OriginTheme.AccentEmerald : (isSecondary ? OriginTheme.AccentCyan : Brushes.Transparent),
+            };
+            var nameBlock = new TextBlock
+            {
+                Text = displayLabel,
+                FontSize = 12.5,
+                FontWeight = isPrimary ? FontWeight.SemiBold : FontWeight.Normal,
+                Foreground = isPrimary || isSecondary ? OriginTheme.TextPrimary : OriginTheme.TextSecondary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            var nameHost = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                ColumnSpacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { roleDot },
+            };
+            Grid.SetColumn(nameBlock, 1);
+            nameHost.Children.Add(nameBlock);
+
+            var miniBarHost = new ContentControl
+            {
+                Content = new MetricBar(initVal, 20, st.Text) { Width = 44, Height = 4 },
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+
+            var numBox = new TextBox
+            {
+                Text = initVal.ToString(),
+                MinHeight = 0,
+                MinWidth = 0,
+                Height = 22,
+                MaxLength = 2,
+                Background = Brushes.Transparent,
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                FontSize = 12.5,
+                FontWeight = st.Weight,
+                Foreground = st.Text,
+                Classes = { "attr-num" },
+            };
+            var numBadge = new Border
+            {
+                Width = 40,
+                Height = 24,
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                Background = st.Fill,
+                BorderBrush = st.Border,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Child = numBox,
+            };
+
+            Attr captured = a;
+            void CommitValue(byte v)
+            {
+                var nextSt = OriginTheme.AttrStyle(v, lowerIsBetter);
+                numBox.Text = v.ToString();
+                numBox.Foreground = nextSt.Text;
+                numBox.FontWeight = nextSt.Weight;
+                numBadge.Background = nextSt.Fill;
+                numBadge.BorderBrush = nextSt.Border;
+                miniBarHost.Content = new MetricBar(v, 20, nextSt.Text) { Width = 44, Height = 4 };
+                if (_state.LiveSession is not null)
+                    _state.LiveSession.WritePlayerField(_player, _state.Ledger, captured, v);
+                else
+                    _player.SetAttr(captured, v);
             }
-            return OriginTheme.Card(title, sp);
+
+            void ParseAndCommitText()
+            {
+                if (int.TryParse(numBox.Text?.Trim(), out int parsed))
+                    CommitValue((byte)Math.Clamp(parsed, 1, 20));
+                else
+                    numBox.Text = _player.GetAttr(captured).ToString();
+            }
+
+            numBox.LostFocus += (_, _) => ParseAndCommitText();
+            numBox.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    ParseAndCommitText();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Up)
+                {
+                    CommitValue((byte)Math.Min(20, _player.GetAttr(captured) + 1));
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Down)
+                {
+                    CommitValue((byte)Math.Max(1, _player.GetAttr(captured) - 1));
+                    e.Handled = true;
+                }
+            };
+
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,46,44"),
+                ColumnSpacing = 8,
+                Children = { nameHost },
+            };
+            Grid.SetColumn(miniBarHost, 1);
+            row.Children.Add(miniBarHost);
+            Grid.SetColumn(numBadge, 2);
+            row.Children.Add(numBadge);
+
+            return new Border
+            {
+                Height = 29,
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 2),
+                Background = rowIdx % 2 == 1
+                    ? new SolidColorBrush(OriginTheme.IsDark ? Colors.White : Color.Parse("#0F172A"), OriginTheme.IsDark ? 0.025 : 0.03)
+                    : Brushes.Transparent,
+                Child = row,
+            };
         }
 
-        attrGrid.Children.Add(AttrGroupCard(Loc.T("Technical", "Kỹ thuật"), EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Technical)));
-        var mCard = AttrGroupCard(Loc.T("Mental", "Tinh thần"), EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Mental));
+        Control AttrGroupCard(string title, IEnumerable<Attr> attrs, Action<StackPanel>? appendExtra = null)
+        {
+            var list = attrs.ToList();
+            double avg = list.Count > 0 ? list.Average(x => _player.GetAttr(x)) : 0;
+            var avgPill = OriginTheme.Pill(Loc.T($"Avg {avg:0.0}", $"TB {avg:0.0}"), OriginTheme.AttrBrush((int)Math.Round(avg)), 11);
+            var sp = new StackPanel { Spacing = 2 };
+            for (int i = 0; i < list.Count; i++)
+                sp.Children.Add(BuildAttrRow(list[i], i));
+            appendExtra?.Invoke(sp);
+            return OriginTheme.Card(title, sp, avgPill);
+        }
+
+        attrGrid.Children.Add(AttrGroupCard(
+            isGk ? Loc.T("Goalkeeping", "Thủ môn") : Loc.T("Technical", "Kỹ thuật"),
+            isGk ? EnumCatalog.GoalkeeperAttrs : EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Technical)));
+        var mCard = AttrGroupCard(
+            Loc.T("Mental", "Tinh thần"),
+            EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Mental));
         Grid.SetColumn(mCard, 1);
         attrGrid.Children.Add(mCard);
-        var pCard = AttrGroupCard(Loc.T("Physical & Hidden", "Thể chất & Ẩn"),
-            EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Physical).Concat(EnumCatalog.HiddenAttrs));
+
+        var pCard = AttrGroupCard(
+            Loc.T("Physical", "Thể chất"),
+            EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Physical),
+            sp =>
+            {
+                sp.Children.Add(OriginTheme.SectionDivider());
+                sp.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("HIDDEN · ↓ LOWER = BETTER", "CHỈ SỐ ẨN · ↓ THẤP = TỐT"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeight.Bold,
+                    LetterSpacing = 0.6,
+                    Foreground = OriginTheme.TextMuted,
+                    Margin = new Thickness(8, 2, 0, 2),
+                });
+                int hIdx = 0;
+                foreach (Attr ha in EnumCatalog.HiddenAttrs)
+                    sp.Children.Add(BuildAttrRow(ha, hIdx++));
+            });
         Grid.SetColumn(pCard, 2);
         attrGrid.Children.Add(pCard);
+
+        Control TierLegendChip(string label, IBrush dotBrush)
+        {
+            var c = ((SolidColorBrush)dotBrush).Color;
+            return new Border
+            {
+                Background = new SolidColorBrush(c, 0.10),
+                BorderBrush = new SolidColorBrush(c, 0.35),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 3),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        new Ellipse { Width = 7, Height = 7, Fill = dotBrush, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = dotBrush, VerticalAlignment = VerticalAlignment.Center },
+                    },
+                },
+            };
+        }
+
+        var attrLegendBar = new WrapPanel
+        {
+            ItemSpacing = 8,
+            LineSpacing = 6,
+            Children =
+            {
+                TierLegendChip(Loc.T("1–5 Very Low", "1–5 Yếu quá"), OriginTheme.AttrStyle(3).Text),
+                TierLegendChip(Loc.T("6–9 Low", "6–9 Thấp"), OriginTheme.AttrStyle(7).Text),
+                TierLegendChip(Loc.T("10–13 Average", "10–13 Trung bình"), OriginTheme.AttrStyle(11).Text),
+                TierLegendChip(Loc.T("14–16 Good", "14–16 Tốt"), OriginTheme.AttrStyle(15).Text),
+                TierLegendChip(Loc.T("17–20 Elite", "17–20 Rất mạnh"), OriginTheme.AttrStyle(18).Text),
+            },
+        };
+        if (topRoles.Count > 0)
+        {
+            attrLegendBar.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0),
+                Children =
+                {
+                    new TextBlock { Text = $"· {topRoles[0].Role.ShortLabel}:", FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 4,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new Ellipse { Width = 6, Height = 6, Fill = OriginTheme.AccentEmerald, VerticalAlignment = VerticalAlignment.Center },
+                            new TextBlock { Text = Loc.T("Key", "Chính"), FontSize = 11, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center },
+                        },
+                    },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 4,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new Ellipse { Width = 6, Height = 6, Fill = OriginTheme.AccentCyan, VerticalAlignment = VerticalAlignment.Center },
+                            new TextBlock { Text = Loc.T("Secondary", "Phụ"), FontSize = 11, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center },
+                        },
+                    },
+                },
+            });
+        }
 
         // Traits editor with live search, Owned-only filter, and styled Toggle Cards
         var traitsSearch = new TextBox { Watermark = Loc.T("Filter traits by name…", "Tìm tên tuyệt kỹ / trait…"), Width = 240, Height = 30 };
@@ -562,7 +761,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
         // Top 5 Roles (MetricBar gauges matching DNA radar height) + Notes
         var topRolesList = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
-        foreach (var r in RoleEvaluator.TopRoles(_player, 5))
+        foreach (var r in topRoles)
             topRolesList.Children.Add(MetricBar.Row(r.Role.DisplayName(vi), r.Score, $"{r.Score:0.0} ({r.Grade})", 100, OriginTheme.ScoreBrush(r.Score), 235));
 
         var notesBox = new TextBox
@@ -856,13 +1055,15 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(persCard, 1);
         bioGrid.Children.Add(persCard);
 
-        double techAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Technical).Average(a => _player.GetAttr(a));
+        double techAvg = (isGk
+            ? EnumCatalog.GoalkeeperAttrs
+            : EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Technical)).Average(a => _player.GetAttr(a));
         double mentAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Mental).Average(a => _player.GetAttr(a));
         double physAvg = EnumCatalog.StandardPlayerAttrs.Where(a => EnumCatalog.CategoryOf(a) == AttrCategory.Physical).Average(a => _player.GetAttr(a));
         var playerArch = PersonalityClassifier.Classify(_player);
 
         var kpiGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
-        kpiGrid.Children.Add(OriginTheme.KpiTile(Loc.T("Technical Avg", "TB Kỹ thuật"), $"{techAvg:0.0}", OriginTheme.ScoreBrush(techAvg * 5.0)));
+        kpiGrid.Children.Add(OriginTheme.KpiTile(isGk ? Loc.T("Goalkeeping Avg", "TB Thủ môn") : Loc.T("Technical Avg", "TB Kỹ thuật"), $"{techAvg:0.0}", OriginTheme.ScoreBrush(techAvg * 5.0)));
         var kpi2 = OriginTheme.KpiTile(Loc.T("Mental Avg", "TB Tinh thần"), $"{mentAvg:0.0}", OriginTheme.ScoreBrush(mentAvg * 5.0));
         Grid.SetColumn(kpi2, 1); kpiGrid.Children.Add(kpi2);
         var kpi3 = OriginTheme.KpiTile(Loc.T("Physical Avg", "TB Thể chất"), $"{physAvg:0.0}", OriginTheme.ScoreBrush(physAvg * 5.0));
@@ -945,8 +1146,17 @@ public sealed class PlayerProfileEditorView : UserControl
             },
         };
 
+        var attrToolbar = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 12,
+            Children = { attrLegendBar },
+        };
+        Grid.SetColumn(attrPresetBar, 1);
+        attrToolbar.Children.Add(attrPresetBar);
+
         var tabs = new TabControl();
-        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrPresetBar, attrGrid } } });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA"), Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { kpiGrid, topOverviewSplit, attrToolbar, attrGrid } } });
         tabs.Items.Add(new TabItem { Header = Loc.T("Positions (14)", "Vị trí (14)"), Content = posSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách"), Content = bioGrid });
         tabs.Items.Add(new TabItem { Header = Loc.T("Player Traits (48)", "Tuyệt kỹ / Traits (48)"), Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody) } });
