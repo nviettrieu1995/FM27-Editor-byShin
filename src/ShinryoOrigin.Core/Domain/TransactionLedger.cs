@@ -176,6 +176,57 @@ public sealed class TransactionLedger
         Changed?.Invoke();
     }
 
+    public bool DiscardPending(MemoryPatch target)
+    {
+        bool removed;
+        lock (_gate)
+        {
+            removed = _pending.Remove(target);
+            if (!removed) return false;
+
+            if (_undoStack.Count > 0)
+            {
+                var remaining = _undoStack.ToArray();
+                _undoStack.Clear();
+                for (int i = remaining.Length - 1; i >= 0; i--)
+                {
+                    if (!ReferenceEquals(remaining[i], target))
+                        _undoStack.Push(remaining[i]);
+                }
+            }
+        }
+        target.OnUndo?.Invoke();
+        NotifyChanged();
+        return true;
+    }
+
+    public int DiscardAllPending()
+    {
+        MemoryPatch[] discarded;
+        lock (_gate)
+        {
+            if (_pending.Count == 0) return 0;
+            discarded = _pending.ToArray();
+            _pending.Clear();
+
+            if (_undoStack.Count > 0)
+            {
+                var discardedSet = new HashSet<MemoryPatch>(discarded);
+                var remaining = _undoStack.ToArray();
+                _undoStack.Clear();
+                for (int i = remaining.Length - 1; i >= 0; i--)
+                {
+                    if (!discardedSet.Contains(remaining[i]))
+                        _undoStack.Push(remaining[i]);
+                }
+            }
+        }
+        for (int i = discarded.Length - 1; i >= 0; i--)
+            discarded[i].OnUndo?.Invoke();
+        NotifyChanged();
+        return discarded.Length;
+    }
+
     public static byte[] Int16Bytes(short val)
     {
         var b = new byte[2];

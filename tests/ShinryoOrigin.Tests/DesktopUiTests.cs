@@ -770,6 +770,87 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void V370CreativeFeaturesVerifyPresetBalanceDiffInspectorNationHubAndLiveDateSync()
+    {
+        // 1. TransactionLedger.DiscardPending & DiscardAllPending revert C# entities via OnUndo
+        var ledger = new TransactionLedger();
+        short ca = 140;
+        byte pac = 13;
+        ledger.Record(0x200010, TransactionLedger.Int16Bytes(140), TransactionLedger.Int16Bytes(175), "Test: CA -> 175",
+            onUndo: () => ca = 140, onRedo: () => ca = 175);
+        ca = 175;
+        ledger.Record(0x200020, [13], [18], "Test: Pace -> 18",
+            onUndo: () => pac = 13, onRedo: () => pac = 18);
+        pac = 18;
+        Assert.Equal(2, ledger.PendingCount);
+
+        var firstPatch = ledger.PendingPatches[0];
+        Assert.True(ledger.DiscardPending(firstPatch));
+        Assert.Equal(140, ca);
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.Equal(18, pac);
+
+        int dropped = ledger.DiscardAllPending();
+        Assert.Equal(1, dropped);
+        Assert.Equal(13, pac);
+        Assert.Equal(0, ledger.PendingCount);
+        Assert.False(ledger.CanUndo);
+
+        // 2. TacticalPresets.ScoreSquadForPreset avoids ranking ParkTheBus/Catenaccio #1 on high-CA attacking XI
+        var world = SandboxWorldGenerator.Create();
+        var topClub = world.Clubs.OrderByDescending(c => c.Reputation).First();
+        var squad = world.Players.Where(p => p.ClubId == topClub.Id).ToArray();
+        // Boost attacking technical & pressing attrs across the club XI to simulate an elite attacking side
+        foreach (var p in squad)
+        {
+            p.Ca = Math.Max(p.Ca, (short)158);
+            p.SetAttr(Attr.Passing, 16);
+            p.SetAttr(Attr.FirstTouch, 16);
+            p.SetAttr(Attr.Technique, 17);
+            p.SetAttr(Attr.Vision, 16);
+            p.SetAttr(Attr.Decisions, 16);
+            p.SetAttr(Attr.WorkRate, 16);
+            p.SetAttr(Attr.Stamina, 16);
+            p.SetAttr(Attr.Pace, 16);
+            p.SetAttr(Attr.Acceleration, 16);
+            p.SetAttr(Attr.OffTheBall, 16);
+        }
+        var sum = TacticsEngine.EvaluateSquad(squad, FormationCatalog.FindOrDefault("4-2-3-1"), TacticalPresetKind.Gegenpress, TeamMentality.Attacking);
+        var deep = TacticsEngine.AnalyzeDeep(sum);
+        var parkScore = deep.BestPresetsRanked.First(x => x.Preset == TacticalPresetKind.ParkTheBus).Score;
+        var catScore = deep.BestPresetsRanked.First(x => x.Preset == TacticalPresetKind.Catenaccio).Score;
+        Assert.True(deep.BestPresetsRanked[0].Preset is not (TacticalPresetKind.ParkTheBus or TacticalPresetKind.Catenaccio));
+        Assert.True(sum.StyleFitScore > parkScore && sum.StyleFitScore > catScore);
+
+        // 3. MainShellWindow Live Diff Inspector + Safe New Day detection + Cross-view navigation
+        HeadlessDispatcher.Run(() =>
+        {
+            var state = new WorkspaceState(world);
+            var win = new MainShellWindow(state, suppressAutoOnboarding: true, autoConnectLive: false) { Width = 1480, Height = 920 };
+            win.Show();
+            ForceLayout(win);
+
+            var targetP = world.Players[0];
+            short oldCa = targetP.Ca;
+            targetP.Ca = 192;
+            state.Ledger.Record((ulong)targetP.Id, TransactionLedger.Int16Bytes(oldCa), TransactionLedger.Int16Bytes(192), $"{targetP.DisplayName}: CA -> 192",
+                onUndo: () => targetP.Ca = oldCa, onRedo: () => targetP.Ca = 192);
+            ForceLayout(win);
+
+            win.TogglePendingDiffInspector(true);
+            ForceLayout(win);
+            Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("CA -> 192") == true);
+
+            // Detect newer FM27 save date without reloading world
+            win.ApplyDetectedLiveDate(world.GameDate.AddDays(4), notifyToast: false);
+            ForceLayout(win);
+            Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text is { } s && (s.Contains("Ngày mới") || s.Contains("New Day")));
+
+            win.Close();
+        });
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

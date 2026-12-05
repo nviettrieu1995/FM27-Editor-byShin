@@ -30,6 +30,7 @@ public sealed class RegenLabView : UserControl
     TabControl _tabs = new();
     int _savedTabIndex;
     EventHandler<SelectionChangedEventArgs>? _tabChangedHandler;
+    Action<string>? _selectGoldenGenNation;
 
     GoldenGenBatchResult? _lastGoldenGen;
     List<NewgenEntry> _newgenEntries = [];
@@ -71,6 +72,13 @@ public sealed class RegenLabView : UserControl
     {
         if (index >= 0 && index < _tabs.Items.Count)
             _tabs.SelectedIndex = index;
+    }
+
+    public void OpenGoldenGenerationForNation(string nationName)
+    {
+        _savedTabIndex = 0;
+        SelectTab(0);
+        _selectGoldenGenNation?.Invoke(nationName);
     }
 
     void BuildUi()
@@ -248,6 +256,24 @@ public sealed class RegenLabView : UserControl
             }
         }
         RefreshScopeChips();
+
+        _selectGoldenGenNation = nationName =>
+        {
+            if (string.IsNullOrWhiteSpace(nationName)) return;
+            ggScope = GoldenGenScope.DomesticNation;
+            ggClubCombo.IsVisible = false;
+            ggNationCombo.IsVisible = true;
+            var currentNations = (ggNationCombo.ItemsSource as IEnumerable<string>)?.ToList() ?? [];
+            string? match = currentNations.FirstOrDefault(n => string.Equals(n, nationName, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                currentNations.Insert(0, nationName);
+                ggNationCombo.ItemsSource = currentNations;
+                match = nationName;
+            }
+            ggNationCombo.SelectedItem = match;
+            RefreshScopeChips();
+        };
 
         void BindGoldenGenRows()
         {

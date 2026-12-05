@@ -21,6 +21,7 @@ public sealed class TacticsRatingView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity>? _openPlayer;
+    readonly Action<PositionSlot, RoleDefinition?, bool>? _findInScouting;
     readonly ComboBox _myClubBox = new() { MinWidth = 104, MaxWidth = 132, Height = 28 };
     readonly ComboBox _myFormationBox = new() { MinWidth = 74, Height = 28 };
     readonly ComboBox _myPresetBox = new() { MinWidth = 106, MaxWidth = 128, Height = 28 };
@@ -50,10 +51,14 @@ public sealed class TacticsRatingView : UserControl
     bool _suppress;
     IDisposable? _locSub;
 
-    public TacticsRatingView(WorkspaceState state, Action<PlayerEntity>? openPlayer = null)
+    public TacticsRatingView(
+        WorkspaceState state,
+        Action<PlayerEntity>? openPlayer = null,
+        Action<PositionSlot, RoleDefinition?, bool>? findInScouting = null)
     {
         _state = state;
         _openPlayer = openPlayer;
+        _findInScouting = findInScouting;
         BuildChrome();
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
@@ -719,6 +724,22 @@ public sealed class TacticsRatingView : UserControl
                 pBtn.Click += (_, _) => _openPlayer?.Invoke(targetP);
                 actionRow.Children.Add(pBtn);
             }
+            if (_findInScouting is not null)
+            {
+                var capSlot = pick.Slot.Position;
+                var capRole = pick.Role;
+                var scoutSlotBtn = new Button
+                {
+                    Content = Loc.T("Scout this slot →", "Tuyển trạch vị trí này →"),
+                    Classes = { "chip" },
+                    Height = 26,
+                    FontSize = 11.5,
+                    BorderBrush = OriginTheme.AccentCyan,
+                    Foreground = OriginTheme.AccentCyan,
+                };
+                scoutSlotBtn.Click += (_, _) => _findInScouting(capSlot, capRole, false);
+                actionRow.Children.Add(scoutSlotBtn);
+            }
 
             var weakHead = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
             if (pick.Starter is { } starterP)
@@ -907,6 +928,23 @@ public sealed class TacticsRatingView : UserControl
                 g.Children.Add(bkNameCtrl);
                 g.Children.Add(SetCol(OriginTheme.Pill($"{pick.BackupScore:0.0}", OriginTheme.ScoreBrush(pick.BackupScore), 10), 1));
                 backupCell = g;
+            }
+            else if (_findInScouting is not null)
+            {
+                var capPos = pick.Slot.Position;
+                var capRole = pick.Role;
+                var findBtn = new Button
+                {
+                    Content = Loc.T("+ Find backup →", "+ Tìm dự bị →"),
+                    Classes = { "chip" },
+                    Height = 26,
+                    FontSize = 11.5,
+                    BorderBrush = OriginTheme.AccentCyan,
+                    Foreground = OriginTheme.AccentCyan,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                };
+                findBtn.Click += (_, _) => _findInScouting(capPos, capRole, false);
+                backupCell = findBtn;
             }
             else
             {
@@ -1208,7 +1246,9 @@ public sealed class TacticsRatingView : UserControl
 
             if (item.Verdict != InstructionVerdict.Recommended && !string.IsNullOrWhiteSpace(item.ReplaceWithVi))
             {
-                string altScoreSuffix = altItem is not null ? $" ({altItem.NameVi}: {altItem.FitScore:0}đ)" : "";
+                string altScoreSuffix = altItem is not null
+                    ? (vi ? $" ({altItem.NameVi}: {altItem.FitScore:0}đ)" : $" ({altItem.NameEn}: {altItem.FitScore:0})")
+                    : "";
                 var recStack = new StackPanel
                 {
                     Spacing = 5,

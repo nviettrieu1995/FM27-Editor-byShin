@@ -26,6 +26,19 @@ public sealed class MainShellWindow : Window
     readonly ContentControl _sectionHost = new();
     readonly TextBlock _statusText = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     readonly TextBlock _dirtyBadge = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _dirtyBadgeBtn = new() { Classes = { "ghost" }, Height = 24, Padding = new Thickness(8, 1), VerticalAlignment = VerticalAlignment.Center };
+    readonly Border _diffOverlay = new()
+    {
+        IsVisible = false,
+        Width = 540,
+        MaxHeight = 420,
+        Margin = new Thickness(18, 0, 0, 42),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        CornerRadius = new CornerRadius(10),
+        BorderThickness = new Thickness(1.2),
+        Padding = new Thickness(14, 12),
+    };
     readonly TextBlock _toastText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 560, TextWrapping = TextWrapping.Wrap };
     readonly Border _toastBanner = new()
     {
@@ -54,6 +67,10 @@ public sealed class MainShellWindow : Window
     bool _onboardingPausedForLiveTools;
     string? _lastConnectionError;
     readonly Border _onboardingOverlay = new() { IsVisible = false, IsHitTestVisible = true };
+
+    DateOnly? _detectedNewerGameDate;
+    int _dateCheckInFlight;
+    readonly DispatcherTimer _liveDateTimer = new() { Interval = TimeSpan.FromSeconds(15) };
 
     PlayersBrowserView? _playersView;
     ClubsAndWorldView? _clubsView;
@@ -89,11 +106,15 @@ public sealed class MainShellWindow : Window
 
         Opened += (_, _) =>
         {
+            _liveDateTimer.Start();
             if (autoConnectLive && !State.World.IsLiveProcess)
             {
                 Dispatcher.UIThread.Post(() => _ = ConnectToLiveFm27Async(quietIfMissing: true));
             }
         };
+
+        Activated += (_, _) => CheckLiveGameDateAsync(forceEvenIfInactive: true);
+        _liveDateTimer.Tick += (_, _) => CheckLiveGameDateAsync(forceEvenIfInactive: false);
 
         void OnAssetsIndexed()
         {
@@ -106,11 +127,17 @@ public sealed class MainShellWindow : Window
         }
         MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
 
-        State.WorldReloaded += RefreshStatusBar;
-        State.WorldReloaded += RebindPlayerTabsForWorld;
+        void OnWorldReloaded()
+        {
+            _detectedNewerGameDate = null;
+            RefreshStatusBar();
+            RebindPlayerTabsForWorld();
+            RefreshSidebarFooter();
+            UpdateLoadLiveButtonStyle();
+        }
+        State.WorldReloaded += OnWorldReloaded;
         State.Ledger.Changed += RefreshStatusBar;
         State.TacticsStateChanged += RefreshSidebarFooter;
-        State.WorldReloaded += RefreshSidebarFooter;
         State.ToastRequested += ShowToast;
         _toastTimer.Tick += (_, _) =>
         {
@@ -121,12 +148,11 @@ public sealed class MainShellWindow : Window
         Closed += (_, _) =>
         {
             _toastTimer.Stop();
+            _liveDateTimer.Stop();
             MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
-            State.WorldReloaded -= RefreshStatusBar;
-            State.WorldReloaded -= RebindPlayerTabsForWorld;
+            State.WorldReloaded -= OnWorldReloaded;
             State.Ledger.Changed -= RefreshStatusBar;
             State.TacticsStateChanged -= RefreshSidebarFooter;
-            State.WorldReloaded -= RefreshSidebarFooter;
             State.ToastRequested -= ShowToast;
             _locSub?.Dispose();
             _locSub = null;
@@ -141,6 +167,12 @@ public sealed class MainShellWindow : Window
 
         KeyDown += (_, e) =>
         {
+            if (e.Key == Key.Escape && _diffOverlay.IsVisible)
+            {
+                TogglePendingDiffInspector(false);
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.F1)
             {
                 _ = OpenHelpShortcutsAsync();
@@ -158,6 +190,7 @@ public sealed class MainShellWindow : Window
                     if (State.World.Players.Count > 0 && State.Ledger.CanUndo)
                     {
                         State.Ledger.Undo(State.LiveSession?.Memory);
+                        RefreshAfterLedgerMutation();
                         State.NotifyToast(Loc.T("Undid last memory patch.", "Đã hoàn tác thay đổi gần nhất."));
                     }
                     e.Handled = true;
@@ -166,6 +199,7 @@ public sealed class MainShellWindow : Window
                     if (State.World.Players.Count > 0 && State.Ledger.CanRedo)
                     {
                         State.Ledger.Redo(State.LiveSession?.Memory);
+                        RefreshAfterLedgerMutation();
                         State.NotifyToast(Loc.T("Redid memory patch.", "Đã làm lại thay đổi."));
                     }
                     e.Handled = true;
@@ -175,6 +209,7 @@ public sealed class MainShellWindow : Window
                     {
                         FocusManager?.ClearFocus();
                         int committed = State.Ledger.CommitAll(State.LiveSession?.Memory);
+                        RefreshAfterLedgerMutation();
                         State.NotifyToast(Loc.T($"Saved {committed} edit(s).", $"Đã lưu {committed} thay đổi vào game."));
                     }
                     e.Handled = true;
@@ -218,7 +253,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.6.1", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.7.0", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -265,20 +300,32 @@ public sealed class MainShellWindow : Window
         _loadLiveBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
 
         _undoBtn = new Button { Height = 32, Classes = { "ghost" } };
-        _undoBtn.Click += (_, _) => State.Ledger.Undo(State.LiveSession?.Memory);
+        _undoBtn.Click += (_, _) =>
+        {
+            State.Ledger.Undo(State.LiveSession?.Memory);
+            RefreshAfterLedgerMutation();
+        };
 
         _redoBtn = new Button { Height = 32, Classes = { "ghost" } };
-        _redoBtn.Click += (_, _) => State.Ledger.Redo(State.LiveSession?.Memory);
+        _redoBtn.Click += (_, _) =>
+        {
+            State.Ledger.Redo(State.LiveSession?.Memory);
+            RefreshAfterLedgerMutation();
+        };
 
         _saveBtn = new Button { Height = 32, Classes = { "primary-emerald" } };
         _saveBtn.Click += (_, _) =>
         {
             FocusManager?.ClearFocus();
             int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
+            RefreshAfterLedgerMutation();
             string msg = Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game.");
             _statusText.Text = msg;
             State.NotifyToast(msg);
         };
+
+        _dirtyBadgeBtn.Content = _dirtyBadge;
+        _dirtyBadgeBtn.Click += (_, _) => TogglePendingDiffInspector();
 
         var langBtn = new Button { Height = 26, MinWidth = 36, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
         var themeBtn = new Button { Height = 26, MinWidth = 44, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
@@ -412,7 +459,7 @@ public sealed class MainShellWindow : Window
                         Orientation = Orientation.Horizontal,
                         Spacing = 12,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Children = { _statusText, _dirtyBadge },
+                        Children = { _statusText, _dirtyBadgeBtn },
                     },
                     SetCol(new StackPanel
                     {
@@ -427,12 +474,13 @@ public sealed class MainShellWindow : Window
 
         _toastBanner.Child = _toastText;
         Grid.SetRowSpan(_toastBanner, 3);
+        Grid.SetRowSpan(_diffOverlay, 3);
         Grid.SetRowSpan(_onboardingOverlay, 3);
 
         Content = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            Children = { topBar, SetRow(body, 1), SetRow(statusBar, 2), _onboardingOverlay, _toastBanner },
+            Children = { topBar, SetRow(body, 1), SetRow(statusBar, 2), _onboardingOverlay, _diffOverlay, _toastBanner },
         };
         RefreshOnboardingOverlay();
     }
@@ -448,9 +496,28 @@ public sealed class MainShellWindow : Window
         _regenLabView?.Detach();
 
         _playersView = new PlayersBrowserView(State, OpenPlayerProfile);
-        _clubsView = new ClubsAndWorldView(State, OpenPlayerProfile);
+        _clubsView = new ClubsAndWorldView(
+            State,
+            OpenPlayerProfile,
+            openGoldenGenForNation: nat =>
+            {
+                EnterSection(6);
+                _regenLabView?.OpenGoldenGenerationForNation(nat);
+            },
+            openScoutNationU21: nat =>
+            {
+                EnterSection(4);
+                _scoutingView?.OpenSearchForNationWonderkids(nat);
+            });
         _squadBuilderView = new SquadBuilderView(State, OpenPlayerProfile, () => SelectSection(3));
-        _tacticsView = new TacticsRatingView(State, OpenPlayerProfile);
+        _tacticsView = new TacticsRatingView(
+            State,
+            OpenPlayerProfile,
+            findInScouting: (slot, role, youth) =>
+            {
+                EnterSection(4);
+                _scoutingView?.OpenSearchForSlot(slot, role, youth);
+            });
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile);
         _liveToolsView = new LiveToolsView(State);
         _regenLabView = new RegenLabView(State, OpenPlayerProfile);
@@ -599,11 +666,236 @@ public sealed class MainShellWindow : Window
         bool hasData = State.World.Players.Count > 0;
         _loadLiveBtn.Classes.Clear();
         _loadLiveBtn.Classes.Add(hasData ? "ghost" : "accent");
-        _loadLiveBtn.Content = _isConnectingLive
-            ? Loc.T("Loading FM27…", "Đang tải FM27…")
-            : hasData
-                ? Loc.T("Reload FM27", "Tải lại FM27")
-                : Loc.T("Attach FM27", "Kết nối FM27");
+
+        if (_isConnectingLive)
+        {
+            _loadLiveBtn.ClearValue(Button.BorderBrushProperty);
+            ToolTip.SetTip(_loadLiveBtn, null);
+            _loadLiveBtn.Content = Loc.T("Loading FM27…", "Đang tải FM27…");
+            return;
+        }
+
+        if (hasData && _detectedNewerGameDate is { } nd)
+        {
+            _loadLiveBtn.BorderBrush = OriginTheme.AccentEmerald;
+            _loadLiveBtn.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new Avalonia.Controls.Shapes.Ellipse
+                    {
+                        Width = 7,
+                        Height = 7,
+                        Fill = OriginTheme.AccentEmerald,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                    new TextBlock
+                    {
+                        Text = Loc.T("Reload FM27 (New Day)", "Tải lại FM27 (Ngày mới)"),
+                        Foreground = OriginTheme.AccentEmerald,
+                        FontWeight = FontWeight.SemiBold,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+            };
+            ToolTip.SetTip(_loadLiveBtn, Loc.T(
+                $"FM27 save advanced to {nd:dd-MM-yyyy} (loaded: {State.World.GameDate:dd-MM-yyyy}) — click to sync.",
+                $"Save FM27 đã sang ngày {nd:dd-MM-yyyy} (đang xem: {State.World.GameDate:dd-MM-yyyy}) — bấm để đồng bộ mới nhất."));
+            return;
+        }
+
+        _loadLiveBtn.ClearValue(Button.BorderBrushProperty);
+        ToolTip.SetTip(_loadLiveBtn, null);
+        _loadLiveBtn.Content = hasData
+            ? Loc.T("Reload FM27", "Tải lại FM27")
+            : Loc.T("Attach FM27", "Kết nối FM27");
+    }
+
+    public void ApplyDetectedLiveDate(DateOnly? liveDate, bool notifyToast = true)
+    {
+        if (liveDate is { } d && d != State.World.GameDate)
+        {
+            bool isFirstNotice = _detectedNewerGameDate != d;
+            _detectedNewerGameDate = d;
+            UpdateLoadLiveButtonStyle();
+            if (notifyToast && isFirstNotice)
+            {
+                State.NotifyToast(Loc.T(
+                    $"FM27 save advanced to {d:dd-MM-yyyy} — click Reload FM27 to sync.",
+                    $"Save FM27 đã sang ngày {d:dd-MM-yyyy} — bấm Tải lại FM27 để đồng bộ."));
+            }
+        }
+        else if (liveDate == State.World.GameDate && _detectedNewerGameDate is not null)
+        {
+            _detectedNewerGameDate = null;
+            UpdateLoadLiveButtonStyle();
+        }
+    }
+
+    public void CheckLiveGameDateAsync(bool forceEvenIfInactive = false)
+    {
+        if (!forceEvenIfInactive && !IsActive) return;
+        if (_isConnectingLive || State.LiveSession is not { } session || !State.World.IsLiveProcess) return;
+        if (Interlocked.CompareExchange(ref _dateCheckInFlight, 1, 0) != 0) return;
+
+        Task.Run(() =>
+        {
+            DateOnly? liveDate = session.TryReadLiveGameDate();
+            Dispatcher.UIThread.Post(() =>
+            {
+                Interlocked.Exchange(ref _dateCheckInFlight, 0);
+                if (!ReferenceEquals(State.LiveSession, session)) return;
+                ApplyDetectedLiveDate(liveDate, notifyToast: true);
+            });
+        });
+    }
+
+    public void TogglePendingDiffInspector(bool? forceOpen = null)
+    {
+        bool open = forceOpen ?? !_diffOverlay.IsVisible;
+        if (!open)
+        {
+            _diffOverlay.IsVisible = false;
+            return;
+        }
+        if (State.Ledger.PendingCount == 0)
+        {
+            _diffOverlay.IsVisible = false;
+            State.NotifyToast(Loc.T("No pending RAM patches to inspect.", "Không có thay đổi nào đang chờ ghi xuống RAM."));
+            return;
+        }
+        RefreshDiffInspector();
+        _diffOverlay.IsVisible = true;
+    }
+
+    void RefreshDiffInspector()
+    {
+        var patches = State.Ledger.PendingPatches;
+        if (patches.Count == 0)
+        {
+            _diffOverlay.IsVisible = false;
+            return;
+        }
+
+        _diffOverlay.Background = OriginTheme.CardElevatedBg;
+        _diffOverlay.BorderBrush = new SolidColorBrush(OriginTheme.AccentAmber.Color, 0.55);
+        _diffOverlay.BoxShadow = OriginTheme.CardShadow();
+
+        var listStack = new StackPanel { Spacing = 6 };
+        foreach (var p in patches)
+        {
+            var captured = p;
+            var removeBtn = new Button
+            {
+                Content = "✕",
+                Classes = { "ghost" },
+                Width = 24,
+                Height = 24,
+                Padding = new Thickness(0),
+                FontSize = 11,
+                Foreground = OriginTheme.AccentRed,
+            };
+            removeBtn.Click += (_, _) =>
+            {
+                State.Ledger.DiscardPending(captured);
+                RefreshAfterLedgerMutation();
+            };
+
+            string addrTag = captured.Address >= 0x10000 ? $"0x{captured.Address:X}" : "SIM";
+            var row = new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(9, 6),
+                Child = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
+                    ColumnSpacing = 8,
+                    Children =
+                    {
+                        new TextBlock { Text = captured.Timestamp.ToLocalTime().ToString("HH:mm:ss"), FontSize = 10.5, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                        SetCol(new TextBlock { Text = captured.Summary, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, 1),
+                        SetCol(OriginTheme.Pill(addrTag, OriginTheme.TextSecondary, 9.5), 2),
+                        SetCol(removeBtn, 3),
+                    },
+                },
+            };
+            listStack.Children.Add(row);
+        }
+
+        var closeBtn = new Button { Content = "✕", Classes = { "ghost" }, Width = 26, Height = 26, Padding = new Thickness(0) };
+        closeBtn.Click += (_, _) => TogglePendingDiffInspector(false);
+
+        var header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 8,
+            Children =
+            {
+                OriginTheme.Pill(Loc.T("LIVE DIFF", "KIỂM TRA THAY ĐỔI"), OriginTheme.AccentAmber, 10),
+                SetCol(new TextBlock
+                {
+                    Text = Loc.T($"{patches.Count} staged change(s) pending RAM write", $"{patches.Count} thay đổi sắp ghi xuống RAM"),
+                    FontSize = 12.5,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = OriginTheme.TextPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                }, 1),
+                SetCol(closeBtn, 2),
+            },
+        };
+
+        var discardAllBtn = new Button { Content = Loc.T("Discard All", "Hủy tất cả"), Classes = { "ghost" }, Height = 30, Foreground = OriginTheme.AccentRed };
+        discardAllBtn.Click += (_, _) =>
+        {
+            int dropped = State.Ledger.DiscardAllPending();
+            RefreshAfterLedgerMutation();
+            State.NotifyToast(Loc.T($"Discarded {dropped} pending edit(s).", $"Đã hủy {dropped} thay đổi đang chờ."));
+        };
+
+        var commitNowBtn = new Button { Content = Loc.T($"Save to Game ({patches.Count})", $"Lưu vào Game ({patches.Count})"), Classes = { "primary-emerald" }, Height = 30 };
+        commitNowBtn.Click += (_, _) =>
+        {
+            FocusManager?.ClearFocus();
+            int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
+            RefreshAfterLedgerMutation();
+            State.NotifyToast(Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game."));
+        };
+
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { discardAllBtn, commitNowBtn },
+        };
+
+        _diffOverlay.Child = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                header,
+                new ScrollViewer { MaxHeight = 280, Content = listStack },
+                footer,
+            },
+        };
+    }
+
+    void RefreshAfterLedgerMutation()
+    {
+        if (_activePlayerId is { } pid && _playerTabs.TryGetValue(pid, out var entry))
+            entry.View.RefreshFromEntity();
+        _clubsView?.RefreshActiveView();
+        State.NotifyTacticsChanged();
+        RefreshStatusBar();
+        if (_diffOverlay.IsVisible)
+            RefreshDiffInspector();
     }
 
     internal async Task PickGraphicsFolderAsync()
@@ -1260,7 +1552,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.6.1", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.7.0", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -1341,7 +1633,13 @@ public sealed class MainShellWindow : Window
         _statusText.Text = $"{source} · {State.World.GameDate:dd-MM-yyyy} · {State.World.Players.Count:N0} {Loc.T("players", "cầu thủ")} · {State.World.Clubs.Count:N0} {Loc.T("clubs", "CLB")}";
         bool hasData = State.World.Players.Count > 0;
         int pending = State.Ledger.PendingCount;
-        _dirtyBadge.Text = pending > 0 ? Loc.T($"{pending} unsaved patch(es)", $"{pending} thay đổi chưa lưu") : Loc.T("Ready", "Sẵn sàng");
+        _dirtyBadge.Text = pending > 0
+            ? Loc.T($"{pending} unsaved patch(es) ▴", $"{pending} thay đổi chưa lưu ▴")
+            : Loc.T("Ready", "Sẵn sàng");
+        _dirtyBadge.Foreground = pending > 0 ? OriginTheme.AccentAmber : OriginTheme.TextMuted;
+        _dirtyBadgeBtn.IsEnabled = pending > 0 || _diffOverlay.IsVisible;
+        if (pending == 0) _diffOverlay.IsVisible = false;
+        else if (_diffOverlay.IsVisible) RefreshDiffInspector();
         if (_undoBtn is not null) _undoBtn.IsEnabled = hasData && State.Ledger.CanUndo;
         if (_redoBtn is not null) _redoBtn.IsEnabled = hasData && State.Ledger.CanRedo;
         if (_saveBtn is not null)

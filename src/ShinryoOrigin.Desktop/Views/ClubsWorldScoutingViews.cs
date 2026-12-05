@@ -18,19 +18,35 @@ public sealed class ClubsAndWorldView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity>? _openPlayer;
+    readonly Action<string>? _openGoldenGenForNation;
+    readonly Action<string>? _openScoutNationU21;
     readonly TextBox _clubSearchBox = new() { Height = 30 };
     readonly ListBox _clubsList = new() { MinHeight = 340, MaxHeight = 500 };
     readonly ContentControl _clubDetail = new();
     Action? _bindWorldTablesHandler;
+    Action? _refreshNationView;
     int _clubSubTabIndex;
 
-    public ClubsAndWorldView(WorkspaceState state, Action<PlayerEntity>? openPlayer = null)
+    public ClubsAndWorldView(
+        WorkspaceState state,
+        Action<PlayerEntity>? openPlayer = null,
+        Action<string>? openGoldenGenForNation = null,
+        Action<string>? openScoutNationU21 = null)
     {
         _state = state;
         _openPlayer = openPlayer;
+        _openGoldenGenForNation = openGoldenGenForNation;
+        _openScoutNationU21 = openScoutNationU21;
         BuildUi();
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
+    }
+
+    public void RefreshActiveView()
+    {
+        if (_clubsList.SelectedItem is ClubEntity club)
+            ShowClub(club);
+        _refreshNationView?.Invoke();
     }
 
     public void Detach()
@@ -91,11 +107,12 @@ public sealed class ClubsAndWorldView : UserControl
         compGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Reputation", "Danh tiếng"), "Reputation", 125));
 
         var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 200 });
-        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(95) });
-        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Youth Rating", "Chỉ số đào tạo trẻ"), "YouthRating", 160));
-        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("FIFA Rank", "Hạng FIFA"), "FifaRanking", 125));
-        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("FIFA Points", "Điểm FIFA"), "FifaPoints", 130));
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding(nameof(NationRowVm.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 175 });
+        natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding(nameof(NationRowVm.ShortName)), Width = new DataGridLength(72) });
+        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Players", "Cầu thủ"), nameof(NationRowVm.PlayerCount), 92));
+        natGrid.Columns.Add(OriginTheme.NumericColumn("U21", nameof(NationRowVm.U21Count), 78));
+        natGrid.Columns.Add(OriginTheme.NumericColumn("WK (PA≥155)", nameof(NationRowVm.WonderkidCount), 124));
+        natGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Youth Rating", "Đào tạo trẻ"), nameof(NationRowVm.YouthRating), 118));
 
         var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
         stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stadium", "Tên sân vận động"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 220 });
@@ -287,15 +304,260 @@ public sealed class ClubsAndWorldView : UserControl
             compGrid.ItemsSource = matches.Take(300).Select(c => new CompRowVm(c.Name, c.ShortName, c.NationName, c.Reputation)).ToArray();
             if (compCountPill.Child is TextBlock ct) ct.Text = $"{matches.Length:N0} {Loc.T("leagues", "giải")}";
         }
+        var nationStats = new Dictionary<string, (int Total, int U21, int Wonderkids, double AvgU21Pa)>(StringComparer.OrdinalIgnoreCase);
+        var natSpotlightHost = new Border
+        {
+            Width = 308,
+            Background = OriginTheme.CardElevatedBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(13, 12),
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        NationEntity? selectedNation = null;
+
+        void RecomputeNationStats()
+        {
+            nationStats.Clear();
+            var acc = new Dictionary<string, (int Total, int U21, int Wk, long U21PaSum)>(StringComparer.OrdinalIgnoreCase);
+            var gDate = _state.World.GameDate;
+            foreach (var p in _state.World.Players)
+            {
+                if (string.IsNullOrWhiteSpace(p.NationalityName)) continue;
+                acc.TryGetValue(p.NationalityName, out var cur);
+                int age = p.AgeAt(gDate);
+                bool isU21 = age <= 21;
+                bool isWk = p.Pa >= 155 && age <= 21;
+                acc[p.NationalityName] = (
+                    cur.Total + 1,
+                    cur.U21 + (isU21 ? 1 : 0),
+                    cur.Wk + (isWk ? 1 : 0),
+                    cur.U21PaSum + (isU21 ? p.Pa : 0));
+            }
+            foreach (var kv in acc)
+            {
+                double avgPa = kv.Value.U21 > 0 ? Math.Round((double)kv.Value.U21PaSum / kv.Value.U21, 1) : 0;
+                nationStats[kv.Key] = (kv.Value.Total, kv.Value.U21, kv.Value.Wk, avgPa);
+            }
+        }
+
+        void RefreshNatTop3()
+        {
+            natTop3.Children.Clear();
+            int ni = 0;
+            bool hasLiveYouth = _state.World.Nations.Any(x => x.YouthRating > 0);
+            if (hasLiveYouth)
+            {
+                foreach (var n in _state.World.Nations.OrderByDescending(x => x.YouthRating).Take(3))
+                    natTop3.Children.Add(MiniLeaderTile($"#{++ni}", n.Name, Loc.T($"Youth {n.YouthRating}", $"Trẻ {n.YouthRating}"), OriginTheme.AccentEmerald));
+            }
+            else
+            {
+                foreach (var n in _state.World.Nations
+                    .OrderByDescending(x => nationStats.TryGetValue(x.Name, out var st) ? st.Wonderkids : 0)
+                    .ThenByDescending(x => nationStats.TryGetValue(x.Name, out var st) ? st.U21 : 0)
+                    .Take(3))
+                {
+                    int wkCount = nationStats.TryGetValue(n.Name, out var st) ? st.Wonderkids : 0;
+                    natTop3.Children.Add(MiniLeaderTile($"#{++ni}", n.Name, Loc.T($"{wkCount} U21 WK", $"{wkCount} WK U21"), OriginTheme.AccentEmerald));
+                }
+            }
+        }
+
+        void UpdateNationSpotlight(NationEntity? n)
+        {
+            selectedNation = n;
+            if (n is null)
+            {
+                natSpotlightHost.BorderBrush = OriginTheme.BorderSubtle;
+                natSpotlightHost.Child = new TextBlock
+                {
+                    Text = Loc.T("Select a nation to open Academy Hub", "Chọn một quốc gia để mở Trạm Đào tạo"),
+                    Foreground = OriginTheme.TextMuted,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                };
+                return;
+            }
+
+            nationStats.TryGetValue(n.Name, out var ns);
+            natSpotlightHost.BorderBrush = new SolidColorBrush(OriginTheme.AccentEmerald.Color, 0.55);
+
+            var kpiGrid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,*"),
+                RowDefinitions = new RowDefinitions("Auto,Auto"),
+                ColumnSpacing = 8,
+                RowSpacing = 8,
+            };
+            Border MiniStat(string label, string val, IBrush accent) => new()
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 7),
+                Child = new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        new TextBlock { Text = label, FontSize = 10.5, Foreground = OriginTheme.TextMuted },
+                        new TextBlock { Text = val, FontSize = 15, FontWeight = FontWeight.Black, Foreground = accent },
+                    },
+                },
+            };
+            kpiGrid.Children.Add(MiniStat(Loc.T("Loaded Players", "Tổng cầu thủ"), $"{ns.Total:N0}", OriginTheme.TextPrimary));
+            var c1 = MiniStat(Loc.T("U21 Talent Pool", "Lứa U21"), $"{ns.U21:N0}", OriginTheme.AccentCyan);
+            Grid.SetColumn(c1, 1); kpiGrid.Children.Add(c1);
+            var r1c0 = MiniStat(Loc.T("Wonderkids PA≥155", "Wonderkid PA≥155"), $"{ns.Wonderkids:N0}", OriginTheme.AccentEmerald);
+            Grid.SetRow(r1c0, 1); kpiGrid.Children.Add(r1c0);
+            var r1c1 = MiniStat(Loc.T("Avg U21 PA", "PA TB lứa U21"), ns.AvgU21Pa > 0 ? $"{ns.AvgU21Pa:0.0}" : "-", OriginTheme.AccentAmber);
+            Grid.SetRow(r1c1, 1); Grid.SetColumn(r1c1, 1); kpiGrid.Children.Add(r1c1);
+
+            bool canEditYouth = !_state.World.IsLiveProcess || (_state.LiveSession?.Abi.NationYouthRating ?? 0) > 0;
+            var youthNud = new NumericUpDown
+            {
+                Minimum = 1,
+                Maximum = 200,
+                Increment = 5,
+                Value = Math.Clamp((int)(n.YouthRating > 0 ? n.YouthRating : 100), 1, 200),
+                FormatString = "0",
+                Width = 96,
+                Height = 32,
+                ShowButtonSpinner = false,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                IsEnabled = canEditYouth,
+            };
+            var applyYouthBtn = new Button
+            {
+                Content = Loc.T("Apply", "Áp dụng"),
+                Classes = { "accent" },
+                Height = 32,
+                Padding = new Thickness(12, 0),
+                IsEnabled = canEditYouth,
+            };
+            applyYouthBtn.Click += (_, _) =>
+            {
+                if (youthNud.Value is not decimal d) return;
+                short targetYr = (short)Math.Clamp((int)d, 1, 200);
+                short oldYr = n.YouthRating;
+                if (targetYr == oldYr) return;
+                if (_state.LiveSession is { } sess)
+                {
+                    sess.WriteNationYouthRating(n, _state.Ledger, targetYr);
+                }
+                else
+                {
+                    n.YouthRating = targetYr;
+                    _state.Ledger.Record(
+                        (ulong)Math.Max(1, n.Id),
+                        TransactionLedger.Int16Bytes(oldYr),
+                        TransactionLedger.Int16Bytes(targetYr),
+                        $"{n.Name}: Youth Rating -> {targetYr}",
+                        onUndo: () => n.YouthRating = oldYr,
+                        onRedo: () => n.YouthRating = targetYr);
+                }
+                _refreshNationView?.Invoke();
+                _state.NotifyToast(Loc.T($"Updated {n.Name} Youth Rating to {targetYr}.", $"Đã chỉnh Youth Rating {n.Name} thành {targetYr}."));
+            };
+
+            var youthEditBox = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("Nation Youth Rating (1–200)", "Chỉ số đào tạo trẻ quốc gia (1–200)"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextSecondary },
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { youthNud, applyYouthBtn } },
+                },
+            };
+            if (!canEditYouth)
+            {
+                youthEditBox.Children.Add(new TextBlock
+                {
+                    Text = Loc.T(
+                        "Youth Rating RAM offset is not mapped in this FM27 build profile yet — you can still forge a Golden Generation or scout U21 below.",
+                        "Offset Youth Rating chưa có trong profile bản FM27 này — bạn vẫn có thể Tạo Thế hệ Vàng hoặc Tuyển trạch U21 ngay bên dưới."),
+                    FontSize = 11,
+                    Foreground = OriginTheme.TextMuted,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            var forgeNationBtn = new Button
+            {
+                Content = Loc.T($"Forge Golden Generation ({n.ShortName}) →", $"Tạo Thế hệ Vàng cho {n.Name} →"),
+                Classes = { "accent" },
+                Height = 34,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            forgeNationBtn.Click += (_, _) => _openGoldenGenForNation?.Invoke(n.Name);
+
+            var scoutNationBtn = new Button
+            {
+                Content = Loc.T($"Scout U21 Wonderkids ({n.ShortName}) →", $"Tuyển trạch Wonderkid U21 {n.ShortName} →"),
+                Classes = { "chip" },
+                Height = 32,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                BorderBrush = OriginTheme.AccentEmerald,
+                Foreground = OriginTheme.AccentEmerald,
+            };
+            scoutNationBtn.Click += (_, _) => _openScoutNationU21?.Invoke(n.Name);
+
+            natSpotlightHost.Child = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("NATION ACADEMY HUB", "TRẠM ĐÀO TẠO QUỐC GIA"), FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 0.7, Foreground = OriginTheme.AccentEmerald },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        Children =
+                        {
+                            new TextBlock { Text = n.Name, FontSize = 16, FontWeight = FontWeight.Black, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                            OriginTheme.Pill(n.ShortName, OriginTheme.AccentEmerald, 10.5),
+                        },
+                    },
+                    kpiGrid,
+                    OriginTheme.SectionDivider(),
+                    youthEditBox,
+                    OriginTheme.SectionDivider(),
+                    forgeNationBtn,
+                    scoutNationBtn,
+                },
+            };
+        }
+
         void BindNat()
         {
             string q = natSearch.Text?.Trim() ?? "";
             var matches = _state.World.Nations
                 .Where(n => string.IsNullOrEmpty(q) || n.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || n.ShortName.Contains(q, StringComparison.OrdinalIgnoreCase))
                 .ToArray();
-            natGrid.ItemsSource = matches.Take(300).Select(n => new NationRowVm(n.Name, n.ShortName, n.YouthRating, n.FifaRanking, n.FifaPoints)).ToArray();
+            var rows = matches.Take(300).Select(n =>
+            {
+                nationStats.TryGetValue(n.Name, out var st);
+                return new NationRowVm(n, n.Name, n.ShortName, st.Total, st.U21, st.Wonderkids, n.YouthRating);
+            }).ToArray();
+            natGrid.ItemsSource = rows;
             if (natCountPill.Child is TextBlock nt) nt.Text = $"{matches.Length:N0} {Loc.T("nations", "quốc gia")}";
+
+            var keep = selectedNation is null
+                ? rows.FirstOrDefault()
+                : rows.FirstOrDefault(r => r.Nation.Id == selectedNation.Id) ?? rows.FirstOrDefault();
+            if (keep is not null)
+                natGrid.SelectedItem = keep;
+            UpdateNationSpotlight(keep?.Nation);
         }
+        natGrid.SelectionChanged += (_, _) =>
+        {
+            if (natGrid.SelectedItem is NationRowVm vm)
+                UpdateNationSpotlight(vm.Nation);
+        };
         void BindStad()
         {
             string q = stadSearch.Text?.Trim() ?? "";
@@ -308,6 +570,7 @@ public sealed class ClubsAndWorldView : UserControl
 
         void BindWorldTables()
         {
+            RecomputeNationStats();
             BindStaff();
             BindComp();
             BindNat();
@@ -318,20 +581,23 @@ public sealed class ClubsAndWorldView : UserControl
             foreach (var c in _state.World.Competitions.OrderByDescending(x => x.Reputation).Take(3))
                 compTop3.Children.Add(MiniLeaderTile($"#{++ci}", c.Name, Loc.T($"Rep {c.Reputation}", $"DT {c.Reputation}"), OriginTheme.AccentCyan));
 
-            natTop3.Children.Clear();
-            int ni = 0;
-            foreach (var n in _state.World.Nations.OrderByDescending(x => x.YouthRating).Take(3))
-                natTop3.Children.Add(MiniLeaderTile($"#{++ni}", n.Name, Loc.T($"Youth {n.YouthRating}", $"Trẻ {n.YouthRating}"), OriginTheme.AccentEmerald));
+            RefreshNatTop3();
 
             stadTop3.Children.Clear();
             int si = 0;
             foreach (var st in _state.World.Stadiums.OrderByDescending(x => x.Capacity).Take(3))
                 stadTop3.Children.Add(MiniLeaderTile($"#{++si}", st.Name, $"{st.Capacity:N0}", OriginTheme.AccentViolet));
         }
-        staffSearchBox.TextChanged += (_, _) => BindStaff();
-        compSearch.TextChanged += (_, _) => BindComp();
-        natSearch.TextChanged += (_, _) => BindNat();
-        stadSearch.TextChanged += (_, _) => BindStad();
+        _refreshNationView = () =>
+        {
+            RecomputeNationStats();
+            BindNat();
+            RefreshNatTop3();
+        };
+        OriginTheme.BindDebouncedTextChanged(staffSearchBox, BindStaff);
+        OriginTheme.BindDebouncedTextChanged(compSearch, BindComp);
+        OriginTheme.BindDebouncedTextChanged(natSearch, BindNat);
+        OriginTheme.BindDebouncedTextChanged(stadSearch, BindStad);
         BindWorldTables();
         _bindWorldTablesHandler = BindWorldTables;
         _state.WorldReloaded += _bindWorldTablesHandler;
@@ -362,10 +628,15 @@ public sealed class ClubsAndWorldView : UserControl
             },
         };
 
+        var natSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,312"), ColumnSpacing = 12 };
+        natSplit.Children.Add(OriginTheme.Card(Loc.T("Nations & Talent Pipeline", "Liên đoàn & Trạm Đào tạo Quốc gia"), WrapDirectoryTab(natSearch, natCountPill, natTop3, natGrid)));
+        Grid.SetColumn(natSpotlightHost, 1);
+        natSplit.Children.Add(natSpotlightHost);
+
         tabs.Items.Add(new TabItem { Header = Loc.T("Clubs & Finances", "CLB & Tài chính"), Content = clubsGrid });
         tabs.Items.Add(new TabItem { Header = Loc.T("Staff", "Nhân sự / HLV"), Content = staffSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Competitions", "Giải đấu"), Content = OriginTheme.Card(Loc.T("Competitions", "Các giải đấu"), WrapDirectoryTab(compSearch, compCountPill, compTop3, compGrid)) });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Nations", "Quốc gia"), Content = OriginTheme.Card(Loc.T("Nations", "Liên đoàn & Youth Rating"), WrapDirectoryTab(natSearch, natCountPill, natTop3, natGrid)) });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Nations", "Quốc gia"), Content = natSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Stadiums", "Sân vận động"), Content = OriginTheme.Card(Loc.T("Stadiums", "Hệ thống sân vận động"), WrapDirectoryTab(stadSearch, stadCountPill, stadTop3, stadGrid)) });
         tabs.SelectedIndex = 0;
 
@@ -1084,7 +1355,7 @@ public sealed class ClubsAndWorldView : UserControl
 
     sealed record StaffRowVm(StaffEntity Staff, string Name, string Role, string Club, short Ca, short Pa, string Formation);
     sealed record CompRowVm(string Name, string ShortName, string Nation, short Reputation);
-    sealed record NationRowVm(string Name, string ShortName, short YouthRating, int FifaRanking, float FifaPoints);
+    sealed record NationRowVm(NationEntity Nation, string Name, string ShortName, int PlayerCount, int U21Count, int WonderkidCount, short YouthRating);
     sealed record StadiumRowVm(string Name, string Club, int Capacity, int Seating);
 }
 

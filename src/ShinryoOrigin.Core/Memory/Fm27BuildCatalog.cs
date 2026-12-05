@@ -127,7 +127,8 @@ public sealed record Fm27Win64Abi(
     uint StadiumClubPtr = 0,
     uint CompNationPtr = 0,
     uint StaffCaOffset = 0,
-    uint StaffPaOffset = 0);
+    uint StaffPaOffset = 0,
+    uint NationYouthRating = 0);
 
 public sealed class Fm27BuildCatalog
 {
@@ -294,7 +295,8 @@ public sealed class Fm27BuildCatalog
             StadiumClubPtr: Hex(stNode["clubPtr"]),
             CompNationPtr: Hex(cpNode["nationPtr"]),
             StaffCaOffset: Hex(sfNode["caOffset"]),
-            StaffPaOffset: Hex(sfNode["paOffset"]));
+            StaffPaOffset: Hex(sfNode["paOffset"]),
+            NationYouthRating: Hex(nNode["youthRating"]));
 
         var builds = new List<Fm27BuildProfile>();
         foreach (var b in root["builds"]!.AsArray().OfType<JsonObject>())

@@ -206,7 +206,7 @@ public static class TacticsEngine
         double def = LineAvg(picks, PitchLine.Defence, includeGk: true);
         var xi = picks.Where(x => x.Starter is not null).Select(x => x.Starter!).ToArray();
         double bench = xi.Length == 0 ? 0 : Math.Round(picks.Average(x => x.BackupScore > 0 ? x.BackupScore : Math.Max(40, x.StarterScore - 18)), 1);
-        double styleFit = xi.Length == 0 ? 0 : Math.Round(xi.Average(p => TacticalPresets.ScorePlayerForPreset(p, preset)), 1);
+        double styleFit = TacticalPresets.ScoreSquadForPreset(picks, preset);
 
         double techAvg = xi.Length == 0 ? 10 : Math.Round(xi.Average(p => (p.GetAttr(Attr.Passing) + p.GetAttr(Attr.FirstTouch) + p.GetAttr(Attr.Technique) + p.GetAttr(Attr.Dribbling)) / 4.0), 1);
         double mentalAvg = xi.Length == 0 ? 10 : Math.Round(xi.Average(p => (p.GetAttr(Attr.Decisions) + p.GetAttr(Attr.Composure) + p.GetAttr(Attr.Anticipation) + p.GetAttr(Attr.WorkRate)) / 4.0), 1);
@@ -414,9 +414,8 @@ public static class TacticsEngine
             }
         }
 
-        var xiPlayers = xi.Select(x => x.Starter!).ToArray();
         var bestPresets = TacticalPresets.OfficialTen
-            .Select(pr => (pr.Kind, Math.Round(xiPlayers.Length == 0 ? 50.0 : xiPlayers.Average(pl => TacticalPresets.ScorePlayerForPreset(pl, pr.Kind)), 1)))
+            .Select(pr => (pr.Kind, TacticalPresets.ScoreSquadForPreset(summary.Picks, pr.Kind)))
             .OrderByDescending(x => x.Item2)
             .ToArray();
 

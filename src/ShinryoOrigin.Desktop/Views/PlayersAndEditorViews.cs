@@ -411,6 +411,8 @@ public sealed class PlayerProfileEditorView : UserControl
         BuildUi();
     }
 
+    public void RefreshFromEntity() => BuildUi();
+
     void BuildUi()
     {
         bool vi = Loc.IsVi;

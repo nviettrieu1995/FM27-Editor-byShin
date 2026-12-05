@@ -91,4 +91,84 @@ public static class TacticalPresets
         double avg = prof.KeyAttributes.Average(a => p.GetAttr(a));
         return Math.Round(Math.Clamp(avg * 5.0, 0, 100), 1);
     }
+
+    public static double ScoreSquadForPreset(IReadOnlyList<SlotAssignment> picks, TacticalPresetKind preset)
+    {
+        var starters = picks.Where(p => p.Starter is not null).ToArray();
+        var outfield = starters.Where(p => p.Slot.Position != PositionSlot.Goalkeeper).ToArray();
+        if (outfield.Length == 0)
+            return starters.Length == 0 ? 50.0 : Math.Round(starters.Average(p => ScorePlayerForPreset(p.Starter!, preset)), 1);
+
+        double baseScore = outfield.Average(p => ScorePlayerForPreset(p.Starter!, preset));
+        var gk = starters.FirstOrDefault(p => p.Slot.Position == PositionSlot.Goalkeeper)?.Starter;
+        double avgCa = outfield.Average(p => (double)p.Starter!.Ca);
+
+        double midAtkTech = outfield
+            .Where(p => p.Slot.Line is PitchLine.Midfield or PitchLine.Attack)
+            .DefaultIfEmpty(outfield[0])
+            .Average(p => (p.Starter!.GetAttr(Attr.Passing) + p.Starter.GetAttr(Attr.FirstTouch) + p.Starter.GetAttr(Attr.Technique)
+                         + p.Starter.GetAttr(Attr.Vision) + p.Starter.GetAttr(Attr.Decisions)) / 5.0);
+
+        double atkTechAvg = outfield.Average(p => (p.Starter!.GetAttr(Attr.Passing) + p.Starter.GetAttr(Attr.Technique)
+                                                + p.Starter.GetAttr(Attr.Dribbling) + p.Starter.GetAttr(Attr.OffTheBall)
+                                                + p.Starter.GetAttr(Attr.Finishing) + p.Starter.GetAttr(Attr.Vision)) / 6.0);
+
+        double defAvg = outfield.Average(p => (p.Starter!.GetAttr(Attr.Marking) + p.Starter.GetAttr(Attr.Tackling)
+                                            + p.Starter.GetAttr(Attr.Positioning) + p.Starter.GetAttr(Attr.Strength)) / 4.0);
+
+        double pressEngine = outfield.Average(p => (p.Starter!.GetAttr(Attr.WorkRate) + p.Starter.GetAttr(Attr.Stamina)
+                                                 + p.Starter.GetAttr(Attr.Pace) + p.Starter.GetAttr(Attr.Acceleration)
+                                                 + p.Starter.GetAttr(Attr.Anticipation)) / 5.0);
+
+        double wideThreat = outfield
+            .Where(p => p.Slot.Position is PositionSlot.DefenderLeft or PositionSlot.DefenderRight
+                     or PositionSlot.WingBackLeft or PositionSlot.WingBackRight
+                     or PositionSlot.MidfielderLeft or PositionSlot.MidfielderRight
+                     or PositionSlot.AttackingMidLeft or PositionSlot.AttackingMidRight)
+            .DefaultIfEmpty(outfield[0])
+            .Average(p => (p.Starter!.GetAttr(Attr.Crossing) + p.Starter.GetAttr(Attr.Pace) + p.Starter.GetAttr(Attr.Dribbling)) / 3.0);
+
+        double targetAerial = outfield
+            .Where(p => p.Slot.Line == PitchLine.Attack)
+            .DefaultIfEmpty(outfield[0])
+            .Average(p => (p.Starter!.GetAttr(Attr.Heading) + p.Starter.GetAttr(Attr.JumpingReach) + p.Starter.GetAttr(Attr.OffTheBall)) / 3.0);
+
+        double frontSpeed = outfield
+            .Where(p => p.Slot.Line == PitchLine.Attack
+                     || p.Slot.Position is PositionSlot.MidfielderLeft or PositionSlot.MidfielderRight
+                     or PositionSlot.AttackingMidLeft or PositionSlot.AttackingMidRight)
+            .DefaultIfEmpty(outfield[0])
+            .Average(p => (p.Starter!.GetAttr(Attr.Pace) + p.Starter.GetAttr(Attr.Acceleration) + p.Starter.GetAttr(Attr.OffTheBall)) / 3.0);
+
+        double gkDistBonus = gk is null ? 0 : Math.Clamp((gk.GetAttr(Attr.Passing) + gk.GetAttr(Attr.Composure) - 22.0) * 0.15, -1.5, 2.0);
+
+        double adj = preset switch
+        {
+            TacticalPresetKind.ControlPossession => Math.Clamp((midAtkTech - 12.5) * 1.4, -3.5, 4.5) + gkDistBonus,
+            TacticalPresetKind.TikiTaka => Math.Clamp((midAtkTech - 12.6) * 1.55, -4.0, 5.0) + gkDistBonus,
+            TacticalPresetKind.VerticalTikiTaka => Math.Clamp((midAtkTech - 12.3) * 1.2 + (frontSpeed - 12.5) * 0.6, -3.0, 4.5),
+            TacticalPresetKind.Gegenpress => Math.Clamp((pressEngine - 12.5) * 1.5, -3.5, 5.0),
+            TacticalPresetKind.WingPlay => Math.Clamp((wideThreat - 12.5) * 1.1 + (targetAerial - 12.2) * 0.6, -3.5, 4.2),
+            TacticalPresetKind.RouteOne => Math.Clamp((targetAerial - 12.5) * 1.1 - Math.Max(0.0, midAtkTech - 14.0) * 1.2, -5.0, 3.5),
+            TacticalPresetKind.FluidCounterAttack => Math.Clamp((frontSpeed - 12.5) * 1.25 + (midAtkTech - 12.0) * 0.4, -3.0, 4.2),
+            TacticalPresetKind.DirectCounterAttack => Math.Clamp((frontSpeed - 12.6) * 1.35 - Math.Max(0.0, avgCa - 150.0) * 0.12, -4.0, 4.0),
+            TacticalPresetKind.Catenaccio => LowBlockRealismAdjust(avgCa, atkTechAvg, defAvg, isParkBus: false),
+            TacticalPresetKind.ParkTheBus => LowBlockRealismAdjust(avgCa, atkTechAvg, defAvg, isParkBus: true),
+            _ => 0,
+        };
+
+        return Math.Round(Math.Clamp(baseScore + adj, 0, 100), 1);
+    }
+
+    static double LowBlockRealismAdjust(double avgCa, double atkTechAvg, double defAvg, bool isParkBus)
+    {
+        double pen = 0;
+        if (avgCa >= 142)
+            pen -= Math.Clamp((avgCa - 140.0) * (isParkBus ? 0.42 : 0.28), 1.0, isParkBus ? 8.5 : 5.5);
+        if (atkTechAvg > defAvg + 0.6)
+            pen -= Math.Clamp((atkTechAvg - defAvg) * (isParkBus ? 2.4 : 1.6), 1.0, isParkBus ? 4.5 : 3.0);
+        if (avgCa <= 130 && defAvg >= atkTechAvg)
+            pen += isParkBus ? 2.8 : 2.2;
+        return pen;
+    }
 }

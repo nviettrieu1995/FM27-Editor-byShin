@@ -42,6 +42,7 @@ public sealed class ScoutingHubView : UserControl
     PlayerEntity? _compareB;
     Action? _syncTabActions;
     Action<PositionSlot, RoleDefinition?, bool>? _applyFilterFromPlanner;
+    Action<ScoutFilterSpec>? _applyCustomSpec;
     Action<PlayerEntity, PlayerEntity?>? _jumpToCompare;
 
     public ScoutingHubView(WorkspaceState state, Action<PlayerEntity> openPlayer)
@@ -59,6 +60,20 @@ public sealed class ScoutingHubView : UserControl
         _state.WorldReloaded -= RefreshAll;
         _state.TacticsStateChanged -= RefreshAll;
     }
+
+    public void OpenSearchForSlot(PositionSlot slot, RoleDefinition? role = null, bool prioritizeYouth = false) =>
+        _applyFilterFromPlanner?.Invoke(slot, role, prioritizeYouth);
+
+    public void OpenSearchForNationWonderkids(string nationName) =>
+        _applyCustomSpec?.Invoke(new ScoutFilterSpec
+        {
+            NameOrClubQuery = nationName,
+            MaxAge = 21,
+            MinPa = 140,
+            ExcludeUserClub = false,
+            SortBy = ScoutSortBy.Pa,
+            Limit = 150,
+        });
 
     void BuildShell()
     {
@@ -1209,7 +1224,7 @@ public sealed class ScoutingHubView : UserControl
             },
         };
 
-        // Cross-tab actions (from Squad Planner & ScoutReportCard)
+        // Cross-tab actions (from Squad Planner, Tactics & Nations Hub)
         _applyFilterFromPlanner = (slotPos, role, u26Only) =>
         {
             _activePresetKey = "";
@@ -1222,6 +1237,16 @@ public sealed class ScoutingHubView : UserControl
                 ExcludeUserClub = true,
                 SortBy = ScoutSortBy.GradeScore,
             };
+            SyncControlsFromSpec();
+            RebuildPresetChips();
+            _tabs.SelectedIndex = 0;
+            RunScoutSearch();
+        };
+
+        _applyCustomSpec = spec =>
+        {
+            _activePresetKey = "";
+            _spec = spec;
             SyncControlsFromSpec();
             RebuildPresetChips();
             _tabs.SelectedIndex = 0;

@@ -444,6 +444,9 @@ public sealed class Fm27LiveSession : IDisposable
         uint idOff = Abi.NationId > 0 ? Abi.NationId : 0x0Cu;
         uint nameOff = Abi.NationName > 0 ? Abi.NationName : 0x18u;
         uint shortOff = Abi.NationShortName > 0 ? Abi.NationShortName : 0x20u;
+        uint yrOff = Abi.NationYouthRating;
+        int bufLen = Math.Max(0x80, yrOff > 0 ? (int)yrOff + 4 : 0x80);
+        if (buf.Length < bufLen) buf = new byte[bufLen];
 
         foreach (ulong addr in ptrs)
         {
@@ -455,12 +458,17 @@ public sealed class Fm27LiveSession : IDisposable
             if (string.IsNullOrWhiteSpace(name)) name = shortName;
             if (string.IsNullOrWhiteSpace(name)) continue;
 
+            short youthRating = yrOff > 0 && (int)yrOff + 2 <= buf.Length
+                ? Math.Clamp(BinaryPrimitives.ReadInt16LittleEndian(buf.AsSpan((int)yrOff, 2)), (short)0, (short)200)
+                : (short)0;
+
             var entity = new NationEntity
             {
                 Address = addr,
                 Id = id,
                 Name = name,
                 ShortName = shortName,
+                YouthRating = youthRating,
             };
             map[addr] = entity;
             dest.Add(entity);
@@ -1213,23 +1221,36 @@ public sealed class Fm27LiveSession : IDisposable
         return snapshot;
     }
 
-    public DateOnly ReadGameDate()
+    public DateOnly? TryReadLiveGameDate()
     {
-        if (Build.DirectGameDateRva != 0)
+        try
         {
-            uint rawDirect = Memory.ReadUInt32(Memory.ModuleBase + Build.DirectGameDateRva);
-            var decodedDirect = SiBinaryCodec.DecodePackedDate(rawDirect);
-            if (decodedDirect.Year is >= 2024 and <= 2100)
-                return decodedDirect;
+            if (Build.DirectGameDateRva != 0)
+            {
+                uint rawDirect = Memory.ReadUInt32(Memory.ModuleBase + Build.DirectGameDateRva);
+                var decodedDirect = SiBinaryCodec.DecodePackedDate(rawDirect);
+                if (decodedDirect.Year is >= 2024 and <= 2100)
+                    return decodedDirect;
+            }
+            if (Build.GameDateRva != 0)
+            {
+                ulong mgr = Memory.ReadUInt64(Memory.ModuleBase + Build.GameDateRva);
+                if (mgr >= 0x10000)
+                {
+                    var decoded = SiBinaryCodec.DecodePackedDate(Memory.ReadUInt32(mgr + Abi.GameDateOffset));
+                    if (decoded.Year is >= 2024 and <= 2100)
+                        return decoded;
+                }
+            }
         }
-        if (Build.GameDateRva != 0)
+        catch
         {
-            ulong mgr = Memory.ReadUInt64(Memory.ModuleBase + Build.GameDateRva);
-            if (mgr >= 0x10000)
-                return SiBinaryCodec.DecodePackedDate(Memory.ReadUInt32(mgr + Abi.GameDateOffset));
+            // Process may have closed or transitioned mid-save; ignore silently
         }
-        return new DateOnly(2026, 8, 15);
+        return null;
     }
+
+    public DateOnly ReadGameDate() => TryReadLiveGameDate() ?? new DateOnly(2026, 8, 15);
 
     public void WritePlayerField(PlayerEntity player, TransactionLedger ledger, Attr attr, byte newValue)
     {
@@ -1520,6 +1541,24 @@ public sealed class Fm27LiveSession : IDisposable
         }
     }
 
+    public void WriteNationYouthRating(NationEntity nation, TransactionLedger ledger, short newValue)
+    {
+        short clamped = Math.Clamp(newValue, (short)1, (short)200);
+        short oldVal = nation.YouthRating;
+        if (clamped == oldVal) return;
+        nation.YouthRating = clamped;
+        if (nation.Address >= 0x10000 && Abi.NationYouthRating > 0)
+        {
+            ledger.Record(
+                nation.Address + Abi.NationYouthRating,
+                TransactionLedger.Int16Bytes(oldVal),
+                TransactionLedger.Int16Bytes(clamped),
+                $"{nation.Name}: Youth Rating -> {clamped}",
+                onUndo: () => nation.YouthRating = oldVal,
+                onRedo: () => nation.YouthRating = clamped);
+        }
+    }
+
     public void WriteClubFacilitiesAndProfile(
         ClubEntity club,
         TransactionLedger ledger,
@@ -1538,21 +1577,27 @@ public sealed class Fm27LiveSession : IDisposable
     {
         if (reputation is short nextRep)
         {
+            short oldRep = club.Reputation;
             short clamped = Math.Clamp(nextRep, (short)1, (short)10000);
-            if (clamped != club.Reputation && club.Address >= 0x10000)
+            if (clamped != oldRep && club.Address >= 0x10000)
             {
                 uint repOff = Abi.ClubReputation > 0 ? Abi.ClubReputation : 0x168u;
-                ledger.Record(club.Address + repOff, TransactionLedger.Int16Bytes(club.Reputation), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Reputation -> {clamped}");
+                ledger.Record(club.Address + repOff, TransactionLedger.Int16Bytes(oldRep), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Reputation -> {clamped}",
+                    onUndo: () => club.Reputation = oldRep,
+                    onRedo: () => club.Reputation = clamped);
             }
             club.Reputation = clamped;
         }
         if (morale is byte nextMorale)
         {
+            byte oldMorale = club.Morale;
             byte clamped = Math.Clamp(nextMorale, (byte)1, (byte)20);
-            if (clamped != club.Morale && club.Address >= 0x10000)
+            if (clamped != oldMorale && club.Address >= 0x10000)
             {
                 uint moraleOff = Abi.ClubMorale > 0 ? Abi.ClubMorale : 0x163u;
-                ledger.Record(club.Address + moraleOff, [club.Morale], [clamped], $"{club.Name}: Morale -> {clamped}");
+                ledger.Record(club.Address + moraleOff, [oldMorale], [clamped], $"{club.Name}: Morale -> {clamped}",
+                    onUndo: () => club.Morale = oldMorale,
+                    onRedo: () => club.Morale = clamped);
             }
             club.Morale = clamped;
         }
@@ -1561,9 +1606,12 @@ public sealed class Fm27LiveSession : IDisposable
         void WriteDetByte(byte? nextVal, byte currentVal, Action<byte> setter, uint off, string label)
         {
             if (nextVal is not byte v) return;
+            byte oldVal = currentVal;
             byte clamped = Math.Clamp(v, (byte)1, (byte)20);
-            if (clamped != currentVal && detAddr >= 0x10000)
-                ledger.Record(detAddr + off, [currentVal], [clamped], $"{club.Name}: {label} -> {clamped}");
+            if (clamped != oldVal && detAddr >= 0x10000)
+                ledger.Record(detAddr + off, [oldVal], [clamped], $"{club.Name}: {label} -> {clamped}",
+                    onUndo: () => setter(oldVal),
+                    onRedo: () => setter(clamped));
             setter(clamped);
         }
         WriteDetByte(training, club.TrainingFacilities, v => club.TrainingFacilities = v, 0x120u, "Training Facilities");
@@ -1575,34 +1623,46 @@ public sealed class Fm27LiveSession : IDisposable
 
         if (yearFounded is short nextYr)
         {
+            short oldYr = club.YearFounded;
             short clamped = Math.Clamp(nextYr, (short)1840, (short)2035);
-            if (clamped != club.YearFounded && detAddr >= 0x10000)
-                ledger.Record(detAddr + 0xD8u, TransactionLedger.Int16Bytes(club.YearFounded), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Founded -> {clamped}");
+            if (clamped != oldYr && detAddr >= 0x10000)
+                ledger.Record(detAddr + 0xD8u, TransactionLedger.Int16Bytes(oldYr), TransactionLedger.Int16Bytes(clamped), $"{club.Name}: Founded -> {clamped}",
+                    onUndo: () => club.YearFounded = oldYr,
+                    onRedo: () => club.YearFounded = clamped);
             club.YearFounded = clamped;
         }
 
         ulong attAddr = club.AttendanceAddress;
         if (avgAttendance is int nextAtt)
         {
+            int oldAtt = club.AverageAttendance;
             int clamped = Math.Clamp(nextAtt, 0, 250000);
-            if (clamped != club.AverageAttendance && attAddr >= 0x10000)
-                ledger.Record(attAddr + 0x68u, TransactionLedger.Int32Bytes(club.AverageAttendance), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Avg Attendance -> {clamped:N0}");
+            if (clamped != oldAtt && attAddr >= 0x10000)
+                ledger.Record(attAddr + 0x68u, TransactionLedger.Int32Bytes(oldAtt), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Avg Attendance -> {clamped:N0}",
+                    onUndo: () => club.AverageAttendance = oldAtt,
+                    onRedo: () => club.AverageAttendance = clamped);
             club.AverageAttendance = clamped;
         }
         if (seasonTicketHolders is int nextHolders)
         {
+            int oldHolders = club.SeasonTicketHolders;
             int clamped = Math.Clamp(nextHolders, 0, 200000);
-            if (clamped != club.SeasonTicketHolders && attAddr >= 0x10000)
-                ledger.Record(attAddr + 0x6Cu, TransactionLedger.Int32Bytes(club.SeasonTicketHolders), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Season Ticket Holders -> {clamped:N0}");
+            if (clamped != oldHolders && attAddr >= 0x10000)
+                ledger.Record(attAddr + 0x6Cu, TransactionLedger.Int32Bytes(oldHolders), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Season Ticket Holders -> {clamped:N0}",
+                    onUndo: () => club.SeasonTicketHolders = oldHolders,
+                    onRedo: () => club.SeasonTicketHolders = clamped);
             club.SeasonTicketHolders = clamped;
         }
         if (stadiumCapacity is int nextCap)
         {
+            int oldCap = club.StadiumCapacity;
             int clamped = Math.Clamp(nextCap, 500, 250000);
-            if (clamped != club.StadiumCapacity && club.StadiumAddress >= 0x10000)
+            if (clamped != oldCap && club.StadiumAddress >= 0x10000)
             {
                 uint capOff = Abi.StadiumCapacity > 0 ? Abi.StadiumCapacity : 0x7Cu;
-                ledger.Record(club.StadiumAddress + capOff, TransactionLedger.Int32Bytes(club.StadiumCapacity), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Stadium Capacity -> {clamped:N0}");
+                ledger.Record(club.StadiumAddress + capOff, TransactionLedger.Int32Bytes(oldCap), TransactionLedger.Int32Bytes(clamped), $"{club.Name}: Stadium Capacity -> {clamped:N0}",
+                    onUndo: () => club.StadiumCapacity = oldCap,
+                    onRedo: () => club.StadiumCapacity = clamped);
             }
             club.StadiumCapacity = clamped;
         }
