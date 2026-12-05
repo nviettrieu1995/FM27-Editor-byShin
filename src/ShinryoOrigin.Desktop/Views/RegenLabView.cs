@@ -13,7 +13,7 @@ namespace ShinryoOrigin.Desktop.Views;
 
 /// <summary>
 /// Section 6: Regen Lab &amp; Academy Studio — Random Golden Generation (Club / Domestic),
-/// Wonderkid Forge (Tier C-SS &amp; 28 Legends + exact Traits), and Newgen Database (~30% Legend Descendants).
+/// Wonderkid Forge (Tier C-SS &amp; 64 Legends + exact Traits), and Newgen Database (~30% Legend Descendants).
 /// </summary>
 public sealed class RegenLabView : UserControl
 {
@@ -33,7 +33,10 @@ public sealed class RegenLabView : UserControl
         _state = state;
         _openPlayer = openPlayer;
         _newgenEntries = _state.NewgenVault.LoadAll().ToList();
-        if (_newgenEntries.Count == 0 && _state.World.Players.Count > 0)
+        bool hasLegacyStaleBatch = _newgenEntries.Count == 0
+            || _newgenEntries.Any(e => e.FirstName.Contains("Jr.", StringComparison.OrdinalIgnoreCase))
+            || _newgenEntries.Select(e => e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() < _newgenEntries.Count;
+        if (hasLegacyStaleBatch && _state.World.Players.Count > 0)
         {
             _newgenEntries = NewgenDatabaseGenerator.GenerateBatch(
                 new NewgenBatchOptions(Count: 40, LegendDescendantPct: 30, Seed: 2027),
@@ -131,12 +134,13 @@ public sealed class RegenLabView : UserControl
         };
 
         var ggGrid = MakeGrid();
-        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(GoldenRowVm.Name)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 148 });
-        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(GoldenRowVm.Club)), Width = new DataGridLength(96) });
-        ggGrid.Columns.Add(OriginTheme.NumericColumn("CA", nameof(GoldenRowVm.CaDiff), 86));
-        ggGrid.Columns.Add(OriginTheme.NumericColumn("PA", nameof(GoldenRowVm.PaDiff), 86));
-        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Tier / DNA", "Cấp / DNA"), Binding = new Binding(nameof(GoldenRowVm.Dna)), Width = new DataGridLength(195) });
-        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role & Traits", "Vai trò · Traits"), Binding = new Binding(nameof(GoldenRowVm.RoleTraits)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 130 });
+        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(GoldenRowVm.Name)), Width = new DataGridLength(0.95, DataGridLengthUnitType.Star), MinWidth = 140 });
+        ggGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(GoldenRowVm.Age), 64));
+        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(GoldenRowVm.Club)), Width = new DataGridLength(90) });
+        ggGrid.Columns.Add(OriginTheme.NumericColumn("CA", nameof(GoldenRowVm.CaDiff), 84));
+        ggGrid.Columns.Add(OriginTheme.NumericColumn("PA", nameof(GoldenRowVm.PaDiff), 84));
+        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Tier / DNA", "Cấp / DNA"), Binding = new Binding(nameof(GoldenRowVm.Dna)), Width = new DataGridLength(225) });
+        ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role & Traits", "Vai trò · Traits"), Binding = new Binding(nameof(GoldenRowVm.RoleTraits)), Width = new DataGridLength(0.95, DataGridLengthUnitType.Star), MinWidth = 125 });
 
         void RefreshScopeChips()
         {
@@ -180,7 +184,8 @@ public sealed class RegenLabView : UserControl
             ggBannerText.Text = vi ? _lastGoldenGen.ScopeSummaryVi : _lastGoldenGen.ScopeSummaryEn;
             ggGrid.ItemsSource = _lastGoldenGen.Results.Select(r => new GoldenRowVm(
                 r.Player,
-                $"{r.Player.DisplayName} ({r.Player.AgeAt(_state.World.GameDate)}t)",
+                r.Player.DisplayName,
+                r.Player.AgeAt(_state.World.GameDate),
                 r.Player.ClubName,
                 $"{r.CaBefore} → {r.CaAfter}",
                 $"{r.PaBefore} → {r.PaAfter}",
@@ -251,7 +256,7 @@ public sealed class RegenLabView : UserControl
         };
 
         // ============================================================
-        // TAB 1: MAKE WONDERKID (TIERS C-SS OR 28 LEGENDS)
+        // TAB 1: MAKE WONDERKID (TIERS C-SS OR 64 LEGENDS)
         // ============================================================
         var wkSearchBox = new TextBox { Watermark = Loc.T("Find player in save…", "Tìm cầu thủ trong save…"), MinWidth = 220, Height = 32 };
         var wkPlayerCombo = new ComboBox
@@ -283,6 +288,12 @@ public sealed class RegenLabView : UserControl
 
         var wkTierWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
         var wkModeWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+        var wkLegendFilterBox = new TextBox
+        {
+            Watermark = Loc.T($"Filter {LegendCatalog.All.Count} legends…", $"Lọc {LegendCatalog.All.Count} huyền thoại…"),
+            Width = 175,
+            Height = 32,
+        };
         var wkLegendCombo = new ComboBox
         {
             ItemsSource = LegendCatalog.All,
@@ -290,8 +301,24 @@ public sealed class RegenLabView : UserControl
             MinWidth = 310,
             Height = 32,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LegendTemplate>((l, _) =>
-                new TextBlock { Text = l is null ? "" : $"{l.Name} · {l.RoleCode} ({l.FavouredClub} · {l.Era.Split('·')[0].Trim()})" }),
+                new TextBlock { Text = l is null ? "" : $"{EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.Name} · {l.RoleCode} ({l.FavouredClub} · {l.Era.Split('·')[0].Trim()})" }),
         };
+        void RefreshWkLegendList()
+        {
+            string lq = wkLegendFilterBox.Text?.Trim() ?? "";
+            var filtered = string.IsNullOrWhiteSpace(lq)
+                ? LegendCatalog.All
+                : LegendCatalog.All.Where(l =>
+                    l.Name.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                    || l.FavouredClub.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                    || l.NationalityName.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                    || EnumCatalog.ShortPosCode(l.PrimaryPosition).Contains(lq, StringComparison.OrdinalIgnoreCase)
+                    || l.RoleCode.Contains(lq, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (filtered.Count == 0) filtered = LegendCatalog.All;
+            wkLegendCombo.ItemsSource = filtered;
+            wkLegendCombo.SelectedItem = filtered.FirstOrDefault(l => l.Key == wkLegend.Key) ?? filtered[0];
+        }
+        wkLegendFilterBox.TextChanged += (_, _) => RefreshWkLegendList();
         var wkPreviewBox = new Border
         {
             Background = OriginTheme.CardElevatedBg,
@@ -368,7 +395,7 @@ public sealed class RegenLabView : UserControl
                 wkTierWrap.Children.Add(b);
             }
             wkModeWrap.Children.Clear();
-            foreach (var (isLeg, lbl) in new[] { (false, Loc.T("By Tier C–SS", "Theo cấp C–SS")), (true, Loc.T("Clone Legend DNA & Traits (28)", "Theo Huyền thoại + Traits chuẩn (28)")) })
+            foreach (var (isLeg, lbl) in new[] { (false, Loc.T("By Tier C–SS", "Theo cấp C–SS")), (true, Loc.T($"Clone Legend DNA & Traits ({LegendCatalog.All.Count})", $"Theo Huyền thoại + Traits chuẩn ({LegendCatalog.All.Count})")) })
             {
                 bool active = wkUseLegend == isLeg;
                 var b = new Button
@@ -381,7 +408,14 @@ public sealed class RegenLabView : UserControl
                     BorderBrush = active ? OriginTheme.AccentCyan : OriginTheme.BorderSubtle,
                 };
                 bool cap = isLeg;
-                b.Click += (_, _) => { wkUseLegend = cap; wkLegendCombo.IsVisible = wkUseLegend; RefreshWkControls(); RefreshWkPreview(); };
+                b.Click += (_, _) =>
+                {
+                    wkUseLegend = cap;
+                    wkLegendFilterBox.IsVisible = wkUseLegend;
+                    wkLegendCombo.IsVisible = wkUseLegend;
+                    RefreshWkControls();
+                    RefreshWkPreview();
+                };
                 wkModeWrap.Children.Add(b);
             }
         }
@@ -420,7 +454,7 @@ public sealed class RegenLabView : UserControl
             {
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { wkSearchBox, wkPlayerCombo, applyWkBtn, openWkPlayerBtn } },
                 wkModeWrap,
-                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { wkTierWrap, wkLegendCombo } },
+                new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { wkTierWrap, wkLegendFilterBox, wkLegendCombo } },
                 new WrapPanel { ItemSpacing = 14, LineSpacing = 6, Children = { wkKeepPos, wkTraits, wkPers, wkTwoFoot, wkStarter } },
                 wkPreviewBox,
                 wkResultBanner,
@@ -444,8 +478,9 @@ public sealed class RegenLabView : UserControl
         var ngSummaryPill = OriginTheme.Pill("0", OriginTheme.AccentViolet, 11);
 
         var ngGrid = MakeGrid();
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Newgen", "Cầu thủ Newgen"), Binding = new Binding(nameof(NewgenRowVm.Name)), Width = new DataGridLength(1.05, DataGridLengthUnitType.Star), MinWidth = 142 });
-        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation / Club", "Quốc gia · CLB"), Binding = new Binding(nameof(NewgenRowVm.Origin)), Width = new DataGridLength(154) });
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Newgen", "Cầu thủ Newgen"), Binding = new Binding(nameof(NewgenRowVm.Name)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 136 });
+        ngGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(NewgenRowVm.Age), 64));
+        ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation / Club", "Quốc gia · CLB"), Binding = new Binding(nameof(NewgenRowVm.Origin)), Width = new DataGridLength(148) });
         ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(NewgenRowVm.Pos)), Width = new DataGridLength(64) });
         ngGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(NewgenRowVm.CaPa), 82));
         ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Tier", "Hạng"), Binding = new Binding(nameof(NewgenRowVm.TierText)), Width = new DataGridLength(72) });
@@ -521,7 +556,8 @@ public sealed class RegenLabView : UserControl
                 : _newgenEntries;
             var rows = src.Select(e => new NewgenRowVm(
                 e,
-                $"{e.FullName} ({e.AgeAt(_state.World.GameDate)}t)",
+                e.FullName,
+                e.AgeAt(_state.World.GameDate),
                 $"{e.NationalityName} · {e.SuggestedClubName}",
                 e.PosCode,
                 $"{e.Ca}/{e.Pa}",
@@ -651,7 +687,7 @@ public sealed class RegenLabView : UserControl
                 {
                     OriginTheme.PageHeader(
                         Loc.T("Regen Lab, Make Wonderkid & Legend Legacy", "Lò Đào tạo, Make Wonderkid & Di sản Huyền thoại"),
-                        Loc.T("Randomize Golden Generations, transform players via Tiers C–SS or 28 Football Legends, and build Newgen databases with 30% Legend descendants.", "Tạo Thế hệ Vàng CLB/Quốc gia, Make Wonderkid hạng C–SS chuẩn 28 Huyền thoại (đủ Traits) & sinh Database Newgen có ~30% hậu duệ danh thủ.")),
+                        Loc.T($"Randomize Golden Generations, transform players via Tiers C–SS or {LegendCatalog.All.Count} Football Legends, and build Newgen databases with 30% Legend descendants.", $"Tạo Thế hệ Vàng CLB/Quốc gia, Make Wonderkid hạng C–SS chuẩn {LegendCatalog.All.Count} Huyền thoại (đủ Traits) & sinh Database Newgen có ~30% hậu duệ danh thủ.")),
                     _kpiStrip,
                     _tabs,
                 },
@@ -733,6 +769,6 @@ public sealed class RegenLabView : UserControl
         BorderThickness = new Thickness(0),
     };
 
-    sealed record GoldenRowVm(PlayerEntity Player, string Name, string Club, string CaDiff, string PaDiff, string Dna, string RoleTraits);
-    sealed record NewgenRowVm(NewgenEntry Entry, string Name, string Origin, string Pos, string CaPa, string TierText, string Lineage);
+    sealed record GoldenRowVm(PlayerEntity Player, string Name, int Age, string Club, string CaDiff, string PaDiff, string Dna, string RoleTraits);
+    sealed record NewgenRowVm(NewgenEntry Entry, string Name, int Age, string Origin, string Pos, string CaPa, string TierText, string Lineage);
 }

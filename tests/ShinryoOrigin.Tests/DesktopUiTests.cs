@@ -328,10 +328,13 @@ public class DesktopUiTests
 
             regenView.SelectTab(2);
             ForceLayout(shell);
+            var genNgBtn = regenView.GetVisualDescendants().OfType<Button>().First(b => (b.Content?.ToString() ?? "").Contains("Tạo Database Newgen") || (b.Content?.ToString() ?? "").Contains("Generate Newgen"));
+            genNgBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "27-regen-newgen-db.png"));
 
-            // Render MakeWonderkidDialog (Tier C-SS + 28 Legends)
+            // Render MakeWonderkidDialog (Tier C-SS + 64 Legends)
             var wkDlg = new MakeWonderkidDialog(shell.State, pulisic);
             wkDlg.Show();
             ForceLayout(wkDlg);

@@ -11,7 +11,7 @@ namespace ShinryoOrigin.Desktop.Views;
 
 /// <summary>
 /// Wonderkid Forge modal dialog supporting Tier presets (C-SS) and
-/// 28 Football Legend DNA + exact signature Traits templates.
+/// 64 Football Legend DNA + exact signature Traits templates.
 /// </summary>
 public sealed class MakeWonderkidDialog : Window
 {
@@ -49,7 +49,7 @@ public sealed class MakeWonderkidDialog : Window
 
         var legendFilterBox = new TextBox
         {
-            Watermark = Loc.T("Filter 28 legends by name, role, club or nation…", "Tìm 28 huyền thoại theo tên, vai trò, CLB hoặc quốc gia…"),
+            Watermark = Loc.T($"Filter {LegendCatalog.All.Count} legends by name, role, club or nation…", $"Tìm {LegendCatalog.All.Count} huyền thoại theo tên, vai trò, CLB hoặc quốc gia…"),
             Height = 32,
         };
         var legendList = new ListBox { Height = 162 };
@@ -260,7 +260,7 @@ public sealed class MakeWonderkidDialog : Window
             };
             var mLeg = new Button
             {
-                Content = Loc.T("By Football Legend DNA & Traits (28)", "Theo DNA & Traits Huyền thoại (28 mẫu)"),
+                Content = Loc.T($"By Football Legend DNA & Traits ({LegendCatalog.All.Count})", $"Theo DNA & Traits Huyền thoại ({LegendCatalog.All.Count} mẫu)"),
                 Classes = { "chip" },
                 Height = 30,
                 FontWeight = _useLegendTemplate ? FontWeight.Bold : FontWeight.Medium,

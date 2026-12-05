@@ -9,9 +9,10 @@ namespace ShinryoOrigin.Tests;
 public sealed class WonderkidAndRegenTests
 {
     [Fact]
-    public void LegendCatalogContains28AuthenticTemplatesWithHistoricTraits()
+    public void LegendCatalogContains64AuthenticTemplatesWithHistoricTraitsAndCleanHeirNames()
     {
-        Assert.Equal(28, LegendCatalog.All.Count);
+        Assert.Equal(64, LegendCatalog.All.Count);
+        Assert.Equal(64, LegendCatalog.All.Select(l => l.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(LegendCatalog.All, lg =>
         {
             Assert.False(string.IsNullOrWhiteSpace(lg.Key));
@@ -19,6 +20,7 @@ public sealed class WonderkidAndRegenTests
             Assert.NotEqual(TraitFlag.None, lg.SignatureTraits);
             Assert.True(lg.PrimeAttributes.Count >= 12);
             Assert.NotEmpty(lg.HeirFirstNames);
+            Assert.DoesNotContain(lg.HeirFirstNames, h => h.Contains("Jr.", StringComparison.OrdinalIgnoreCase));
             Assert.False(string.IsNullOrWhiteSpace(lg.LegacySurname));
         });
 
@@ -26,6 +28,22 @@ public sealed class WonderkidAndRegenTests
         Assert.True((pirlo.SignatureTraits & TraitFlag.DictatesTempo) == TraitFlag.DictatesTempo);
         Assert.True((pirlo.SignatureTraits & TraitFlag.TriesLongRangePasses) == TraitFlag.TriesLongRangePasses);
         Assert.True((pirlo.SignatureTraits & TraitFlag.CurlsBall) == TraitFlag.CurlsBall);
+
+        var beckenbauer = LegendCatalog.Find("beckenbauer")!;
+        Assert.True((beckenbauer.SignatureTraits & TraitFlag.BringsBallOutOfDefence) == TraitFlag.BringsBallOutOfDefence);
+
+        var robben = LegendCatalog.Find("robben")!;
+        Assert.True((robben.SignatureTraits & TraitFlag.CutsInsideFromRightWing) == TraitFlag.CutsInsideFromRightWing);
+
+        var ibra = LegendCatalog.Find("ibrahimovic")!;
+        Assert.True((ibra.SignatureTraits & TraitFlag.AttemptsOverheadKicks) == TraitFlag.AttemptsOverheadKicks);
+
+        var casillas = LegendCatalog.Find("casillas")!;
+        Assert.Equal(PositionSlot.Goalkeeper, casillas.PrimaryPosition);
+
+        Assert.NotNull(LegendCatalog.Find("pele"));
+        Assert.NotNull(LegendCatalog.Find("drogba"));
+        Assert.NotNull(LegendCatalog.Find("kroos"));
 
         var maldini = LegendCatalog.Find("maldini")!;
         Assert.True((maldini.SignatureTraits & TraitFlag.DoesNotDiveIntoTackles) == TraitFlag.DoesNotDiveIntoTackles);
@@ -142,6 +160,7 @@ public sealed class WonderkidAndRegenTests
             gameDate);
 
         Assert.Equal(50, entries.Count);
+        Assert.Equal(50, entries.Select(e => e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         int descendants = entries.Count(e => e.IsLegendDescendant);
         Assert.Equal(15, descendants); // exact 30% of 50
 

@@ -59,7 +59,7 @@ public sealed record GoldenGenBatchResult(
 
 /// <summary>
 /// Clean-room Make Wonderkid engine &amp; Golden Generation regen forge
-/// supporting 5 tiers (C-SS), 28 historic Legend DNA + Trait templates, and full TransactionLedger Undo/Redo.
+/// supporting 5 tiers (C-SS), 64 historic Legend DNA + Trait templates, and full TransactionLedger Undo/Redo.
 /// </summary>
 public static class WonderkidForge
 {
@@ -495,33 +495,60 @@ public static class NewgenDatabaseGenerator
     static readonly IReadOnlyDictionary<string, (string[] First, string[] Last, string[] Clubs)> CulturePools =
         new Dictionary<string, (string[] First, string[] Last, string[] Clubs)>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Italy"] = (["Lorenzo", "Matteo", "Alessandro", "Federico", "Nicolo", "Tommaso", "Gabriele", "Davide", "Riccardo", "Simone"],
-                         ["Esposito", "Conti", "Moretti", "De Luca", "Galli", "Barbieri", "Lombardi", "Rinaldi", "Greco", "Mancini"],
+            ["Italy"] = (["Lorenzo", "Matteo", "Alessandro", "Federico", "Nicolò", "Tommaso", "Gabriele", "Davide", "Riccardo", "Simone", "Edoardo", "Mattia", "Marco", "Andrea", "Leonardo", "Filippo"],
+                         ["Esposito", "Conti", "Moretti", "De Luca", "Galli", "Barbieri", "Lombardi", "Rinaldi", "Greco", "Mancini", "Ferri", "Romano", "Marino", "Fontana", "Pellegrini"],
                          ["Milan", "Inter", "Juventus", "AS Roma", "Napoli", "Atalanta", "Fiorentina"]),
-            ["Spain"] = (["Pablo", "Hugo", "Martín", "Álvaro", "Iker", "Unai", "Gavi", "Adrián", "Javier", "Sergio"],
-                         ["García", "Fernández", "Navarro", "Torres", "Ruiz", "Domínguez", "Morales", "Ortega", "Vázquez"],
+            ["Spain"] = (["Pablo", "Hugo", "Martín", "Álvaro", "Iker", "Unai", "Adrián", "Javier", "Sergio", "Marc", "Oriol", "Pol", "Mateo", "Daniel", "Carlos", "Diego"],
+                         ["García", "Fernández", "Navarro", "Torres", "Ruiz", "Domínguez", "Morales", "Ortega", "Vázquez", "Alonso", "Serrano", "Molina", "Delgado", "Giménez"],
                          ["Barcelona", "Real Madrid", "Atlético Madrid", "Athletic Club", "Real Sociedad", "Sevilla", "Villarreal"]),
-            ["England"] = (["Jude", "Bukayo", "Cole", "Kobbie", "Oliver", "Archie", "Ethan", "Lewis", "Harry", "Charlie"],
-                           ["Taylor", "Walker", "Bellingham", "Palmer", "Foden", "Ward", "Hughes", "Bennett", "Wright", "Cook"],
+            ["England"] = (["Jude", "Bukayo", "Cole", "Kobbie", "Oliver", "Archie", "Ethan", "Lewis", "Harry", "Charlie", "Jack", "George", "Mason", "Declan", "Callum", "Alfie"],
+                           ["Taylor", "Walker", "Bellingham", "Palmer", "Foden", "Ward", "Hughes", "Bennett", "Wright", "Cook", "Stones", "Shaw", "Morgan", "Cooper", "Carter"],
                            ["Arsenal", "Man City", "Liverpool", "Chelsea", "Man Utd", "Newcastle", "Aston Villa"]),
-            ["France"] = (["Léo", "Noah", "Sacha", "Mathis", "Théo", "Kylian", "Antoine", "Jules", "Lucas", "Raphaël"],
-                          ["Laurent", "Morel", "Dupont", "Lefèvre", "Mercier", "Chevalier", "Girard", "Camara", "Konaté"],
+            ["France"] = (["Léo", "Noah", "Sacha", "Mathis", "Théo", "Kylian", "Antoine", "Jules", "Lucas", "Raphaël", "Enzo", "Maxime", "Clément", "Adrien", "Hugo", "Romain"],
+                          ["Laurent", "Morel", "Dupont", "Lefèvre", "Mercier", "Chevalier", "Girard", "Camara", "Konaté", "Fournier", "Rousseau", "Garnier", "Faure", "Marchand", "Bernard"],
                           ["PSG", "Monaco", "Lyon", "Marseille", "Lille", "Rennes"]),
-            ["Germany"] = (["Lukas", "Felix", "Jonas", "Florian", "Jamal", "Maximilian", "Leon", "Tim", "Julian", "Paul"],
-                           ["Müller", "Weber", "Schäfer", "Wagner", "Becker", "Hoffmann", "Koch", "Richter", "Krüger"],
+            ["Germany"] = (["Lukas", "Felix", "Jonas", "Florian", "Jamal", "Maximilian", "Leon", "Tim", "Julian", "Paul", "Niklas", "Tobias", "Moritz", "David", "Finn", "Jan"],
+                           ["Müller", "Weber", "Schäfer", "Wagner", "Becker", "Hoffmann", "Koch", "Richter", "Krüger", "Bauer", "Zimmermann", "Hartmann", "Schulz", "Schmitt"],
                            ["FC Bayern", "Dortmund", "Leverkusen", "RB Leipzig", "Stuttgart"]),
-            ["Brazil"] = (["Gabriel", "Lucas", "Vinícius", "Endrick", "Estevão", "Matheus", "Rafael", "Cauã", "Bruno", "João"],
-                          ["Silva", "Santos", "Oliveira", "Pereira", "Costa", "Rodrigues", "Almeida", "Ferreira", "Souza"],
+            ["Brazil"] = (["Gabriel", "Lucas", "Vinícius", "Endrick", "Estevão", "Matheus", "Rafael", "Cauã", "Bruno", "João", "Pedro", "Thiago", "Arthur", "Felipe", "Rodrigo", "Gustavo"],
+                          ["Silva", "Santos", "Oliveira", "Pereira", "Costa", "Rodrigues", "Almeida", "Ferreira", "Souza", "Barbosa", "Ribeiro", "Carvalho", "Gomes", "Martins"],
                           ["Flamengo", "Palmeiras", "Santos", "São Paulo", "Real Madrid", "Barcelona"]),
-            ["Argentina"] = (["Thiago", "Mateo", "Julián", "Valentín", "Santino", "Lautaro", "Franco", "Nicolás", "Enzo", "Claudio"],
-                             ["Álvarez", "Fernández", "Romero", "Paz", "Gómez", "Díaz", "López", "Sosa", "Correa"],
+            ["Argentina"] = (["Thiago", "Mateo", "Julián", "Valentín", "Santino", "Lautaro", "Franco", "Nicolás", "Enzo", "Claudio", "Tomás", "Joaquín", "Ignacio", "Agustín", "Bautista", "Luciano"],
+                             ["Álvarez", "Fernández", "Romero", "Paz", "Gómez", "Díaz", "López", "Sosa", "Correa", "Acuña", "Medina", "Quiroga", "Vera", "Castro"],
                              ["River Plate", "Boca Juniors", "Inter", "Atlético Madrid", "Napoli"]),
-            ["Holland"] = (["Siem", "Jorrel", "Daan", "Luuk", "Timo", "Bram", "Koen", "Sem", "Ruben", "Max"],
-                           ["de Jong", "Bakker", "van Dijk", "Meijer", "Vermeer", "de Vries", "Koopmeiners", "Kluivert"],
+            ["Holland"] = (["Siem", "Jorrel", "Daan", "Luuk", "Timo", "Bram", "Koen", "Sem", "Ruben", "Max", "Thijs", "Sander", "Finn", "Lars", "Quincy", "Kai"],
+                           ["de Jong", "Bakker", "van Dijk", "Meijer", "Vermeer", "de Vries", "Koopmeiners", "Kluivert", "Bos", "Mulder", "Smit", "Visser", "van der Berg"],
                            ["Ajax", "PSV", "Feyenoord", "AZ Alkmaar"]),
-            ["Portugal"] = (["Diogo", "João", "Rafael", "Rodrigo", "Martim", "Tiago", "Vítor", "Gonçalo", "Pedro", "Nuno"],
-                            ["Silva", "Fernandes", "Neves", "Mendes", "Costa", "Ferreira", "Pereira", "Cardoso"],
+            ["Portugal"] = (["Diogo", "João", "Rafael", "Rodrigo", "Martim", "Tiago", "Vítor", "Gonçalo", "Pedro", "Nuno", "Francisco", "Henrique", "Bernardo", "Rúben", "Tomás", "Duarte"],
+                            ["Silva", "Fernandes", "Neves", "Mendes", "Costa", "Ferreira", "Pereira", "Cardoso", "Sousa", "Oliveira", "Ribeiro", "Martins", "Carvalho"],
                             ["Benfica", "Sporting CP", "FC Porto", "PSG"]),
+            ["Croatia"] = (["Luka", "Mateo", "Ivano", "Ante", "Marko", "Josko", "Lovro", "Dominik", "Borna", "Petar"],
+                           ["Kovačić", "Gvardiol", "Šutalo", "Baturina", "Brozović", "Livaković", "Perišić", "Kramarić", "Oršić", "Vlašić"],
+                           ["Dinamo Zagreb", "Hajduk Split", "Real Madrid", "Inter"]),
+            ["Ireland"] = (["Aidan", "Callum", "Cillian", "Declan", "Evan", "Sean", "Conor", "Liam", "Finn", "Eoin"],
+                           ["Ferguson", "O'Brien", "Murphy", "Byrne", "Kelleher", "Cullen", "Collins", "Walsh", "Doyle", "Brennan"],
+                           ["Man Utd", "Celtic", "Liverpool", "Aston Villa"]),
+            ["Sweden"] = (["Viktor", "Alexander", "Lucas", "Emil", "Hugo", "Sebastian", "Isak", "Linus", "Erik", "Oskar"],
+                          ["Gyökeres", "Bergvall", "Larsson", "Lindelöf", "Forsberg", "Kulusevski", "Karlsson", "Eriksson", "Nilsson", "Holm"],
+                          ["Malmö FF", "AIK", "Milan", "Arsenal"]),
+            ["Denmark"] = (["Kasper", "Mikkel", "Christian", "Rasmus", "Jonas", "Mads", "Andreas", "Victor", "Jeppe", "Frederik"],
+                           ["Eriksen", "Højlund", "Christensen", "Damsgaard", "Jensen", "Nielsen", "Møller", "Lindstrøm", "Nørgaard", "Olsen"],
+                           ["FC København", "Man Utd", "Milan", "Barcelona"]),
+            ["Uruguay"] = (["Federico", "Rodrigo", "Lautaro", "Benjamín", "Facundo", "Maximiliano", "Nicolás", "Darwin", "Matías", "Luciano"],
+                           ["Valverde", "Bentancur", "Araújo", "Pellistri", "Ugarte", "Giménez", "Núñez", "Torres", "Olivera", "Cabrera"],
+                           ["Peñarol", "Nacional", "Barcelona", "Real Madrid", "Liverpool"]),
+            ["Ukraine"] = (["Oleksandr", "Artem", "Mykhailo", "Georgiy", "Illya", "Vitalii", "Taras", "Andriy", "Viktor", "Bohdan"],
+                           ["Zabarnyi", "Sudakov", "Zinchenko", "Tsygankov", "Dovbyk", "Shaparenko", "Bondar", "Trubin", "Mykolenko", "Yarmolenko"],
+                           ["Dynamo Kyiv", "Shakhtar", "Milan", "Arsenal", "Chelsea"]),
+            ["Ivory Coast"] = (["Isaac", "Yann", "Franck", "Simon", "Karim", "Oumar", "Wilfried", "Ibrahim", "Sébastien", "Jean"],
+                               ["Kessié", "Diomandé", "Adingra", "Sangaré", "Boli", "Kossounou", "Fofana", "Konan", "Doumbia", "Traoré"],
+                               ["Chelsea", "ASEC Mimosas", "Sporting CP", "Milan"]),
+            ["Cameroon"] = (["Etienne", "André", "Bryan", "Carlos", "Samuel", "Vincent", "Frank", "Nouhou", "Eric", "Georges"],
+                            ["Onana", "Mbeumo", "Baleba", "Anguissa", "Aboubakar", "Bassogog", "Ngadeu", "Kameni", "Tolo", "N'Koulou"],
+                            ["Barcelona", "Inter", "Man Utd", "Napoli"]),
+            ["Russia"] = (["Alexei", "Dmitri", "Nikita", "Sergei", "Ivan", "Matvei", "Arsen", "Maksim", "Kirill", "Daniil"],
+                          ["Golovin", "Zakharyan", "Safonov", "Miranchuk", "Sokolov", "Smirnov", "Kuznetsov", "Petrov", "Volkov", "Lebedev"],
+                          ["Dynamo Moscow", "CSKA Moscow", "Arsenal", "Monaco"]),
         };
 
     static readonly string[] FallbackNations = [.. CulturePools.Keys];
@@ -537,12 +564,20 @@ public static class NewgenDatabaseGenerator
             : LegendCatalog.All.Where(l => string.Equals(l.NationalityName, options.NationFilter, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (legendsPool.Length == 0) legendsPool = [.. LegendCatalog.All];
 
+        // Shuffle legend blueprints so each batch draws diversely across all 64 Legends
+        for (int i = legendsPool.Length - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (legendsPool[i], legendsPool[j]) = (legendsPool[j], legendsPool[i]);
+        }
+
+        var usedFullNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<NewgenEntry>(count);
         for (int i = 0; i < count; i++)
         {
             bool isDescendant = i < descendantCount;
             var legend = isDescendant ? legendsPool[i % legendsPool.Length] : null;
-            list.Add(BuildSingleNewgen(200_000_001 + i, gameDate, options, legend, rng));
+            list.Add(BuildSingleNewgen(200_000_001 + i, gameDate, options, legend, rng, usedFullNames));
         }
 
         // Fisher-Yates shuffle so descendants blend organically across the database
@@ -554,7 +589,13 @@ public static class NewgenDatabaseGenerator
         return list;
     }
 
-    static NewgenEntry BuildSingleNewgen(int id, DateOnly gameDate, NewgenBatchOptions opt, LegendTemplate? legend, Random rng)
+    static NewgenEntry BuildSingleNewgen(
+        int id,
+        DateOnly gameDate,
+        NewgenBatchOptions opt,
+        LegendTemplate? legend,
+        Random rng,
+        HashSet<string> usedFullNames)
     {
         int age = rng.Next(Math.Min(opt.MinAge, opt.MaxAge), Math.Max(opt.MinAge, opt.MaxAge) + 1);
         var dob = gameDate.AddYears(-age).AddDays(-rng.Next(0, 360));
@@ -562,13 +603,32 @@ public static class NewgenDatabaseGenerator
         string nation = legend?.NationalityName
             ?? (!string.IsNullOrWhiteSpace(opt.NationFilter) ? opt.NationFilter! : FallbackNations[rng.Next(FallbackNations.Length)]);
 
-        var culture = CulturePools.TryGetValue(nation, out var cp) ? cp : CulturePools["Italy"];
-        string first = legend is not null
-            ? legend.HeirFirstNames[rng.Next(legend.HeirFirstNames.Count)]
-            : culture.First[rng.Next(culture.First.Length)];
-        string last = legend is not null
-            ? legend.LegacySurname
-            : culture.Last[rng.Next(culture.Last.Length)];
+        string poolKey = string.Equals(nation, "Netherlands", StringComparison.OrdinalIgnoreCase) ? "Holland" : nation;
+        var culture = CulturePools.TryGetValue(poolKey, out var cp) ? cp : CulturePools["Italy"];
+
+        string first = "";
+        string last = "";
+        for (int attempt = 0; attempt < 36; attempt++)
+        {
+            if (legend is not null)
+            {
+                first = attempt < legend.HeirFirstNames.Count
+                    ? legend.HeirFirstNames[(attempt + rng.Next(legend.HeirFirstNames.Count)) % legend.HeirFirstNames.Count]
+                    : culture.First[rng.Next(culture.First.Length)];
+                last = legend.LegacySurname;
+            }
+            else
+            {
+                var c = attempt < 24
+                    ? culture
+                    : CulturePools[FallbackNations[rng.Next(FallbackNations.Length)]];
+                first = c.First[rng.Next(c.First.Length)];
+                last = c.Last[rng.Next(c.Last.Length)];
+            }
+
+            if (usedFullNames.Add($"{first} {last}".Trim()))
+                break;
+        }
 
         string club = legend is not null && rng.Next(100) < 70
             ? legend.FavouredClub
