@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using ShinryoOrigin.Desktop.Theme;
@@ -13,7 +14,16 @@ public sealed class OriginApp : Application
     public override void Initialize()
     {
         RequestedThemeVariant = ThemeVariant.Dark;
-        Styles.Add(new FluentTheme());
+        var fluent = new FluentTheme();
+        fluent.Palettes[ThemeVariant.Dark] = new ColorPaletteResources
+        {
+            Accent = Color.Parse("#0EA5E9"),
+        };
+        fluent.Palettes[ThemeVariant.Light] = new ColorPaletteResources
+        {
+            Accent = Color.Parse("#0284C7"),
+        };
+        Styles.Add(fluent);
         Styles.Add(new StyleInclude(new Uri("avares://ShinryoFM27-Origin"))
         {
             Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),

@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$SkipTests,
-    [string]$Version = "3.1.0"
+    [string]$Version = "3.2.0"
 )
 
 $ErrorActionPreference = 'Stop'

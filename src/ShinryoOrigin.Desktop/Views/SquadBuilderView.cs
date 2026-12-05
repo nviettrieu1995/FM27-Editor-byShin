@@ -35,7 +35,7 @@ public sealed class SquadBuilderView : UserControl
     readonly Button _clearPinsBtn = new() { Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly ContentControl _leftClubBriefHost = new();
     readonly TextBlock _pinCountHint = new() { FontSize = 11, Foreground = OriginTheme.TextMuted };
-    readonly TacticalPitchControl _pitch = new(420);
+    readonly TacticalPitchControl _pitch = new(475, 420);
     readonly ListBox _candidatesList = new() { MinHeight = 320, MaxHeight = 460 };
     readonly TextBlock _summaryHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald };
     readonly TextBlock _slotRoleHeader = new() { FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary };
@@ -252,7 +252,7 @@ public sealed class SquadBuilderView : UserControl
 
         _mainGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("240,1*,1.35*"),
+            ColumnDefinitions = new ColumnDefinitions("240,Auto,*"),
             ColumnSpacing = OriginTheme.GridGutter,
         };
 

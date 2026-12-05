@@ -313,16 +313,14 @@ public sealed class TacticsRatingView : UserControl
             new StackPanel { Spacing = 8, Children = { heroIdentity, OriginTheme.SectionDivider(), lineFooter } },
             OriginTheme.AccentCyan);
 
-        // Zone A2: Interactive Portrait Pitch (>= 365px tall so all 11 portraits fit cleanly above the fold!)
-        var pitch = new TacticalPitchControl(370);
+        // Zone A: True-proportion interactive vertical pitch (left fixed ~456x510, never stretched wide)
+        var pitch = new TacticalPitchControl(510, 456);
         pitch.RenderAssignments(mySum.Picks, -1, idx =>
         {
             if (idx >= 0 && idx < mySum.Picks.Count && mySum.Picks[idx].Starter is { } st)
                 _openPlayer?.Invoke(st);
         }, true);
         var pitchCard = OriginTheme.Card($"{Loc.T("Formation & Roles", "Đội hình & Vai trò")} ({mySum.FormationName})", pitch);
-
-        var leftZone = new StackPanel { Spacing = OriginTheme.SectionSpacing, Children = { heroCard, pitchCard } };
 
         // Zone B1: Calm 6-Metric Matchup Duel Card
         var cmpStack = new StackPanel { Spacing = 12 };
@@ -369,15 +367,15 @@ public sealed class TacticsRatingView : UserControl
         }
         var takeawayCard = OriginTheme.Card(Loc.T("Key Takeaways", "Nhận định chính"), takeaways);
 
-        var rightZone = new StackPanel { Spacing = OriginTheme.SectionSpacing, Children = { cmpCard, takeawayCard } };
+        var rightZone = new StackPanel { Spacing = OriginTheme.SectionSpacing, Children = { heroCard, cmpCard, takeawayCard } };
 
         var aboveFold = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("1.18*,1*"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
             ColumnSpacing = OriginTheme.GridGutter,
             Margin = new Thickness(0, 8, 0, 0),
         };
-        aboveFold.Children.Add(leftZone);
+        aboveFold.Children.Add(pitchCard);
         Grid.SetColumn(rightZone, 1);
         aboveFold.Children.Add(rightZone);
 

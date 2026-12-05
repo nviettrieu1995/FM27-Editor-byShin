@@ -373,7 +373,7 @@ public class DesktopUiTests
         {
             Loc.SetLanguage(UiLanguage.Vietnamese);
             OriginTheme.SetMode(UiThemeMode.Dark);
-            var state = new WorkspaceState();
+            var state = new WorkspaceState(SandboxWorldGenerator.Create());
             int jumpedSection = -1;
             var dlg = new OnboardingDialog(state, idx => jumpedSection = idx, initialStep: 0);
             dlg.Show();
@@ -384,7 +384,7 @@ public class DesktopUiTests
 
             dlg.SelectStep(1);
             ForceLayout(dlg);
-            Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Cầu thủ"));
+            Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Đánh giá chiến thuật"));
             Assert.Contains(dlg.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Công cụ Live"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(dlg, Path.Combine(previewDir, "25-onboarding-step2.png"));

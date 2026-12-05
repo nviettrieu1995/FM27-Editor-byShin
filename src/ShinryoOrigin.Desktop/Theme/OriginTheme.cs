@@ -98,6 +98,16 @@ public static class OriginTheme
 
     public static void ApplyGlobalStyles(Styles styles)
     {
+        if (Application.Current is { } app)
+        {
+            var sky = Color.Parse("#0EA5E9");
+            var skyHover = Color.Parse("#38BDF8");
+            var skyPressed = Color.Parse("#0284C7");
+            app.Resources["SystemAccentColor"] = sky;
+            app.Resources["AccentButtonBackground"] = new SolidColorBrush(skyPressed);
+            app.Resources["AccentButtonBackgroundPointerOver"] = new SolidColorBrush(sky);
+            app.Resources["AccentButtonBackgroundPressed"] = new SolidColorBrush(skyHover);
+        }
         var btn = new Style(x => x.OfType<Button>());
         btn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
         btn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, CardElevatedBg));
@@ -140,6 +150,18 @@ public static class OriginTheme
         var accentHover = new Style(x => x.OfType<Button>().Class("accent").Class(":pointerover"));
         accentHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0EA5E9"))));
         styles.Add(accentHover);
+
+        var emeraldBtn = new Style(x => x.OfType<Button>().Class("primary-emerald"));
+        emeraldBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#059669"))));
+        emeraldBtn.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new SolidColorBrush(Color.Parse("#10B981"))));
+        emeraldBtn.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, Brushes.White));
+        emeraldBtn.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
+        emeraldBtn.Setters.Add(new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
+        styles.Add(emeraldBtn);
+
+        var emeraldHover = new Style(x => x.OfType<Button>().Class("primary-emerald").Class(":pointerover"));
+        emeraldHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#10B981"))));
+        styles.Add(emeraldHover);
 
         var navBtn = new Style(x => x.OfType<Button>().Class("nav-btn"));
         navBtn.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent));

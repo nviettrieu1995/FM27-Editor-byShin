@@ -17,15 +17,19 @@ public sealed class TacticalPitchControl : Border
     Action<int>? _onSelectSlot;
     bool _showPlayerNames = true;
 
-    public TacticalPitchControl(double minHeight = 360)
+    public TacticalPitchControl(double pitchHeight = 500, double pitchWidth = 456)
     {
         Background = new SolidColorBrush(Color.Parse("#0E3B23"));
         BorderBrush = new SolidColorBrush(Color.Parse("#1E6B42"));
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(8);
         ClipToBounds = true;
-        MinHeight = minHeight;
-        HorizontalAlignment = HorizontalAlignment.Stretch;
+        Width = pitchWidth;
+        Height = pitchHeight;
+        MinHeight = pitchHeight;
+        MaxWidth = pitchWidth;
+        HorizontalAlignment = HorizontalAlignment.Center;
+        VerticalAlignment = VerticalAlignment.Center;
 
         var host = new Grid { Children = { _bg, _overlay } };
         Child = host;
@@ -53,15 +57,15 @@ public sealed class TacticalPitchControl : Border
         bool compact = h < 345 || w < 340;
         double circleSize = compact ? 22 : 28;
         double tokenW = compact ? Math.Clamp(w * 0.24, 62, 74) : 88;
-        double tokenH = compact ? 54 : 62;
+        double tokenH = compact ? 58 : 70;
 
         var placed = new List<(SlotAssignment Pick, double Left, double Top)>(_lastPicks.Count);
         foreach (var pick in _lastPicks)
         {
-            double cx = Math.Clamp(pick.Slot.PitchX, 0.12, 0.88) * w;
+            double cx = Math.Clamp(pick.Slot.PitchX, 0.13, 0.87) * w;
             double normY = Math.Clamp((pick.Slot.PitchY - 0.12) / 0.80, 0.0, 1.0);
-            double top = 6 + normY * Math.Max(0, h - tokenH - 12);
-            double left = Math.Clamp(cx - tokenW / 2.0, 2, w - tokenW - 2);
+            double top = 12 + normY * Math.Max(0, h - tokenH - 24);
+            double left = Math.Clamp(cx - tokenW / 2.0, 4, w - tokenW - 4);
             placed.Add((pick, left, top));
         }
 
@@ -217,6 +221,7 @@ public sealed class TacticalPitchControl : Border
                 MinHeight = 0,
                 Width = tokenW,
                 Height = tokenH,
+                ClipToBounds = false,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Cursor = _onSelectSlot is not null ? new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) : null,
             };
