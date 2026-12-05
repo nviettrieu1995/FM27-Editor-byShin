@@ -16,6 +16,7 @@ public sealed class WorkspaceState : IDisposable
     public FreezeRegistry Freezes { get; } = new();
     public TacticVault TacticVault { get; } = new();
     public ShortlistVault ShortlistVault { get; } = new();
+    public ScoutFocusVault ScoutFocusVault { get; } = new();
     public NewgenDatabaseVault NewgenVault { get; } = new();
     public UserPreferences Preferences { get; } = UserPreferences.Load();
 

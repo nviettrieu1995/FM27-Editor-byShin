@@ -417,3 +417,92 @@ public static class PlayerNotesVault
         File.WriteAllText(path, text, Encoding.UTF8);
     }
 }
+
+public sealed record SavedScoutFocus(string Id, string Name, string SpecJson, DateTimeOffset CreatedAt);
+
+/// <summary>Persists custom FM27 Recruitment Focus filter definitions offline under %LocalApplicationData%\ShinryoFM27-Origin\scout-focuses.json.</summary>
+public sealed class ScoutFocusVault
+{
+    readonly string _filePath;
+    readonly object _gate = new();
+
+    public ScoutFocusVault(string? filePath = null)
+    {
+        _filePath = filePath ?? OriginPaths.File("scout-focuses.json");
+    }
+
+    public IReadOnlyList<SavedScoutFocus> LoadAll()
+    {
+        lock (_gate)
+        {
+            if (!File.Exists(_filePath)) return [];
+            try
+            {
+                var arr = JsonNode.Parse(File.ReadAllText(_filePath))?["focuses"] as JsonArray ?? [];
+                var list = new List<SavedScoutFocus>(arr.Count);
+                foreach (var o in arr.OfType<JsonObject>())
+                {
+                    string id = o["id"]?.GetValue<string>() ?? "";
+                    string name = o["name"]?.GetValue<string>() ?? "";
+                    string specJson = o["specJson"]?.GetValue<string>() ?? "{}";
+                    DateTimeOffset created = o["createdAt"]?.GetValue<string>() is { } ds
+                        && DateTimeOffset.TryParse(ds, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto)
+                            ? dto
+                            : DateTimeOffset.MinValue;
+                    if (id.Length > 0 && name.Length > 0)
+                        list.Add(new SavedScoutFocus(id, name, specJson, created));
+                }
+                return list.OrderByDescending(f => f.CreatedAt).ToArray();
+            }
+            catch
+            {
+                return [];
+            }
+        }
+    }
+
+    public string Save(string name, string specJson)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Focus name cannot be empty.");
+        lock (_gate)
+        {
+            var list = LoadAll().ToList();
+            string cleanName = name.Trim();
+            string id = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
+            list.Insert(0, new SavedScoutFocus(id, cleanName, specJson, DateTimeOffset.UtcNow));
+            WriteAll(list);
+            return id;
+        }
+    }
+
+    public bool Delete(string id)
+    {
+        lock (_gate)
+        {
+            var list = LoadAll().ToList();
+            int removed = list.RemoveAll(f => string.Equals(f.Id, id, StringComparison.Ordinal));
+            if (removed == 0) return false;
+            WriteAll(list);
+            return true;
+        }
+    }
+
+    void WriteAll(IEnumerable<SavedScoutFocus> focuses)
+    {
+        if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+        var arr = new JsonArray();
+        foreach (var f in focuses)
+        {
+            arr.Add((JsonNode)new JsonObject
+            {
+                ["id"] = f.Id,
+                ["name"] = f.Name,
+                ["specJson"] = f.SpecJson,
+                ["createdAt"] = f.CreatedAt.ToString("O", CultureInfo.InvariantCulture),
+            });
+        }
+        string tmp = _filePath + ".tmp";
+        File.WriteAllText(tmp, new JsonObject { ["focuses"] = arr }.ToJsonString(), Encoding.UTF8);
+        File.Move(tmp, _filePath, overwrite: true);
+    }
+}

@@ -563,7 +563,7 @@ public static class OriginTheme
     {
         IBrush fill = grade switch
         {
-            "S" or "A" => AccentEmerald,
+            "S" or "A+" or "A" => AccentEmerald,
             "B" => AccentCyan,
             "C" => AccentAmber,
             _ => AccentRed,

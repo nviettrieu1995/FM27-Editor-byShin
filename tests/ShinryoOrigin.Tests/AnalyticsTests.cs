@@ -210,4 +210,91 @@ public class AnalyticsTests
         Assert.Contains("Serie A", mdEn);
         Assert.Contains("|", mdEn);
     }
+
+    [Fact]
+    public void ScoutingWorkbenchEngineAndFocusVaultWorkEndToEnd()
+    {
+        var world = SandboxWorldGenerator.Create();
+        var milan = world.Clubs.First(c => c.Name == "Milan");
+        var squad = world.Players.Where(p => p.ClubId == milan.Id).ToArray();
+        var form = FormationCatalog.FindOrDefault("4-2-3-1");
+
+        // 1. Report generation (Stars, Grade A+..E, Hidden Pros & Cons)
+        var fragile = new PlayerEntity
+        {
+            Id = 70001, FirstName = "Fragile", LastName = "Star", ClubId = 999, ClubName = "Rival FC",
+            Ca = 162, Pa = 180, DateOfBirth = new DateOnly(2005, 5, 1),
+            Traits = TraitFlag.LikesToBeatOffsideTrap | TraitFlag.TriesFirstTimeShots,
+        };
+        fragile.Positions[(int)PositionSlot.Striker] = 20;
+        fragile.Attributes[(int)Attr.Finishing] = 17;
+        fragile.Attributes[(int)Attr.Pace] = 17;
+        fragile.Attributes[(int)Attr.OffTheBall] = 16;
+        fragile.Attributes[(int)Attr.Consistency] = 16;
+        fragile.Attributes[(int)Attr.ImportantMatches] = 16;
+        fragile.Attributes[(int)Attr.InjuryProneness] = 16;
+        fragile.Personality[(int)PersonalityTrait.Professionalism] = 16;
+
+        var rep = ScoutingWorkbenchEngine.GenerateScoutReport(fragile, milan, squad, form, world.GameDate);
+        Assert.Contains(rep.Grade, new[] { "A+", "A", "B", "C", "D", "E" });
+        Assert.InRange(rep.CurrentStars, 1.0, 5.0);
+        Assert.InRange(rep.PotentialStars, rep.CurrentStars, 5.0);
+        Assert.Contains(rep.Pros, b => b.TextEn.Contains("Consistent", StringComparison.OrdinalIgnoreCase) || b.TextVi.Contains("ổn định", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(rep.Cons, b => b.TextEn.Contains("Injury", StringComparison.OrdinalIgnoreCase) || b.TextVi.Contains("chấn thương", StringComparison.OrdinalIgnoreCase));
+
+        // 2. Multi-condition search (AttrRules + Hidden attrs + Traits + Contract)
+        var pool = world.Players.Append(fragile).ToArray();
+        var spec = new ScoutFilterSpec
+        {
+            Position = PositionSlot.Striker,
+            MinConsistency = 15,
+            MaxInjuryProneness = 12,
+            AttrRules = [new(Attr.Finishing, 15), new(Attr.Pace, 15)],
+            RequiredTraits = TraitFlag.LikesToBeatOffsideTrap,
+        };
+        var strictHits = ScoutingWorkbenchEngine.Search(pool, spec, milan, squad, form, world.GameDate);
+        Assert.DoesNotContain(strictHits, r => r.Player.Id == fragile.Id); // fails InjuryProneness <= 12
+
+        spec.MaxInjuryProneness = 18;
+        var hitsWithFragile = ScoutingWorkbenchEngine.Search(pool, spec, milan, squad, form, world.GameDate);
+        Assert.Contains(hitsWithFragile, r => r.Player.Id == fragile.Id);
+
+        // 3. Squad Planner 11 slots
+        var planner = ScoutingWorkbenchEngine.BuildSquadPlanner(squad, form, world.GameDate);
+        Assert.Equal(11, planner.Count);
+        Assert.All(planner, sl => Assert.False(string.IsNullOrWhiteSpace(sl.HealthStatus)));
+
+        // 4. 1v1 Comparison (6-axis dual radar, role & hidden metrics, 63-trait diff)
+        var pulisic = world.Players.First(p => p.ClubId == milan.Id && p.DisplayName == "Christian Pulisic");
+        var stRole = RoleCatalog.Find("AF_A")!;
+        var cmp = ScoutingWorkbenchEngine.CompareTwoPlayers(pulisic, fragile, PositionSlot.Striker, stRole, world.GameDate);
+        Assert.Equal(6, cmp.RadarValuesA.Count);
+        Assert.Equal(6, cmp.RadarValuesB.Count);
+        Assert.Contains(cmp.HiddenAttributes, m => m.LowerIsBetter);
+        Assert.NotEmpty(cmp.RoleAttributes);
+
+        // 5. Scatter & ScoutFocusVault JSON round-trip
+        var scatter = ScoutingWorkbenchEngine.BuildScatterPoints(hitsWithFragile, ScoutScatterPreset.AgeVsPa, world.GameDate);
+        Assert.NotEmpty(scatter.Points);
+
+        string tmpPath = Path.Combine(Path.GetTempPath(), $"origin-focus-{Guid.NewGuid():N}.json");
+        try
+        {
+            var vault = new ShinryoOrigin.Core.Storage.ScoutFocusVault(tmpPath);
+            string id = vault.Save("Fast Strikers", spec.ToJson());
+            var loaded = vault.LoadAll();
+            Assert.Single(loaded);
+            var parsed = ScoutFilterSpec.FromJson(loaded[0].SpecJson);
+            Assert.Equal(PositionSlot.Striker, parsed.Position);
+            Assert.Equal(15, parsed.MinConsistency);
+            Assert.Equal(2, parsed.AttrRules.Count);
+            Assert.Equal(TraitFlag.LikesToBeatOffsideTrap, parsed.RequiredTraits);
+            Assert.True(vault.Delete(id));
+            Assert.Empty(vault.LoadAll());
+        }
+        finally
+        {
+            if (File.Exists(tmpPath)) File.Delete(tmpPath);
+        }
+    }
 }

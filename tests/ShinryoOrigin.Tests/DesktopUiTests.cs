@@ -234,29 +234,45 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "21-player-traits.png"));
 
-            // Render Scouting Hub (section 4) with Recruitment Upgrade Planner + Bosman + Clones + Decision Spotlight
+            // Render Scouting & Analytics Studio (section 4) with 4 tabs + FM27 ScoutReportCard
             shell.SelectSection(4);
             ForceLayout(shell);
             var scoutingView = shell.GetVisualDescendants().OfType<ScoutingHubView>().First();
-            var scoutSpotlight = scoutingView.GetVisualDescendants().OfType<PlayerSpotlightCard>().First();
-            Assert.NotEmpty(scoutSpotlight.GetVisualDescendants().OfType<PlayerPortraitControl>());
-            Assert.NotEmpty(scoutSpotlight.GetVisualDescendants().OfType<HexRadarChart>());
+            var scoutCard = scoutingView.GetVisualDescendants().OfType<ScoutReportCard>().First();
+            Assert.NotEmpty(scoutCard.GetVisualDescendants().OfType<PlayerPortraitControl>());
             var scoutTexts = scoutingView.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
-            Assert.Contains(scoutTexts, t => t.Contains("Nâng cấp đội hình") || t.Contains("Squad Upgrades"));
-            Assert.Contains(scoutTexts, t => t.Contains("Săn Bosman & Tự do") || t.Contains("Bosman & Free"));
+            Assert.Contains(scoutTexts, t => t.Contains("Bộ lọc Tuyển trạch") || t.Contains("Scout Search"));
+            Assert.Contains(scoutTexts, t => t.Contains("Kế hoạch Đội hình") || t.Contains("Squad Planner"));
+            Assert.Contains(scoutTexts, t => t.Contains("Phân tích & So sánh") || t.Contains("Analytics & 1v1"));
+            Assert.Contains(scoutTexts, t => t.Contains("PHIẾU BÁO CÁO TUYỂN TRẠCH") || t.Contains("FM27 SCOUT REPORT"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "08-scouting-hub.png"));
 
             var scoutTabs = scoutingView.GetVisualDescendants().OfType<TabControl>().First();
-            scoutTabs.SelectedIndex = 1;
+            scoutTabs.SelectedIndex = 1; // Squad Planner
             ForceLayout(shell);
             if (!string.IsNullOrEmpty(previewDir))
-                SavePng(shell, Path.Combine(previewDir, "25-scouting-bosman.png"));
+                SavePng(shell, Path.Combine(previewDir, "25-scouting-planner.png"));
 
-            scoutTabs.SelectedIndex = 2;
+            scoutTabs.SelectedIndex = 2; // Data Hub Scatter Plot
+            ForceLayout(shell);
+            Assert.NotEmpty(scoutingView.GetVisualDescendants().OfType<PlayerScoutScatterChart>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "22-scouting-scatter.png"));
+
+            // Switch Tab 2 to 1v1 Dual-Radar Comparison via button click
+            var compareModeBtn = scoutingView.GetVisualDescendants().OfType<Button>()
+                .First(b => (b.Content?.ToString() ?? "").Contains("1v1"));
+            compareModeBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.NotEmpty(scoutingView.GetVisualDescendants().OfType<HexRadarChart>());
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "26-scouting-compare.png"));
+
+            scoutTabs.SelectedIndex = 3; // Shortlists & Saved Focuses
             ForceLayout(shell);
             if (!string.IsNullOrEmpty(previewDir))
-                SavePng(shell, Path.Combine(previewDir, "22-scouting-moneyball.png"));
+                SavePng(shell, Path.Combine(previewDir, "27-scouting-shortlist.png"));
 
             // Render Players Browser (section 0) with Master-Detail PlayerSpotlightCard & Clubs & World (section 1)
             shell.SelectSection(0);
