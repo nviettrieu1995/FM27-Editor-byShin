@@ -82,7 +82,12 @@ public sealed record InstructionRecommendation(
     InstructionVerdict Verdict,
     double FitScore,
     string ReasonEn,
-    string ReasonVi);
+    string ReasonVi,
+    string ReplaceWithEn = "",
+    string ReplaceWithVi = "",
+    string ActionTipEn = "",
+    string ActionTipVi = "",
+    string? SuggestedAltKeyEn = null);
 
 public sealed record PhaseReadiness(
     string PhaseEn,
@@ -423,10 +428,20 @@ public static class TacticsEngine
         double avgTech = s.XiTechnicalAvg;
         InstructionVerdict V(double score) => score >= 73 ? InstructionVerdict.Recommended : score >= 63 ? InstructionVerdict.Caution : InstructionVerdict.Avoid;
 
-        InstructionRecommendation Item(string en, string vi, double score, string okEn, string okVi, string warnEn, string warnVi)
+        InstructionRecommendation Item(
+            string en, string vi, double score,
+            string okEn, string okVi,
+            string warnEn, string warnVi,
+            string repEn, string repVi,
+            string tipEn, string tipVi,
+            string? altKeyEn = null)
         {
             var v = V(score);
-            return new(en, vi, true, v, Math.Round(score, 1), v == InstructionVerdict.Recommended ? okEn : warnEn, v == InstructionVerdict.Recommended ? okVi : warnVi);
+            return new(
+                en, vi, true, v, Math.Round(score, 1),
+                v == InstructionVerdict.Recommended ? okEn : warnEn,
+                v == InstructionVerdict.Recommended ? okVi : warnVi,
+                repEn, repVi, tipEn, tipVi, altKeyEn);
         }
 
         double passBias = s.Preset is TacticalPresetKind.TikiTaka or TacticalPresetKind.ControlPossession ? 8 : 0;
@@ -434,20 +449,103 @@ public static class TacticsEngine
 
         return
         [
-            Item("Shorter Passing", "Chuyền ngắn", buildup + passBias, "XI First Touch/Passing supports crisp short triangles.", "Bước một và chuyền của XI đủ mượt để đá ngắn.", "Risky turnovers without higher composure.", "Thiếu bình tĩnh dễ mất bóng khi bị áp sát."),
-            Item("Direct Passing", "Chuyền trực diện", avgPace * 4.9 + directBias, "Quick forwards exploit channels behind.", "Tiền đạo tốc độ khai thác tốt khoảng trống sau lưng.", "Low off-ball timing reduces direct accuracy.", "Chạy chỗ chưa đủ bén để phất dài hiệu quả."),
-            Item("Slightly Higher Tempo", "Nhịp độ cao", progression * 0.92 + avgPace * 0.6, "Strong technical & athletic tempo match.", "Kỹ thuật và tốc độ đủ đáp ứng nhịp cao.", "High fatigue & sloppy passes possible.", "Có thể hụt hơi và chuyền hỏng ở cuối trận."),
-            Item("Play Out of Defence", "Triển khai từ tuyến dưới", buildup + 2, "Centre-backs/GK comfortable under pressure.", "Hàng thủ & GK đủ bình tĩnh thoát pressing.", "Backline composure may struggle against high press.", "Hàng thủ dễ bị bóp nghẹt nếu đối thủ pressing cao."),
-            Item("Pass Into Space", "Chọc khe vào khoảng trống", avgPace * 4.8 + progression * 0.15, "Pace upfront rewards through balls.", "Hàng công giàu tốc độ rất hợp chọc khe.", "Lack of pace reduces value.", "Thiếu mũi nhọn bứt tốc."),
-            Item("Work Ball Into Box", "Phối hợp vào vòng cấm", avgTech * 5.0 + 3, "Patient box combinations suit technical squad.", "Đội hình giàu kỹ thuật phối hợp vòng cấm tốt.", "May slow attacks unnecessarily.", "Dễ làm chậm nhịp phản công."),
-            Item("Be More Expressive", "Chơi sáng tạo tự do", progression + 1, "High Vision & Flair unlock tight defences.", "Tầm nhìn và ngẫu hứng tốt cho sáng tạo tự do.", "Preserve structure until better creators arrive.", "Nên giữ kỷ luật chiến thuật trước."),
-            Item("Fairly Wide Attacking Width", "Kéo giãn bề ngang rộng", progression * 0.96, "Wide threats stretch opponent backline.", "Biên mạnh giúp kéo giãn khối thủ đối phương.", "Central-heavy XI prefers narrower shape.", "Đội hình mạnh trung lộ hơn là đá quá rộng."),
-            Item("Overlap Left & Right", "Chồng biên hai cánh", avgPace * 4.6 + s.XiPhysicalAvg * 0.6, "Wing-backs have the engine to overlap relentlessly.", "Hậu vệ cánh đủ thể lực dâng chồng biên liên tục.", "Watch counter space left behind.", "Cần chú ý bọc lót khoảng trống sau lưng cánh."),
-            Item("Low Crosses", "Tạt sệt tầm thấp", finalThird + 1, "Agile attackers attack near-post cutbacks.", "Tiền đạo khéo léo hợp các pha căng ngang sệt.", "Match cross type to striker height.", "Cân đối theo chiều cao tiền đạo."),
-            Item("Floated Crosses", "Tạt bóng bổng", avgPace * 4.5, "Aerial presence attacks back-post deliveries.", "Có ưu thế không chiến ở cột xa.", "Low team Heading/Jumping lowers payoff.", "Điểm bật nhảy & đánh đầu của đội chưa vượt trội."),
-            Item("Hit Early Crosses", "Tạt sớm từ xa", avgPace * 4.6 + directBias * 0.5, "Runners attack early balls behind defence.", "Tiền đạo chạy chỗ tốt để đón bóng tạt sớm.", "Hold ball longer unless counter-attacking.", "Chỉ nên bật khi chuyển sang phản công."),
-            Item("Run At Defence", "Cầm bóng đột phá hàng thủ", progression + 2, "1v1 dribblers can beat markers directly.", "Nhiều cá nhân rê bóng 1v1 tốt.", "Pass combinations may be safer.", "Nên ưu tiên chuyền phối hợp nhóm."),
-            Item("Distribute Quickly to Flanks", "Phát bóng nhanh ra biên", buildup * 0.95 + 2, "GK/Defence launch clean wide outlets.", "Phát động phản công biên nhanh hiệu quả.", "Needs sharper GK distribution.", "Cần cải thiện phát bóng của thủ môn."),
+            Item("Shorter Passing", "Chuyền ngắn", buildup + passBias,
+                "XI First Touch/Passing supports crisp short triangles.", "Bước một và chuyền của XI đủ mượt để đá ngắn.",
+                "Risky turnovers without higher composure.", "Thiếu bình tĩnh dễ mất bóng khi bị áp sát.",
+                "Switch Passing Directness to Standard or More Direct Passing", "Đổi sang Chuyền tiêu chuẩn (Standard) hoặc Chuyền trực diện",
+                "Move the Passing slider 1 notch right and enable Distribute to Flanks if CBs get pressed.", "Kéo thanh chuyền lên 1 nấc sang phải hoặc bật Phát bóng ra biên để tránh mất bóng sân nhà.",
+                "Direct Passing"),
+
+            Item("Direct Passing", "Chuyền trực diện", avgPace * 4.9 + directBias,
+                "Quick forwards exploit channels behind.", "Tiền đạo tốc độ khai thác tốt khoảng trống sau lưng.",
+                "Low off-ball timing reduces direct accuracy.", "Chạy chỗ chưa đủ bén để phất dài hiệu quả.",
+                "Shorter Passing or Pass Into Space with Work Ball Into Box", "Tắt Chuyền trực diện → dùng Chuyền ngắn hoặc Chọc khe vào khoảng trống",
+                "Bring Passing Directness back to Standard/Shorter and set Tempo higher only in transition.", "Giảm thanh Cự ly chuyền về mức Tiêu chuẩn/Ngắn hơn để giữ quyền kiểm soát bóng thay vì phất bổng mất bóng.",
+                "Shorter Passing"),
+
+            Item("Slightly Higher Tempo", "Nhịp độ cao", progression * 0.92 + avgPace * 0.6,
+                "Strong technical & athletic tempo match.", "Kỹ thuật và tốc độ đủ đáp ứng nhịp cao.",
+                "High fatigue & sloppy passes possible.", "Có thể hụt hơi và chuyền hỏng ở cuối trận.",
+                "Standard Tempo + Work Ball Into Box", "Giảm về Nhịp độ tiêu chuẩn + kết hợp Phối hợp vào vòng cấm",
+                "Drop Tempo 1 notch after minute 60 to preserve Stamina and pass completion.", "Kéo thanh Tempo về giữa (hoặc giảm từ phút 60) giúp giữ sức và giảm chuyền hỏng.",
+                "Work Ball Into Box"),
+
+            Item("Play Out of Defence", "Triển khai từ tuyến dưới", buildup + 2,
+                "Centre-backs/GK comfortable under pressure.", "Hàng thủ & GK đủ bình tĩnh thoát pressing.",
+                "Backline composure may struggle against high press.", "Hàng thủ dễ bị bóp nghẹt nếu đối thủ pressing cao.",
+                "Turn OFF Play Out of Defence → Distribute Quickly to Flanks", "Tắt Triển khai từ tuyến dưới → chuyển sang Phát bóng nhanh ra biên",
+                "Drop one DM deeper (DLP/HB) or clear long to wingers when facing 4-2-3-1 Gegenpress.", "Kéo 1 DM lùi về nhận bóng hoặc cho GK phát thẳng ra biên khi đối thủ áp sát gắt.",
+                "Distribute Quickly to Flanks"),
+
+            Item("Pass Into Space", "Chọc khe vào khoảng trống", avgPace * 4.8 + progression * 0.15,
+                "Pace upfront rewards through balls.", "Hàng công giàu tốc độ rất hợp chọc khe.",
+                "Lack of pace reduces value.", "Thiếu mũi nhọn bứt tốc.",
+                "Turn OFF Pass Into Space → Work Ball Into Box", "Tắt Chọc khe vào khoảng trống → bật Phối hợp vào vòng cấm",
+                "Use player-to-feet combinations instead of blind through balls against low blocks.", "Ưu tiên ban bật vào chân thay vì chọc khe ra sau lưng khi tiền đạo không quá nhanh.",
+                "Work Ball Into Box"),
+
+            Item("Work Ball Into Box", "Phối hợp vào vòng cấm", avgTech * 5.0 + 3,
+                "Patient box combinations suit technical squad.", "Đội hình giàu kỹ thuật phối hợp vòng cấm tốt.",
+                "May slow attacks unnecessarily.", "Dễ làm chậm nhịp phản công.",
+                "Turn OFF Work Ball Into Box → Pass Into Space", "Tắt Phối hợp vào vòng cấm → bật Chọc khe vào khoảng trống",
+                "Let forwards shoot earlier or attack space quickly instead of over-passing outside the box.", "Cho phép dứt điểm sớm hơn hoặc chọc khe nhanh khi gặp hàng thủ lùi sâu.",
+                "Pass Into Space"),
+
+            Item("Be More Expressive", "Chơi sáng tạo tự do", progression + 1,
+                "High Vision & Flair unlock tight defences.", "Tầm nhìn và ngẫu hứng tốt cho sáng tạo tự do.",
+                "Preserve structure until better creators arrive.", "Nên giữ kỷ luật chiến thuật trước.",
+                "Switch Creative Freedom to Balanced or More Disciplined", "Chuyển về Sáng tạo cân bằng (Balanced) hoặc Kỷ luật hơn",
+                "Remove Expressive until your AMC/MC reach Vision & Flair 14+.", "Giữ cự ly đội hình chặt chẽ cho đến khi có nhạc trưởng Tầm nhìn/Ngẫu hứng cao hơn.",
+                "Shorter Passing"),
+
+            Item("Fairly Wide Attacking Width", "Kéo giãn bề ngang rộng", progression * 0.96,
+                "Wide threats stretch opponent backline.", "Biên mạnh giúp kéo giãn khối thủ đối phương.",
+                "Central-heavy XI prefers narrower shape.", "Đội hình mạnh trung lộ hơn là đá quá rộng.",
+                "Set Attacking Width to Standard or Fairly Narrow", "Thu hẹp Bề ngang tấn công về Tiêu chuẩn (Standard) hoặc Hẹp vừa",
+                "Pull width 1–2 notches narrower so CM/AMC stay close enough for 1-2s and counter-pressing.", "Kéo thanh bề ngang vào 1–2 nấc để tuyến giữa liên kết 1-2 gần nhau và thu hồi bóng nhanh hơn.",
+                "Work Ball Into Box"),
+
+            Item("Overlap Left & Right", "Chồng biên hai cánh", avgPace * 4.6 + s.XiPhysicalAvg * 0.6,
+                "Wing-backs have the engine to overlap relentlessly.", "Hậu vệ cánh đủ thể lực dâng chồng biên liên tục.",
+                "Watch counter space left behind.", "Cần chú ý bọc lót khoảng trống sau lưng cánh.",
+                "Turn OFF forced Overlap → Standard or Underlap", "Tắt Chồng biên bắt buộc → để Mặc định hoặc Đâm nách (Underlap)",
+                "Let WB/FB overlap naturally only when open instead of forcing wingers to wait every attack.", "Để hậu vệ cánh tự dâng khi thoáng thay vì bắt tiền đạo cánh luôn giữ bóng chờ chồng biên.",
+                "Shorter Passing"),
+
+            Item("Low Crosses", "Tạt sệt tầm thấp", finalThird + 1,
+                "Agile attackers attack near-post cutbacks.", "Tiền đạo khéo léo hợp các pha căng ngang sệt.",
+                "Match cross type to striker height.", "Cân đối theo chiều cao tiền đạo.",
+                "Mixed Crosses or Floated Crosses", "Chuyển sang Tạt hỗn hợp (Mixed) hoặc Tạt bóng bổng",
+                "Switch to Floated Crosses if your striker has Jumping Reach & Heading >= 15.", "Đổi sang tạt bổng nếu tiền đạo cắm cao to đánh đầu tốt.",
+                "Floated Crosses"),
+
+            Item("Floated Crosses", "Tạt bóng bổng", avgPace * 4.5,
+                "Aerial presence attacks back-post deliveries.", "Có ưu thế không chiến ở cột xa.",
+                "Low team Heading/Jumping lowers payoff.", "Điểm bật nhảy & đánh đầu của đội chưa vượt trội.",
+                "Low Crosses or Work Ball Into Box", "Tắt Tạt bóng bổng → chuyển sang Tạt sệt tầm thấp",
+                "Set Crosses to Low Crosses (or Mixed) so agile strikers attack ground cutbacks into the 6-yard box.", "Chuyển kiểu tạt sang Tạt sệt tầm thấp để tận dụng tốc độ băng cắt thay vì treo bổng dễ mất bóng.",
+                "Low Crosses"),
+
+            Item("Hit Early Crosses", "Tạt sớm từ xa", avgPace * 4.6 + directBias * 0.5,
+                "Runners attack early balls behind defence.", "Tiền đạo chạy chỗ tốt để đón bóng tạt sớm.",
+                "Hold ball longer unless counter-attacking.", "Chỉ nên bật khi chuyển sang phản công.",
+                "Turn OFF Hit Early Crosses → Work Ball Into Box + Low Crosses", "Tắt Tạt sớm từ xa → để wingers cầm bóng xuống đáy biên + Tạt sệt tầm thấp",
+                "Untick Hit Early Crosses so wingers drive to the byline before cutting back high-xG passes.", "Bỏ tích Tạt sớm để cầu thủ biên đi xuống gần đường biên ngang rồi căng ngang hiệu quả hơn.",
+                "Low Crosses"),
+
+            Item("Run At Defence", "Cầm bóng đột phá hàng thủ", progression + 2,
+                "1v1 dribblers can beat markers directly.", "Nhiều cá nhân rê bóng 1v1 tốt.",
+                "Pass combinations may be safer.", "Nên ưu tiên chuyền phối hợp nhóm.",
+                "Turn OFF Run At Defence → Shorter Passing / Play One-Twos", "Tắt Cầm bóng đột phá → ưu tiên Chuyền ngắn & Phối hợp nhóm",
+                "Reduce individual dribbling risk against disciplined low-block defences.", "Hạn chế rê dắt đơn lẻ trước hàng thủ đông người để tránh mất bóng phản công.",
+                "Shorter Passing"),
+
+            Item("Distribute Quickly to Flanks", "Phát bóng nhanh ra biên", buildup * 0.95 + 2,
+                "GK/Defence launch clean wide outlets.", "Phát động phản công biên nhanh hiệu quả.",
+                "Needs sharper GK distribution.", "Cần cải thiện phát bóng của thủ môn.",
+                "Distribute to Centre-Backs / Play Out of Defence", "Cho GK chuyền ngắn cho Trung vệ / Triển khai từ tuyến dưới",
+                "Roll out to CB/DM instead of long flank kicks that risk 50/50 aerial duels.", "Ưu tiên ném/chuyền sệt cho cặp trung vệ khi thủ môn phát bóng biên chưa chuẩn.",
+                "Play Out of Defence"),
         ];
     }
 
@@ -455,25 +553,88 @@ public static class TacticsEngine
     {
         double engine = (s.XiPhysicalAvg + s.XiMentalAvg) * 2.5;
         InstructionVerdict V(double score) => score >= 73 ? InstructionVerdict.Recommended : score >= 63 ? InstructionVerdict.Caution : InstructionVerdict.Avoid;
-        InstructionRecommendation Item(string en, string vi, double score, string okEn, string okVi, string warnEn, string warnVi)
+        InstructionRecommendation Item(
+            string en, string vi, double score,
+            string okEn, string okVi,
+            string warnEn, string warnVi,
+            string repEn, string repVi,
+            string tipEn, string tipVi,
+            string? altKeyEn = null)
         {
             var v = V(score);
-            return new(en, vi, false, v, Math.Round(score, 1), v == InstructionVerdict.Recommended ? okEn : warnEn, v == InstructionVerdict.Recommended ? okVi : warnVi);
+            return new(
+                en, vi, false, v, Math.Round(score, 1),
+                v == InstructionVerdict.Recommended ? okEn : warnEn,
+                v == InstructionVerdict.Recommended ? okVi : warnVi,
+                repEn, repVi, tipEn, tipVi, altKeyEn);
         }
 
         double pressBoost = s.Preset is TacticalPresetKind.Gegenpress or TacticalPresetKind.TikiTaka ? 7 : 0;
 
         return
         [
-            Item("High Defensive Line", "Dâng cao hàng phòng ngự", s.DefenceScore * 0.6 + s.XiPaceAerialAvg * 2.2, "Quick CBs compress space between lines.", "Trung vệ đủ tốc độ bọc lót để dâng line cao.", "Risk of balls over the top against pacey strikers.", "Dễ bị chọc khe sau lưng nếu trung vệ chậm."),
-            Item("High Pressing Trigger", "Pressing tuyến đầu cao", engine + pressBoost, "High Work Rate & Stamina sustain high press.", "Thể lực & chăm chỉ đáp ứng cường độ pressing cao.", "Press drains stamina rapidly after 65'.", "Dễ đuối thể lực từ phút 65 trở đi."),
-            Item("Counter-Press", "Phản pressing ngay khi mất bóng", outOfPoss + pressBoost * 0.8, "Win second balls rapidly in opponent half.", "Đoạt lại bóng ngay trên phần sân đối phương.", "Can expose central midfield if bypassed.", "Nếu bị thoát press sẽ hổng trung lộ."),
-            Item("Prevent Short GK Distribution", "Chặn thủ môn phát bóng ngắn", engine + 2, "Forwards disrupt opponent buildup.", "Hàng công áp sát tốt, buộc đối thủ phá dài.", "Save energy unless high-pressing.", "Hạn chế dùng nếu ưu tiên lùi đội hình."),
-            Item("Step Up More (Offside Trap)", "Bẫy việt vị chủ động", s.DefenceScore + 1, "Disciplined backline positioning holds trap cleanly.", "Hàng thủ chọn vị trí đồng bộ để giăng bẫy việt vị.", "Requires higher Concentration across back four.", "Cần chỉ số Tập trung đồng đều hơn ở hàng thủ."),
-            Item("Get Stuck In", "Tranh chấp quyết liệt", s.XiPhysicalAvg * 4.9, "Physical squad wins 50/50 duels cleanly.", "Thể chất tốt giúp thắng các pha tay đôi.", "Monitor yellow-card accumulation.", "Lưu ý rủi ro ăn nhiều thẻ phạt."),
-            Item("Trap Inside / Force Outside", "Ép biên đối phương", outOfPoss + 2, "Funnel attacks away from dangerous zone 14.", "Đẩy bóng ra biên an toàn, bịt trung lộ.", "Watch back-post crosses if wing-backs tire.", "Cẩn trọng các quả tạt vào cột xa."),
-            Item("Regroup on Transition", "Lùi về tái tổ chức đội hình", s.DefenceScore * 0.9 + 4, "Locks down low/mid block when outnumbered.", "Giữ cự ly khối thủ an toàn khi mất bóng.", "Better suited to Counter / Catenaccio styles.", "Hợp nhất với lối đá phản công hoặc phòng ngự."),
-            Item("Drop Off More", "Giữ khoảng cách bọc lót sâu", s.Preset is TacticalPresetKind.Catenaccio or TacticalPresetKind.ParkTheBus ? 82 : 64, "Protects space behind slower centre-backs.", "Che chắn an toàn khoảng trống sau lưng hàng thủ.", "Invites opponent shots from range.", "Dễ nhường thế trận kiểm soát cho đối thủ."),
+            Item("High Defensive Line", "Dâng cao hàng phòng ngự", s.DefenceScore * 0.6 + s.XiPaceAerialAvg * 2.2,
+                "Quick CBs compress space between lines.", "Trung vệ đủ tốc độ bọc lót để dâng line cao.",
+                "Risk of balls over the top against pacey strikers.", "Dễ bị chọc khe sau lưng nếu trung vệ chậm.",
+                "Standard Defensive Line + Trap Inside / Force Outside", "Hạ xuống Hàng thủ tiêu chuẩn (Standard) + Ép biên đối phương",
+                "Drop Defensive Line 1 notch when facing fast AF strikers (Pace 16+).", "Hạ line thủ 1 nấc khi gặp tiền đạo tốc độ cao để tránh bị khoét sau lưng.",
+                "Trap Inside / Force Outside"),
+
+            Item("High Pressing Trigger", "Pressing tuyến đầu cao", engine + pressBoost,
+                "High Work Rate & Stamina sustain high press.", "Thể lực & chăm chỉ đáp ứng cường độ pressing cao.",
+                "Press drains stamina rapidly after 65'.", "Dễ đuối thể lực từ phút 65 trở đi.",
+                "Mid Block + Regroup on Transition", "Lùi sang khối Mid Block + Lùi về tái tổ chức đội hình",
+                "Lower Trigger Press 1 notch or use Standard intensity to avoid second-half collapse.", "Giảm mức pressing về Cân bằng ở hiệp 2 hoặc khi lịch thi đấu dày.",
+                "Regroup on Transition"),
+
+            Item("Counter-Press", "Phản pressing ngay khi mất bóng", outOfPoss + pressBoost * 0.8,
+                "Win second balls rapidly in opponent half.", "Đoạt lại bóng ngay trên phần sân đối phương.",
+                "Can expose central midfield if bypassed.", "Nếu bị thoát press sẽ hổng trung lộ.",
+                "Regroup (Hold Shape on Transition)", "Đổi sang Lùi về tái tổ chức đội hình (Regroup)",
+                "Switch to Regroup against elite technical midfields or when defending a 1-goal lead.", "Bật Regroup khi giữ tỷ số hoặc gặp đối thủ thoát pressing cực tốt.",
+                "Regroup on Transition"),
+
+            Item("Prevent Short GK Distribution", "Chặn thủ môn phát bóng ngắn", engine + 2,
+                "Forwards disrupt opponent buildup.", "Hàng công áp sát tốt, buộc đối thủ phá dài.",
+                "Save energy unless high-pressing.", "Hạn chế dùng nếu ưu tiên lùi đội hình.",
+                "Turn OFF Prevent Short GK → Trap Inside / Force Outside", "Tắt Chặn GK phát ngắn → chuyển sang Ép biên đối phương",
+                "Let opponent CBs have the first pass into midfield traps instead of chasing the goalkeeper.", "Nhường trung vệ đối phương cầm bóng rồi giăng bẫy pressing ở giữa sân sẽ tiết kiệm sức hơn.",
+                "Trap Inside / Force Outside"),
+
+            Item("Step Up More (Offside Trap)", "Bẫy việt vị chủ động", s.DefenceScore + 1,
+                "Disciplined backline positioning holds trap cleanly.", "Hàng thủ chọn vị trí đồng bộ để giăng bẫy việt vị.",
+                "Requires higher Concentration across back four.", "Cần chỉ số Tập trung đồng đều hơn ở hàng thủ.",
+                "Default Backline Step Up (Neutral) / Drop Off", "Để Mặc định (Neutral) thay vì bật Step Up More",
+                "Keep default defensive positioning if any defender has Concentration or Anticipation < 13.", "Không bật Step Up quá gắt nếu hàng thủ có cầu thủ Tập trung / Phán đoán dưới 13.",
+                "Regroup on Transition"),
+
+            Item("Get Stuck In", "Tranh chấp quyết liệt", s.XiPhysicalAvg * 4.9,
+                "Physical squad wins 50/50 duels cleanly.", "Thể chất tốt giúp thắng các pha tay đôi.",
+                "Monitor yellow-card accumulation.", "Lưu ý rủi ro ăn nhiều thẻ phạt.",
+                "Turn OFF Get Stuck In → Standard Tackling or Stay On Feet", "Tắt Tranh chấp quyết liệt → để Tắc bóng mặc định (hoặc Giữ trụ Stay On Feet)",
+                "Untick Get Stuck In and rely on pressing shape (Trap Outside + Counter-Press) to win balls without fouls.", "Bỏ tích Get Stuck In, thay bằng Ép biên + Phản pressing để đoạt bóng bằng thế trận thay vì phạm lỗi ăn thẻ.",
+                "Trap Inside / Force Outside"),
+
+            Item("Trap Inside / Force Outside", "Ép biên đối phương", outOfPoss + 2,
+                "Funnel attacks away from dangerous zone 14.", "Đẩy bóng ra biên an toàn, bịt trung lộ.",
+                "Watch back-post crosses if wing-backs tire.", "Cẩn trọng các quả tạt vào cột xa.",
+                "Default Pressing Trap + Step Up More", "Để bẫy pressing mặc định + Bẫy việt vị chủ động",
+                "Remove Force Outside if your full-backs struggle to stop crosses against top wingers.", "Tắt Ép biên nếu cánh thủ yếu và đối phương chơi tạt bóng nguy hiểm.",
+                "Step Up More (Offside Trap)"),
+
+            Item("Regroup on Transition", "Lùi về tái tổ chức đội hình", s.DefenceScore * 0.9 + 4,
+                "Locks down low/mid block when outnumbered.", "Giữ cự ly khối thủ an toàn khi mất bóng.",
+                "Better suited to Counter / Catenaccio styles.", "Hợp nhất với lối đá phản công hoặc phòng ngự.",
+                "Counter-Press", "Đổi sang Phản pressing ngay khi mất bóng (Counter-Press)",
+                "If your preset is Gegenpress/High Press, keep Counter-Press on instead of Regroup.", "Nếu đang đá Gegenpress, hãy dùng Phản pressing thay cho lùi về thụ động.",
+                "Counter-Press"),
+
+            Item("Drop Off More", "Giữ khoảng cách bọc lót sâu", s.Preset is TacticalPresetKind.Catenaccio or TacticalPresetKind.ParkTheBus ? 82 : 64,
+                "Protects space behind slower centre-backs.", "Che chắn an toàn khoảng trống sau lưng hàng thủ.",
+                "Invites opponent shots from range.", "Dễ nhường thế trận kiểm soát cho đối thủ.",
+                "Turn OFF Drop Off More → Step Up More + High Defensive Line", "Tắt Bọc lót sâu → chuyển sang Bẫy việt vị chủ động / Dâng cao hàng phòng ngự",
+                "Leave Drop Off unticked in pressing tactics so CBs push up and choke the space between lines.", "Trong lối đá Gegenpress/4-2-3-1 dâng cao, tắt Drop Off More giúp bóp nghẹt khoảng trống trước vòng cấm.",
+                "Step Up More (Offside Trap)"),
         ];
     }
 }

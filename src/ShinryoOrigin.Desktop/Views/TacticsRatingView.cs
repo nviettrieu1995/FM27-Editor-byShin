@@ -1146,6 +1146,7 @@ public sealed class TacticsRatingView : UserControl
             CornerRadius = new CornerRadius(7),
             Padding = new Thickness(12, 9),
         };
+        var allInstructions = deep.InPossessionInstructions.Concat(deep.OutOfPossessionInstructions).ToArray();
         var tileButtons = new List<(Button Btn, InstructionRecommendation Item)>();
 
         void SelectInstruction(InstructionRecommendation item)
@@ -1158,14 +1159,25 @@ public sealed class TacticsRatingView : UserControl
             };
             string tag = item.Verdict switch
             {
-                InstructionVerdict.Recommended => vi ? "KHUYÊN DÙNG" : "RECOMMENDED",
-                InstructionVerdict.Caution => vi ? "CÂN NHẮC" : "CAUTION",
-                _ => vi ? "HẠN CHẾ" : "AVOID",
+                InstructionVerdict.Recommended => vi ? "KHUYÊN DÙNG (≥73đ)" : "RECOMMENDED (≥73)",
+                InstructionVerdict.Caution => vi ? "MÀU VÀNG · CÂN NHẮC (63–72đ)" : "AMBER · CAUTION (63–72)",
+                _ => vi ? "HẠN CHẾ (<63đ)" : "AVOID (<63)",
             };
-            adviceHost.BorderBrush = col;
-            adviceHost.Child = new StackPanel
+
+            var altItem = string.IsNullOrWhiteSpace(item.SuggestedAltKeyEn)
+                ? null
+                : allInstructions.FirstOrDefault(x => string.Equals(x.NameEn, item.SuggestedAltKeyEn, StringComparison.OrdinalIgnoreCase));
+            if (item.Verdict != InstructionVerdict.Recommended && altItem is { Verdict: not InstructionVerdict.Recommended })
             {
-                Spacing = 4,
+                altItem = allInstructions
+                    .Where(x => x.IsInPossession == item.IsInPossession && x.Verdict == InstructionVerdict.Recommended)
+                    .OrderByDescending(x => x.FitScore)
+                    .FirstOrDefault() ?? altItem;
+            }
+
+            var briefStack = new StackPanel
+            {
+                Spacing = 8,
                 Children =
                 {
                     new StackPanel
@@ -1179,9 +1191,77 @@ public sealed class TacticsRatingView : UserControl
                             OriginTheme.Pill($"{item.FitScore:0}/100", col, 11),
                         },
                     },
-                    new TextBlock { Text = vi ? item.ReasonVi : item.ReasonEn, FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = $"{Loc.T("Evaluation:", "Đánh giá:")} {(vi ? item.ReasonVi : item.ReasonEn)}", FontSize = 12, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
                 },
             };
+
+            if (item.Verdict != InstructionVerdict.Recommended && !string.IsNullOrWhiteSpace(item.ReplaceWithVi))
+            {
+                string altScoreSuffix = altItem is not null ? $" ({altItem.NameVi}: {altItem.FitScore:0}đ)" : "";
+                var recStack = new StackPanel
+                {
+                    Spacing = 5,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = $"{Loc.T("→ Replace with:", "→ Khuyến nghị thay thế:")} {(vi ? item.ReplaceWithVi : item.ReplaceWithEn)}{altScoreSuffix}",
+                            FontSize = 12,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = OriginTheme.AccentEmerald,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                        new TextBlock
+                        {
+                            Text = $"{Loc.T("How to adjust in FM27:", "Cách chỉnh trong FM27:")} {(vi ? item.ActionTipVi : item.ActionTipEn)}",
+                            FontSize = 11.5,
+                            Foreground = OriginTheme.TextSecondary,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    },
+                };
+
+                if (altItem is not null)
+                {
+                    var capAlt = altItem;
+                    var jumpAltBtn = new Button
+                    {
+                        Content = Loc.T($"Inspect alternative: {capAlt.NameEn} ({capAlt.FitScore:0}) →", $"Xem thẻ thay thế: {capAlt.NameVi} ({capAlt.FitScore:0}đ) →"),
+                        Height = 28,
+                        Padding = new Thickness(10, 2),
+                        FontSize = 11.5,
+                        BorderBrush = OriginTheme.AccentEmerald,
+                        Foreground = OriginTheme.AccentEmerald,
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                    };
+                    jumpAltBtn.Click += (_, _) => SelectInstruction(capAlt);
+                    recStack.Children.Add(jumpAltBtn);
+                }
+
+                briefStack.Children.Add(new Border
+                {
+                    Background = OriginTheme.CardBg,
+                    BorderBrush = OriginTheme.AccentEmerald,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 8),
+                    Child = recStack,
+                });
+            }
+            else if (item.Verdict == InstructionVerdict.Recommended)
+            {
+                briefStack.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("✓ Matches your current XI cleanly — safe to keep active in FM27.", "✓ Hợp với đội hình XI hiện tại — nên giữ bật trong chiến thuật FM27."),
+                    FontSize = 11.5,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OriginTheme.AccentEmerald,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            adviceHost.BorderBrush = col;
+            adviceHost.Child = briefStack;
             foreach (var (b, it) in tileButtons)
                 b.BorderBrush = ReferenceEquals(it, item) ? col : OriginTheme.BorderSubtle;
         }
@@ -1296,13 +1376,51 @@ public sealed class TacticsRatingView : UserControl
             },
         };
 
+        int warnCount = allInstructions.Count(x => x.Verdict != InstructionVerdict.Recommended);
+        var legendBar = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 12,
+                Children =
+                {
+                    new WrapPanel
+                    {
+                        ItemSpacing = 8,
+                        LineSpacing = 6,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            OriginTheme.Pill(Loc.T("✓ Green (≥ 73): Recommended", "✓ Xanh (≥ 73đ): Khuyên dùng"), OriginTheme.AccentEmerald, 10.5),
+                            OriginTheme.Pill(Loc.T("! Amber (63–72): Caution — click for replacement", "! Vàng (63–72đ): Cân nhắc — bấm để xem cách thay"), OriginTheme.AccentAmber, 10.5),
+                            OriginTheme.Pill(Loc.T("× Gray (< 63): Avoid", "× Xám (< 63đ): Hạn chế dùng"), OriginTheme.TextMuted, 10.5),
+                        },
+                    },
+                    SetCol(OriginTheme.Pill(
+                        warnCount > 0 ? Loc.T($"{warnCount} to review", $"{warnCount} chỉ đạo màu vàng/xám") : Loc.T("All 23 Optimal", "Đạt chuẩn 23/23"),
+                        warnCount > 0 ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald,
+                        10.5), 1),
+                },
+            },
+        };
+
         var instrGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
         instrGrid.Children.Add(InstructionCard(Loc.T("In Possession (14 Instructions)", "Khi có bóng (14 chỉ đạo FM27)"), deep.InPossessionInstructions));
         Grid.SetColumn(outStack, 1);
         instrGrid.Children.Add(outStack);
 
-        var topInstruction = deep.InPossessionInstructions.Concat(deep.OutOfPossessionInstructions).OrderByDescending(x => x.FitScore).FirstOrDefault();
-        if (topInstruction is not null) SelectInstruction(topInstruction);
+        var defaultInstruction = allInstructions
+            .Where(x => x.Verdict != InstructionVerdict.Recommended)
+            .OrderBy(x => x.FitScore)
+            .FirstOrDefault()
+            ?? allInstructions.OrderByDescending(x => x.FitScore).FirstOrDefault();
+        if (defaultInstruction is not null) SelectInstruction(defaultInstruction);
 
         return new StackPanel
         {
@@ -1310,6 +1428,7 @@ public sealed class TacticsRatingView : UserControl
             Children =
             {
                 phaseGrid,
+                legendBar,
                 instrGrid,
                 OriginTheme.Card(Loc.T("Player-Named Diagnostics & Team Traits Audit", "Chẩn đoán đích danh cầu thủ & Rà soát Traits toàn đội"), diagStack),
             },

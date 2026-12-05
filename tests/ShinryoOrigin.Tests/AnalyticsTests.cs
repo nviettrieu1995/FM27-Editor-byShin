@@ -85,6 +85,13 @@ public class AnalyticsTests
         Assert.Equal(4, deep.Phases.Count);
         Assert.Equal(14, deep.InPossessionInstructions.Count);
         Assert.Equal(9, deep.OutOfPossessionInstructions.Count);
+        Assert.All(deep.InPossessionInstructions.Concat(deep.OutOfPossessionInstructions), instr =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(instr.ReplaceWithVi));
+            Assert.False(string.IsNullOrWhiteSpace(instr.ReplaceWithEn));
+            Assert.False(string.IsNullOrWhiteSpace(instr.ActionTipVi));
+            Assert.False(string.IsNullOrWhiteSpace(instr.ActionTipEn));
+        });
         Assert.Equal(11, deep.TeamTraitAudits.Count);
         Assert.Equal(10, deep.BestPresetsRanked.Count);
     }
