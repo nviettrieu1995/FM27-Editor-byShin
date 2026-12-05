@@ -185,7 +185,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.2.7", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.2.8", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -466,7 +466,7 @@ public sealed class MainShellWindow : Window
         AddNav("Tactics & Data Hub", "Đánh giá chiến thuật", 3, "M3,13H7V21H3V13M10,7H14V21H10V7M17,2H21V21H17V2Z");
         AddNav("Scouting Hub", "Tuyển trạch", 4, "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15Z");
 
-        AddSectionHeader("Live Memory", "Công cụ RAM");
+        AddSectionHeader("Live Tools", "Kết nối & Tiện ích");
         AddNav("Live Tools", "Công cụ Live", 5, "M7,2V13H10V22L17,10H13L17,2H7Z");
 
         if (_activePlayerId is { } pid && _playerTabs.TryGetValue(pid, out var pEntry))
@@ -537,7 +537,7 @@ public sealed class MainShellWindow : Window
                 : Loc.T("Attach FM27", "Kết nối FM27");
     }
 
-    async Task PickGraphicsFolderAsync()
+    internal async Task PickGraphicsFolderAsync()
     {
         if (StorageProvider is null) return;
         var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -846,8 +846,8 @@ public sealed class MainShellWindow : Window
             _lastConnectionError = ex.Message;
             _liveToolsView?.SetDetectedModuleHint(ex.PeTimestamp, ex.ModuleSize, ex.SectionSummary);
             string msg = Loc.T(
-                $"FM27 found (PE 0x{ex.PeTimestamp:X8}), load a save first or open Live Tools.",
-                $"Đã thấy FM27 (PE 0x{ex.PeTimestamp:X8}) — hãy nạp file save trong game rồi kết nối lại.");
+                "FM27 found, load a save first or open Live Tools.",
+                "Đã thấy game FM27 đang chạy — hãy mở file save trong game rồi bấm Kết nối lại.");
             _statusText.Text = msg;
             if (!quietIfMissing)
             {
@@ -1059,7 +1059,7 @@ public sealed class MainShellWindow : Window
             ("Ctrl + S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
             ("Ctrl + Z / Y", Loc.T("Undo / Redo the last memory patch", "Hoàn tác / Làm lại thay đổi gần nhất")),
             ("Ctrl + 1 – 6", Loc.T("Switch between workspace sections", "Chuyển nhanh giữa 6 phân khu làm việc")),
-            ("F1", Loc.T("Open this Keyboard Shortcuts & Clean-Room guide", "Mở bảng phím tắt & thông tin clean-room")),
+            ("F1", Loc.T("Open this Keyboard Shortcuts & App Info guide", "Mở bảng phím tắt & thông tin ứng dụng")),
         };
         var rows = new StackPanel { Spacing = 8 };
         foreach (var (k, d) in shortcuts)
@@ -1074,7 +1074,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.2.7", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.2.8", new StackPanel
         {
             Spacing = 6,
             Children =
