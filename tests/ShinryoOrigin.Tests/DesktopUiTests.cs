@@ -954,6 +954,105 @@ public class DesktopUiTests
         Assert.Equal(2, outfielder.GetAttr(Attr.Reflexes));
     }
 
+    [Fact]
+    public void V380Round4FixesVerifyRamGuardsClubFinanceBaseBalancedPresetAndUnicode()
+    {
+        // 1. MemoryTargetGuard blocks stale pointer write & CommitAll retains failed patches
+        using var ram = new SyntheticMemoryChannel(0x7FF7_0000_0000UL, 0x10000, 1);
+        ulong baseAddr = 0x5000_0000UL;
+        ram.AllocateRegion(baseAddr, 0x1000);
+        ram.WriteInt32(baseAddr + 0x0C, 777); // Player Id at +0x0C
+        ram.WriteInt16(baseAddr + 0x40, 135); // CA
+
+        var ledger = new TransactionLedger();
+        short caVal = 135;
+        var guard = new MemoryTargetGuard(baseAddr, 0x0C, 777);
+        ledger.Record(baseAddr + 0x40, TransactionLedger.Int16Bytes(135), TransactionLedger.Int16Bytes(180), "CA 135 -> 180",
+            onUndo: () => caVal = 135, onRedo: () => caVal = 180, isRamBacked: true, guard: guard);
+        caVal = 180;
+        Assert.Equal((short)180, caVal);
+
+        // Simulate FM27 reallocating object to a different player ID (999) before CommitAll
+        ram.WriteInt32(baseAddr + 0x0C, 999);
+        int applied = ledger.CommitAll(ram);
+        Assert.Equal(0, applied);
+        Assert.Equal(1, ledger.LastFailedCommitCount);
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.Equal((short)135, ram.ReadInt16(baseAddr + 0x40));
+
+        // 2. MassEditEngine never writes to p.Address + 0 (vtable) or fake playerId RAM addresses
+        ulong vtableSentinel = 0x7FF7_0000_1234UL;
+        ram.WriteUInt64(baseAddr, vtableSentinel);
+        var defaultCatalog = Fm27BuildCatalog.LoadDefault();
+        var abiZeroMorale = defaultCatalog.Abi with { PlayerId = 0x0C, PlayerMorale = 0, PlayerJadedness = 0x38, ContractExpiryDate = 0x50 };
+        var ramPlayerMissingMorale = new PlayerEntity { Id = 2000557917, Address = baseAddr, Morale = 10, Jadedness = 200 };
+        var batchLedger = new TransactionLedger();
+        MassEditEngine.ApplyBatch([ramPlayerMissingMorale], MassEditActionKind.MaxMoraleAndFreshness, 0, abiZeroMorale, batchLedger);
+        batchLedger.CommitAll(ram);
+        Assert.Equal(vtableSentinel, ram.ReadUInt64(baseAddr)); // Vtable untouched!
+
+        // Free Agent contract extension uses isRamBacked = false, never writing to (ulong)player.Id
+        var freeAgent = new PlayerEntity { Id = 2000557918, ContractAddress = 0 };
+        MassEditEngine.ApplyBatch([freeAgent], MassEditActionKind.ExtendContractsTwoYears, 0, abiZeroMorale, batchLedger);
+        Assert.All(batchLedger.PendingPatches.Where(p => p.Summary.Contains("Contract")), p => Assert.False(p.IsRamBacked));
+
+        // 3. DiscardPending rebases non-consecutive same-address edits & DiscardAllPending clears Redo stack
+        var l2 = new TransactionLedger();
+        ulong aX = 0x5000_0200UL;
+        ulong aY = 0x5000_0210UL;
+        int xState = 10, yState = 5;
+        l2.Record(aX, TransactionLedger.Int32Bytes(10), TransactionLedger.Int32Bytes(15), "X1", onUndo: () => xState = 10, onRedo: () => xState = 15);
+        xState = 15;
+        l2.Record(aY, TransactionLedger.Int32Bytes(5), TransactionLedger.Int32Bytes(8), "Y1", onUndo: () => yState = 5, onRedo: () => yState = 8);
+        yState = 8;
+        Assert.Equal(8, yState);
+        l2.Record(aX, TransactionLedger.Int32Bytes(15), TransactionLedger.Int32Bytes(19), "X2", onUndo: () => xState = 15, onRedo: () => xState = 19);
+        xState = 19;
+
+        var firstX = l2.PendingPatches[0];
+        Assert.True(l2.DiscardPending(firstX));
+        Assert.Equal(19, xState); // UI state stays at X2's value while X2 is rebased!
+        var rebasedX2 = l2.PendingPatches[^1];
+        Assert.Equal(10, BitConverter.ToInt32(rebasedX2.Before));
+        l2.DiscardAllPending();
+        Assert.False(l2.CanRedo);
+
+        // 4. FreezeRegistry RebindToWorld updates stale pointers & Enforce prunes stale entries
+        var freezes = new FreezeRegistry();
+        freezes.AddOrReplace(new FreezeEntry(777, "Target", baseAddr + 0x36, TransactionLedger.Int16Bytes(10000), "100% Fit", "Condition", true, guard));
+        Assert.Equal(0, freezes.Enforce(ram)); // Blocked because RAM ID is 999, not 777!
+        Assert.Empty(freezes.Entries);
+
+        // 5. SiBinaryCodec.ReadNullTerminatedUtf16 supports Vietnamese extended (>U+0500) & CJK
+        ulong strAddr = baseAddr + 0x400;
+        byte[] utf16 = System.Text.Encoding.Unicode.GetBytes("Ẩn Thế Ốc\0");
+        ram.TryWriteBytes(strAddr, utf16);
+        Assert.Equal("Ẩn Thế Ốc", SiBinaryCodec.ReadNullTerminatedUtf16(ram, strAddr));
+
+        // 6. Analytics: Balanced preset != ControlPossession, CD conflict in TraitFitEngine, zero-backup BenchDepth == 0
+        Assert.Equal(TacticalPresetKind.Balanced, TacticalPresets.ProfileOf(TacticalPresetKind.Balanced).Kind);
+        var cdRole = RoleCatalog.ForSlot(PositionSlot.DefenderCentral).First(r => r.Code == "CD");
+        var cdWithComesDeep = new PlayerEntity { Id = 88, Traits = TraitFlag.ComesDeepToGetBall };
+        Assert.Equal(1, ShinryoOrigin.Analytics.Traits.TraitFitEngine.EvaluateForSlot(cdWithComesDeep, PositionSlot.DefenderCentral, cdRole).ConflictCount);
+
+        var thinSquad = Enumerable.Range(1, 11).Select(i =>
+        {
+            var pl = new PlayerEntity { Id = i, FirstName = "P", LastName = i.ToString(), Ca = 140, Pa = 150, DateOfBirth = new DateOnly(2002, 1, 1) };
+            foreach (PositionSlot sl in Enum.GetValues<PositionSlot>()) pl.Positions[(int)sl] = 20;
+            return pl;
+        }).ToArray();
+        var review = TacticsEngine.EvaluateSquad(thinSquad, FormationCatalog.FindOrDefault("4-2-3-1"), TacticalPresetKind.Balanced);
+        Assert.Equal(0, review.BenchDepthScore);
+
+        // 7. WorkspaceState.SquadOf(null) empty & ApplyLiveWorld rejects 0-player live snapshot
+        using var ws = new WorkspaceState(SandboxWorldGenerator.Create());
+        Assert.Empty(ws.SquadOf(null));
+        int beforeCount = ws.World.Players.Count;
+        using var dummySess = new Fm27LiveSession(ram, defaultCatalog, defaultCatalog.LatestSteamOrDefault()!);
+        Assert.False(ws.ApplyLiveWorld(dummySess, new WorldSnapshot { IsLiveProcess = true }));
+        Assert.Equal(beforeCount, ws.World.Players.Count);
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

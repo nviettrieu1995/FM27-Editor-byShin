@@ -136,31 +136,27 @@ public sealed class PlayerSpotlightCard : Border
         Grid.SetColumn(potTile, 2);
         kpiStrip.Children.Add(potTile);
 
-        // 3. 6-Axis Compact DNA Radar
+        // 3. 6-Axis Compact DNA Radar (GK-aware!)
         double AvgGrp(AttrCategory cat) => EnumCatalog.StandardPlayerAttrs
             .Where(a => EnumCatalog.CategoryOf(a) == cat)
             .Average(a => player.GetAttr(a));
 
+        bool isGk = player.GetPos(PositionSlot.Goalkeeper) >= 15;
         var radar = new HexRadarChart
         {
-            Axes =
-            [
-                Loc.T("Pace", "Tốc độ"),
-                Loc.T("Shoot", "Dứt điểm"),
-                Loc.T("Pass", "Chuyền"),
-                Loc.T("Dribble", "Rê bóng"),
-                Loc.T("Mental", "Tinh thần"),
-                Loc.T("Phys", "Thể chất"),
-            ],
-            PrimaryValues =
-            [
-                (player.GetAttr(Attr.Pace) + player.GetAttr(Attr.Acceleration)) / 2.0,
-                (player.GetAttr(Attr.Finishing) + player.GetAttr(Attr.LongShots)) / 2.0,
-                (player.GetAttr(Attr.Passing) + player.GetAttr(Attr.Vision)) / 2.0,
-                (player.GetAttr(Attr.Dribbling) + player.GetAttr(Attr.FirstTouch)) / 2.0,
-                AvgGrp(AttrCategory.Mental),
-                AvgGrp(AttrCategory.Physical),
-            ],
+            Axes = isGk
+                ? [Loc.T("Reflexes", "Phản xạ"), Loc.T("Handling", "Bắt bóng"), Loc.T("Aerial", "Không chiến"), Loc.T("1v1", "1 đối 1"), Loc.T("Kicking", "Phát bóng"), Loc.T("Command", "Chỉ huy")]
+                : [Loc.T("Pace", "Tốc độ"), Loc.T("Shoot", "Dứt điểm"), Loc.T("Pass", "Chuyền"), Loc.T("Dribble", "Rê bóng"), Loc.T("Mental", "Tinh thần"), Loc.T("Phys", "Thể chất")],
+            PrimaryValues = isGk
+                ? [player.GetAttr(Attr.Reflexes), player.GetAttr(Attr.Handling), player.GetAttr(Attr.AerialReach), player.GetAttr(Attr.OneOnOnes), player.GetAttr(Attr.Kicking), player.GetAttr(Attr.CommandOfArea)]
+                : [
+                    (player.GetAttr(Attr.Pace) + player.GetAttr(Attr.Acceleration)) / 2.0,
+                    (player.GetAttr(Attr.Finishing) + player.GetAttr(Attr.LongShots)) / 2.0,
+                    (player.GetAttr(Attr.Passing) + player.GetAttr(Attr.Vision)) / 2.0,
+                    (player.GetAttr(Attr.Dribbling) + player.GetAttr(Attr.FirstTouch)) / 2.0,
+                    AvgGrp(AttrCategory.Mental),
+                    AvgGrp(AttrCategory.Physical),
+                ],
             MaxScale = 20.0,
             PrimaryColor = tierColor,
             Height = 138,

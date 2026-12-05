@@ -97,7 +97,7 @@ public sealed class MakeWonderkidDialog : Window
                 tierChipsWrap.Children.Add(b);
             }
             var cur = WonderkidTierCatalog.Get(_selectedTier);
-            tierDescText.Text = $"{(vi ? cur.LabelVi : cur.LabelEn)} — {cur.SubtitleVi}";
+            tierDescText.Text = $"{(vi ? cur.LabelVi : cur.LabelEn)} — {(vi ? cur.SubtitleVi : cur.SubtitleEn)}";
         }
 
         void RefreshLegendList()
@@ -188,13 +188,13 @@ public sealed class MakeWonderkidDialog : Window
             foreach (TraitFlag tf in EnumCatalog.AllTraits)
             {
                 if ((lg.SignatureTraits & tf) == tf)
-                    traitWrap.Children.Add(OriginTheme.Pill(EnumCatalog.TraitName(tf).Vi, OriginTheme.AccentViolet, 10.5));
+                    traitWrap.Children.Add(OriginTheme.Pill(vi ? EnumCatalog.TraitName(tf).Vi : EnumCatalog.TraitName(tf).En, OriginTheme.AccentViolet, 10.5));
             }
             var topAttrs = lg.PrimeAttributes
                 .Where(kv => kv.Key != Attr.InjuryProneness && kv.Key != Attr.Dirtiness)
                 .OrderByDescending(kv => kv.Value)
                 .Take(7)
-                .Select(kv => $"{EnumCatalog.AttrName(kv.Key).Vi} {kv.Value}");
+                .Select(kv => $"{(vi ? EnumCatalog.AttrName(kv.Key).Vi : EnumCatalog.AttrName(kv.Key).En)} {kv.Value}");
 
             previewCard.Child = new StackPanel
             {
@@ -313,7 +313,7 @@ public sealed class MakeWonderkidDialog : Window
                         Children =
                         {
                             new TextBlock { Text = player.DisplayName, FontSize = OriginTheme.TypeSubhead, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
-                            new TextBlock { Text = $"{player.ClubName} · {player.PrimaryPositionCode()} · {player.AgeAt(_state.World.GameDate)}t · CA {player.Ca} / PA {player.Pa}", FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary },
+                            new TextBlock { Text = $"{player.ClubName} · {player.PrimaryPositionCode()} · {player.AgeAt(_state.World.GameDate)}{Loc.T("y", "t")} · CA {player.Ca} / PA {player.Pa}", FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary },
                         },
                     }, 1),
                     SetCol(OriginTheme.Pill("WONDERKID FORGE", OriginTheme.AccentCyan, 11), 2),

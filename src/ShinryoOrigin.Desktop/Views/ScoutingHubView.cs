@@ -30,6 +30,7 @@ public sealed class ScoutingHubView : UserControl
 
     EventHandler<SelectionChangedEventArgs>? _tabChangedHandler;
     int _savedTabIndex;
+    bool _advancedExpanded;
 
     ScoutFilterSpec _spec = new() { MaxAge = 28, MinCa = 115, Limit = 150 };
     string _activePresetKey = "";
@@ -163,7 +164,7 @@ public sealed class ScoutingHubView : UserControl
             Loc.T("Top Priority Need", "Vị trí cần vá gấp"),
             weakest is null ? "—" : $"{weakest.Slot.Label} · {weakest.Role.ShortLabel}",
             weakest is not null && weakest.StarterScore < 75 ? OriginTheme.AccentAmber : OriginTheme.AccentCyan,
-            weakest?.Starter is { } ws ? $"{ws.DisplayName} ({weakest.StarterScore:0.0}đ · {weakest.StarterAge}t)" : Loc.T("Vacant slot", "Đang thiếu người")));
+            weakest?.Starter is { } ws ? $"{ws.DisplayName} ({weakest.StarterScore:0.0}{Loc.T(" pts", "đ")} · {weakest.StarterAge}{Loc.T("y", "t")})" : Loc.T("Vacant slot", "Đang thiếu người")));
 
         var kBud = OriginTheme.KpiTile(
             Loc.T("Club Budget & Wage", "Ngân sách & Quỹ lương"),
@@ -317,14 +318,14 @@ public sealed class ScoutingHubView : UserControl
             IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, CanUserResizeColumns = true,
             RowHeight = 36, MinHeight = 290, BorderThickness = new Thickness(0),
         };
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), Width = new DataGridLength(72) });
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Grade", "Hạng"), Binding = new Binding(nameof(ScoutRowVm.GradeText)), SortMemberPath = nameof(ScoutRowVm.GradeSort), Width = new DataGridLength(72) });
         scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(ScoutRowVm.PlayerText)), Width = new DataGridLength(1.2, DataGridLengthUnitType.Star), MinWidth = 145 });
         scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(ScoutRowVm.Age), 68));
         scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(ScoutRowVm.Club)), Width = new DataGridLength(106) });
-        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), Width = new DataGridLength(128) });
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 88));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 132));
-        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Hidden (3)", "Ẩn (3)"), nameof(ScoutRowVm.HiddenText), 84));
+        scoutGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stars · CA/PA", "Sao · CA/PA"), Binding = new Binding(nameof(ScoutRowVm.StarsText)), SortMemberPath = nameof(ScoutRowVm.CaSort), Width = new DataGridLength(128) });
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Rating %", "TT/TN"), nameof(ScoutRowVm.RatingText), 88, nameof(ScoutRowVm.RatingSort)));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Est. € / Exp", "Giá / HĐ"), nameof(ScoutRowVm.MarketText), 132, nameof(ScoutRowVm.PriceSort)));
+        scoutGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Hidden (3)", "Ẩn (3)"), nameof(ScoutRowVm.HiddenText), 84, nameof(ScoutRowVm.HiddenSort)));
 
         var scatterChart = new PlayerScoutScatterChart();
         Action? refreshScatterView = null;
@@ -450,13 +451,18 @@ public sealed class ScoutingHubView : UserControl
         {
             var rows = _currentReports.Select(r => new ScoutRowVm(
                 r,
+                r.GradeScore,
+                r.Player.Ca,
+                r.CurrentRatingPct,
+                r.IndicativePriceEur,
+                r.Player.GetAttr(Attr.Consistency) + r.Player.GetAttr(Attr.ImportantMatches) - r.Player.GetAttr(Attr.InjuryProneness),
                 $"{r.Grade} ({r.GradeScore})",
                 $"{r.Player.DisplayName} · {EnumCatalog.ShortPosCode(r.BestSlot)}",
                 r.Player.AgeAt(refDate),
                 r.Player.ClubName,
                 $"{r.CurrentStars:0.0}★ · {r.Player.Ca}/{r.Player.Pa}",
                 $"{r.CurrentRatingPct:0}% / {r.PotentialRatingPct:0}%",
-                r.Player.ClubId == 0 ? Loc.T("Free 0€", "Tự do 0€") : $"{r.PriceLabel} · {r.Player.ContractExpiry:MM/yy}",
+                r.Player.ClubId == 0 ? Loc.T("Free 0€", "Tự do 0€") : $"{(vi ? r.PriceLabel : ScoutingAnalytics.FormatPriceLabel(r.Player, refDate, false))} · {r.Player.ContractExpiry:MM/yy}",
                 $"{r.Player.GetAttr(Attr.Consistency)}/{r.Player.GetAttr(Attr.ImportantMatches)}/{r.Player.GetAttr(Attr.InjuryProneness)}")).ToArray();
 
             scoutGrid.ItemsSource = rows;
@@ -580,7 +586,7 @@ public sealed class ScoutingHubView : UserControl
         var row2Controls = new WrapPanel
         {
             ItemSpacing = 6, LineSpacing = 6,
-            IsVisible = _spec.MaxPriceEur.HasValue || _spec.ContractMode != ContractFilterMode.Any || _spec.FootMode != FootPreferenceMode.Any
+            IsVisible = _advancedExpanded || _spec.MaxPriceEur.HasValue || _spec.ContractMode != ContractFilterMode.Any || _spec.FootMode != FootPreferenceMode.Any
                         || _spec.MinConsistency > 0 || _spec.MinImportantMatches > 0 || _spec.MaxInjuryProneness < 20
                         || _spec.MinProfessionalism > 0 || _spec.AttrRules.Count > 0 || _spec.RequiredTraits != TraitFlag.None,
             Children =
@@ -610,9 +616,10 @@ public sealed class ScoutingHubView : UserControl
         toggleAdvBtn.Click += (_, _) =>
         {
             row2Controls.IsVisible = !row2Controls.IsVisible;
+            _advancedExpanded = row2Controls.IsVisible;
             toggleAdvBtn.Content = row2Controls.IsVisible
                 ? Loc.T("▾ Hide Advanced Filters (Hidden / Traits / Price)", "▾ Ẩn lọc nâng cao (Chỉ số ẩn / 63 Traits / Giá)")
-                : Loc.T("▸ Advanced Filters (Hidden / 63 Traits / Contract / Price)", "▸ Bộ lọc nâng cao (Chỉ số ẩn / 63 Traits / Giá)");
+                : Loc.T("▸ Advanced Filters (Hidden / 63 Traits / Contract / Price)", "▸ Bộ lọc nâng cao (Chỉ số ẩn / 63 Traits / HĐ / Giá)");
         };
         row1Controls.Children.Add(toggleAdvBtn);
 
@@ -733,7 +740,7 @@ public sealed class ScoutingHubView : UserControl
                         Children =
                         {
                             new TextBlock { Text = $"{item.Slot.Label} · {item.Role.ShortLabel}", FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan },
-                            new TextBlock { Text = $"{item.StarterScore:0.0}đ", FontSize = 11, Foreground = OriginTheme.TextSecondary },
+                            new TextBlock { Text = $"{item.StarterScore:0.0}{Loc.T(" pts", "đ")}", FontSize = 11, Foreground = OriginTheme.TextSecondary },
                         },
                     },
                     SetCol(OriginTheme.Pill(vi ? item.StatusVi : item.StatusEn, statusBrush, 10.5), 1),
@@ -933,8 +940,8 @@ public sealed class ScoutingHubView : UserControl
                 Spacing = 8,
                 Children =
                 {
-                    ComparePairBar(cmp.PlayerA.DisplayName, $"{cmp.RoleScoreA:0.0}đ · CA {cmp.PlayerA.Ca}/PA {cmp.PlayerA.Pa} · {pAStr}", OriginTheme.AccentCyan),
-                    ComparePairBar(cmp.PlayerB.DisplayName, $"{cmp.RoleScoreB:0.0}đ · CA {cmp.PlayerB.Ca}/PA {cmp.PlayerB.Pa} · {pBStr}", OriginTheme.AccentAmber),
+                    ComparePairBar(cmp.PlayerA.DisplayName, $"{cmp.RoleScoreA:0.0}{Loc.T(" pts", "đ")} · CA {cmp.PlayerA.Ca}/PA {cmp.PlayerA.Pa} · {pAStr}", OriginTheme.AccentCyan),
+                    ComparePairBar(cmp.PlayerB.DisplayName, $"{cmp.RoleScoreB:0.0}{Loc.T(" pts", "đ")} · CA {cmp.PlayerB.Ca}/PA {cmp.PlayerB.Pa} · {pBStr}", OriginTheme.AccentAmber),
                     OriginTheme.Pill(
                         diffRole > 0.2
                             ? Loc.T($"{cmp.PlayerB.LastName} leads role fit by +{diffRole:0.0} pts", $"{cmp.PlayerB.LastName} nhỉnh hơn +{diffRole:0.0}đ vai trò {cmp.Role.ShortLabel}")
@@ -1406,6 +1413,11 @@ public sealed class ScoutingHubView : UserControl
 
     sealed record ScoutRowVm(
         ScoutReport Report,
+        int GradeSort,
+        short CaSort,
+        double RatingSort,
+        long PriceSort,
+        int HiddenSort,
         string GradeText,
         string PlayerText,
         int Age,

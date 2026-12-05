@@ -228,14 +228,20 @@ public static class WonderkidForge
                 }
             }
 
-            // Traits
+            // Traits (strip mutually exclusive conflicts before applying signature traits)
             if (options.ApplyTraits)
             {
                 TraitFlag nextTraits = player.Traits;
-                if (legend is not null)
-                    nextTraits |= legend.SignatureTraits;
-                else if (RoleDefaultTraits.TryGetValue(primarySlot, out var defTraits))
-                    nextTraits |= defTraits;
+                TraitFlag toAdd = legend is not null
+                    ? legend.SignatureTraits
+                    : (RoleDefaultTraits.TryGetValue(primarySlot, out var defTraits) ? defTraits : TraitFlag.None);
+                foreach (TraitFlag t in EnumCatalog.AllTraits)
+                {
+                    if ((toAdd & t) != t) continue;
+                    foreach (TraitFlag partner in ShinryoOrigin.Analytics.Traits.TraitFitEngine.MutuallyExclusivePartners(t))
+                        nextTraits &= ~partner;
+                }
+                nextTraits |= toAdd;
                 WriteTraits(player, nextTraits, liveSession, ledger);
             }
 
@@ -249,7 +255,7 @@ public static class WonderkidForge
                 TraitFlag traitsAfter = player.Traits;
                 string tag = legend is not null ? $"{spec.Code} ({legend.Name})" : $"Tier {spec.Code}";
                 ledger.Record(
-                    (ulong)Math.Max(1, player.Id),
+                    ((ulong)(uint)player.Id << 16) | 0xA1u,
                     [0],
                     [1],
                     $"{player.DisplayName}: Wonderkid {tag} (CA {caBefore}->{caAfter}, PA {paBefore}->{paAfter})",
@@ -270,7 +276,8 @@ public static class WonderkidForge
                         Array.Copy(attrAfter, player.Attributes, 54);
                         Array.Copy(persAfter, player.Personality, 8);
                         player.Traits = traitsAfter;
-                    });
+                    },
+                    isRamBacked: false);
             }
         }
         finally
@@ -942,7 +949,7 @@ public static class NewgenDatabaseGenerator
                         byte[] attrAfter = (byte[])host.Attributes.Clone();
                         byte[] persAfter = (byte[])host.Personality.Clone();
                         ledger.Record(
-                            (ulong)Math.Max(1, host.Id),
+                            ((ulong)(uint)host.Id << 16) | 0xA2u,
                             [0],
                             [1],
                             $"{host.DisplayName} <- DNA Newgen {ng.FullName} (CA {caBefore}->{ng.Ca}, PA {paBefore}->{ng.Pa})",
@@ -963,7 +970,8 @@ public static class NewgenDatabaseGenerator
                                 Array.Copy(attrAfter, host.Attributes, 54);
                                 Array.Copy(persAfter, host.Personality, 8);
                                 host.Traits = ng.Traits;
-                            });
+                            },
+                            isRamBacked: false);
                     }
                 }
 

@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using ShinryoOrigin.Analytics.Regen;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Tactics;
@@ -10,6 +11,11 @@ namespace ShinryoOrigin.Desktop;
 /// <summary>Central application state shared across live world, tabs, Squad Builder, and Tactics Rating.</summary>
 public sealed class WorkspaceState : IDisposable
 {
+    DispatcherTimer? _freezeTimer;
+    public bool AutoFreezeEnabled { get; private set; }
+    public event Action? FreezeStateChanged;
+    public event Action? LedgerMutated;
+    public event Action? LiveSessionDisconnected;
     public WorldSnapshot World { get; private set; }
     public Fm27LiveSession? LiveSession { get; private set; }
     public TransactionLedger Ledger { get; } = new();
@@ -51,7 +57,7 @@ public sealed class WorkspaceState : IDisposable
     public ClubEntity? OpponentClub => OpponentClubId is { } id ? World.Clubs.FirstOrDefault(c => c.Id == id) : null;
 
     public IReadOnlyList<PlayerEntity> SquadOf(ClubEntity? club) =>
-        club is null ? World.Players : World.Players.Where(p => p.ClubId == club.Id).ToArray();
+        club is null ? [] : World.Players.Where(p => p.ClubId == club.Id).ToArray();
 
     public IReadOnlyList<ClubEntity> TopClubsForPicker(int maxCount = 250)
     {
@@ -81,18 +87,83 @@ public sealed class WorkspaceState : IDisposable
         return selected;
     }
 
-    public void ApplyLiveWorld(Fm27LiveSession? next, WorldSnapshot world)
+    public bool ApplyLiveWorld(Fm27LiveSession? next, WorldSnapshot world)
     {
+        if (next is not null && world.Players.Count == 0 && world.Clubs.Count == 0)
+        {
+            next.Dispose();
+            bool vi = Preferences.Language == UiLanguage.Vietnamese;
+            NotifyToast(
+                vi ? "FM27 đang ở màn hình chính (0 cầu thủ) — hãy Load Save rồi bấm Tải lại (F5)."
+                   : "FM27 is on the main menu (0 players) — load a save first, then press Reload (F5).",
+                isWarning: true);
+            return false;
+        }
         LiveSession?.Dispose();
         LiveSession = next;
         Ledger.Clear();
-        Freezes.Clear();
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
         World = world;
+        Freezes.RebindToWorld(world, next?.Abi);
         SelectDefaultClubsFromWorld();
         WorldReloaded?.Invoke();
+        FreezeStateChanged?.Invoke();
+        return true;
     }
+
+    public void SetAutoFreeze(bool enabled)
+    {
+        AutoFreezeEnabled = enabled;
+        if (enabled)
+        {
+            if (_freezeTimer is null)
+            {
+                _freezeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                _freezeTimer.Tick += (_, _) =>
+                {
+                    if (!AutoFreezeEnabled || LiveSession is not { } sess) return;
+                    if (!sess.Memory.IsAlive)
+                    {
+                        DetachDeadLiveSession();
+                        return;
+                    }
+                    int removedBefore = Freezes.LastStaleRemovedCount;
+                    Freezes.Enforce(sess.Memory);
+                    if (Freezes.LastStaleRemovedCount > removedBefore)
+                    {
+                        if (Freezes.Entries.Count == 0) AutoFreezeEnabled = false;
+                        bool vi = Preferences.Language == UiLanguage.Vietnamese;
+                        NotifyToast(
+                            vi ? "Một số cầu thủ đóng băng đã bị FM27 giải phóng vùng nhớ — hãy bấm F5 để đồng bộ lại."
+                               : "Some frozen player pointers expired in FM27 — press F5 to re-sync.",
+                            isWarning: true);
+                        FreezeStateChanged?.Invoke();
+                    }
+                };
+            }
+            _freezeTimer.Start();
+        }
+        else
+        {
+            _freezeTimer?.Stop();
+        }
+        FreezeStateChanged?.Invoke();
+    }
+
+    public void DetachDeadLiveSession()
+    {
+        AutoFreezeEnabled = false;
+        _freezeTimer?.Stop();
+        LiveSession?.Dispose();
+        LiveSession = null;
+        World.IsLiveProcess = false;
+        LiveSessionDisconnected?.Invoke();
+        FreezeStateChanged?.Invoke();
+    }
+
+    public void NotifyFreezeChanged() => FreezeStateChanged?.Invoke();
+    public void NotifyLedgerMutated() => LedgerMutated?.Invoke();
 
     public void LoadLiveWindows()
     {
@@ -156,6 +227,9 @@ public sealed class WorkspaceState : IDisposable
 
     public void Dispose()
     {
+        AutoFreezeEnabled = false;
+        _freezeTimer?.Stop();
+        _freezeTimer = null;
         LiveSession?.Dispose();
         LiveSession = null;
     }

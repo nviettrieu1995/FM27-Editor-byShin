@@ -15,9 +15,9 @@ public sealed class LiveToolsView : UserControl
 {
     readonly WorkspaceState _state;
     readonly Action? _onLedgerMutated;
-    readonly DispatcherTimer _freezeTimer;
     readonly Action _assetsIndexedHandler;
     IDisposable? _locSub;
+    bool _syncingAutoCheck;
     readonly TextBox _dateAnchorBox = new() { Watermark = "2026-09-12", Width = 140, Height = 30 };
     readonly TextBox _scanLogBox = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxHeight = 140, FontSize = 12 };
     readonly ListBox _freezeList = new() { MinHeight = 140, MaxHeight = 200 };
@@ -28,7 +28,9 @@ public sealed class LiveToolsView : UserControl
     readonly TextBlock _freezeEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
     readonly TextBlock _ledgerEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
     readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = OriginTheme.GridGutter };
-    readonly Expander _advancedExpander = new() { IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly TextBlock _advancedTitle = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextSecondary };
+    readonly TextBlock _advancedArrow = new() { Text = "▸", FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+    readonly StackPanel _advancedBody = new() { IsVisible = false, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
 
     CalibrationReport? _lastReport;
 
@@ -36,14 +38,14 @@ public sealed class LiveToolsView : UserControl
     {
         _state = state;
         _onLedgerMutated = onLedgerMutated;
-        _freezeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _freezeTimer.Tick += (_, _) => EnforceFreezes(showToast: false);
 
         _assetsIndexedHandler = RefreshAll;
         BuildUi();
         RefreshAll();
         _state.Ledger.Changed += RefreshAll;
         _state.WorldReloaded += RefreshAll;
+        _state.FreezeStateChanged += RefreshAll;
+        _state.LiveSessionDisconnected += RefreshAll;
         AttachedToVisualTree += (_, _) =>
         {
             MediaAssetResolver.AssetsIndexed += _assetsIndexedHandler;
@@ -54,9 +56,10 @@ public sealed class LiveToolsView : UserControl
 
     public void Detach()
     {
-        _freezeTimer.Stop();
         _state.Ledger.Changed -= RefreshAll;
         _state.WorldReloaded -= RefreshAll;
+        _state.FreezeStateChanged -= RefreshAll;
+        _state.LiveSessionDisconnected -= RefreshAll;
         MediaAssetResolver.AssetsIndexed -= _assetsIndexedHandler;
         _locSub?.Dispose();
         _locSub = null;
@@ -64,7 +67,8 @@ public sealed class LiveToolsView : UserControl
 
     public void SetDetectedModuleHint(uint peTimestamp, uint moduleSize, string sectionSummary)
     {
-        _advancedExpander.IsExpanded = true;
+        _advancedBody.IsVisible = true;
+        _advancedArrow.Text = "▾";
         _scanLogBox.Text = Loc.T(
             "FM27 is running, and it looks like a newer patch. Enter today's in-game save date above (e.g. 2026-09-12), then click 'Scan New FM27 Patch' and 'Save Result'.",
             "Đã thấy game FM27 đang chạy nhưng đây là phiên bản mới. Hãy nhập ngày hiện tại trong save ở ô trên (VD: 2026-09-12) rồi bấm 'Quét lại bản FM27 mới' và 'Lưu kết quả'.");
@@ -76,7 +80,7 @@ public sealed class LiveToolsView : UserControl
         _locSub = Loc.Bind(() =>
         {
             _autoFreezeCheck.Content = Loc.T("Auto-keep every 2s", "Tự động giữ mỗi 2 giây");
-            _advancedExpander.Header = Loc.T(
+            _advancedTitle.Text = Loc.T(
                 "Advanced options (only use when FM27 releases a new update)",
                 "Tùy chọn nâng cao (chỉ dùng khi FM27 vừa ra bản cập nhật mới)");
         });
@@ -134,42 +138,80 @@ public sealed class LiveToolsView : UserControl
         saveCalibratedBtn.Click += (_, _) =>
         {
             if (_lastReport is null) return;
+            var parsed = Fm27BuildCatalog.Parse(_lastReport.GeneratedProfileJson);
+            var matched = parsed.Match(_lastReport.PeTimestamp, _lastReport.ImageSize) ?? parsed.LatestSteamOrDefault();
+            if (matched is null || (matched.PersonTableRva == 0 && matched.PlayerListRva == 0))
+            {
+                _state.NotifyToast(Loc.T("Calibration scan found no valid player table — make sure a save is loaded before saving.", "Chưa quét được bảng cầu thủ hợp lệ — hãy load sẵn file save trong FM27 trước khi lưu."), isWarning: true);
+                return;
+            }
             string path = Fm27RuntimeScanner.UserProfilePath;
-            OriginPaths.WriteTextAtomic(path, _lastReport.GeneratedProfileJson);
-            _profileStatus.Text = Loc.T("Saved configuration for the current FM27 version.", "Đã lưu cấu hình nhận diện bản FM27 hiện tại.");
+            string merged = Fm27AutoCalibrator.MergeProfileJsonIfPresent(path, _lastReport.GeneratedProfileJson, _lastReport.PeTimestamp, _lastReport.ImageSize);
+            OriginPaths.WriteTextAtomic(path, merged);
+            _profileStatus.Text = Loc.T("Saved & merged configuration for the current FM27 version.", "Đã lưu & gộp cấu hình nhận diện bản FM27 hiện tại.");
             _state.NotifyToast(Loc.T("Saved FM27 version configuration.", "Đã lưu cấu hình bản FM27 mới."));
+            RefreshAll();
         };
 
-        _advancedExpander.Content = new StackPanel
-        {
-            Spacing = 8,
-            Margin = new Thickness(0, 6, 0, 0),
-            Children =
+        _advancedBody.Children.AddRange(
+        [
+            new TextBlock
             {
-                new TextBlock
+                Text = Loc.T(
+                    "Only use this if FM27 just updated and Connect shows an error: enter your exact in-game date, click 'Scan New FM27 Patch', then click 'Save Result'.",
+                    "Chỉ cần dùng mục này nếu FM27 vừa update bản mới mà nút Kết nối báo lỗi: nhập đúng ngày trong save, bấm 'Quét lại bản FM27 mới' rồi bấm 'Lưu kết quả'."),
+                FontSize = 12,
+                Foreground = OriginTheme.TextSecondary,
+                TextWrapping = TextWrapping.Wrap,
+            },
+            new WrapPanel
+            {
+                ItemSpacing = 8,
+                LineSpacing = 8,
+                Children =
                 {
-                    Text = Loc.T(
-                        "Only use this if FM27 just updated and Connect shows an error: enter your exact in-game date, click 'Scan New FM27 Patch', then click 'Save Result'.",
-                        "Chỉ cần dùng mục này nếu FM27 vừa update bản mới mà nút Kết nối báo lỗi: nhập đúng ngày trong save, bấm 'Quét lại bản FM27 mới' rồi bấm 'Lưu kết quả'."),
-                    FontSize = 12,
-                    Foreground = OriginTheme.TextSecondary,
-                    TextWrapping = TextWrapping.Wrap,
+                    new TextBlock { Text = Loc.T("In-game save date:", "Ngày trong save:"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary },
+                    _dateAnchorBox,
+                    runScanBtn,
+                    saveCalibratedBtn,
+                    exportTemplateBtn,
                 },
-                new WrapPanel
+            },
+            _profileStatus,
+            _scanLogBox,
+        ]);
+
+        var advHeaderBtn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Classes = { "ghost" },
+            Padding = new Thickness(8, 6),
+            Content = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                Children =
                 {
-                    ItemSpacing = 8,
-                    LineSpacing = 8,
-                    Children =
-                    {
-                        new TextBlock { Text = Loc.T("In-game save date:", "Ngày trong save:"), VerticalAlignment = VerticalAlignment.Center, Foreground = OriginTheme.TextSecondary },
-                        _dateAnchorBox,
-                        runScanBtn,
-                        saveCalibratedBtn,
-                        exportTemplateBtn,
-                    },
+                    _advancedTitle,
+                    SetColLocal(_advancedArrow, 1),
                 },
-                _profileStatus,
-                _scanLogBox,
+            },
+        };
+        advHeaderBtn.Click += (_, _) =>
+        {
+            _advancedBody.IsVisible = !_advancedBody.IsVisible;
+            _advancedArrow.Text = _advancedBody.IsVisible ? "▾" : "▸";
+        };
+        var advancedPanel = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 6),
+            Child = new StackPanel
+            {
+                Children = { advHeaderBtn, _advancedBody },
             },
         };
 
@@ -195,15 +237,15 @@ public sealed class LiveToolsView : UserControl
                         LineSpacing = 8,
                         Children = { connectNowBtn, pickGfxBtn },
                     },
-                    _advancedExpander,
+                    advancedPanel,
                 },
             },
             OriginTheme.AccentCyan);
 
         _autoFreezeCheck.IsCheckedChanged += (_, _) =>
         {
-            if (_autoFreezeCheck.IsChecked == true) _freezeTimer.Start();
-            else _freezeTimer.Stop();
+            if (_syncingAutoCheck) return;
+            _state.SetAutoFreeze(_autoFreezeCheck.IsChecked == true);
         };
 
         var freezeTeamBtn = new Button { Content = Loc.T("Keep Squad at 100% Fitness", "Giữ 100% thể lực cả đội"), Height = 30, Classes = { "accent" } };
@@ -270,9 +312,15 @@ public sealed class LiveToolsView : UserControl
         var commitBtn = new Button { Content = Loc.T("Save All to FM27", "Lưu tất cả vào FM27"), Height = 30, Classes = { "accent" } };
         commitBtn.Click += (_, _) =>
         {
-            _state.SaveAllEdits();
+            int applied = _state.Ledger.CommitAll(_state.LiveSession?.Memory);
+            _state.Freezes.Enforce(_state.LiveSession?.Memory);
+            int failed = _state.Ledger.LastFailedCommitCount;
             _onLedgerMutated?.Invoke();
-            _state.NotifyToast(Loc.T("Saved all changes to FM27.", "Đã lưu toàn bộ thay đổi vào FM27."));
+            _state.NotifyToast(
+                failed > 0
+                    ? Loc.T($"Committed {applied}, {failed} failed (stale pointer or FM27 closed).", $"Đã lưu {applied} mục, {failed} mục thất bại (vùng nhớ cũ hoặc FM27 đã đóng).")
+                    : Loc.T($"Saved {applied} change(s) to FM27.", $"Đã lưu {applied} thay đổi vào FM27."),
+                isWarning: failed > 0);
         };
 
         var clearBtn = new Button { Content = Loc.T("Discard Pending", "Hủy thay đổi chờ"), Height = 30 };
@@ -350,6 +398,10 @@ public sealed class LiveToolsView : UserControl
         _ledgerEmptyHint.IsVisible = _state.Ledger.PendingCount == 0;
         _ledgerList.IsVisible = _state.Ledger.PendingCount > 0;
 
+        _syncingAutoCheck = true;
+        try { _autoFreezeCheck.IsChecked = _state.AutoFreezeEnabled; }
+        finally { _syncingAutoCheck = false; }
+
         bool isLive = _state.LiveSession is not null;
         var gfxRoots = MediaAssetResolver.SearchRoots();
         bool hasGfx = gfxRoots.Count > 0 || MediaAssetResolver.IndexedFaceCount > 0 || MediaAssetResolver.IndexedLogoCount > 0;
@@ -362,9 +414,9 @@ public sealed class LiveToolsView : UserControl
 
         var kProf = OriginTheme.KpiTile(
             Loc.T("Game Version", "Phiên bản game"),
-            exists ? Loc.T("Recognized", "Đã nhận diện") : Loc.T("Auto-Detect", "Tự nhận diện"),
-            exists ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
-            exists ? Loc.T("Matches current FM27", "Khớp bản FM27 hiện tại") : Loc.T("Automatic on connect", "Tự động khi bấm Kết nối"));
+            isLive ? Loc.T("Verified Live", "Đã khớp Live") : (exists ? Loc.T("Profile Ready", "Sẵn sàng hồ sơ") : Loc.T("Auto-Detect", "Tự nhận diện")),
+            isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
+            isLive ? Loc.T("Matches current FM27", "Khớp bản FM27 đang chạy") : (exists ? Loc.T("Ready when connected", "Tự khớp khi kết nối FM27") : Loc.T("Automatic on connect", "Tự động khi bấm Kết nối")));
         Grid.SetColumn(kProf, 1);
         _kpiStrip.Children.Add(kProf);
 
@@ -422,30 +474,45 @@ public sealed class LiveToolsView : UserControl
             $"Found FM27 and scanned its structure ({r.Vtables.Count} data blocks). Click 'Save Result', then click 'Connect & Reload FM27'.\n\n{r.GeneratedProfileJson}",
             $"Đã tìm thấy bản FM27 và đọc xong cấu trúc dữ liệu ({r.Vtables.Count} khối dữ liệu). Bấm 'Lưu kết quả' rồi bấm 'Kết nối & Tải lại FM27'.\n\n{r.GeneratedProfileJson}");
 
+    static Control SetColLocal(Control c, int col)
+    {
+        Grid.SetColumn(c, col);
+        return c;
+    }
+
     void FreezeTargetClubFitness()
     {
         var club = _state.TargetClub;
         if (club is null) return;
         var squad = _state.SquadOf(club).Take(18).ToArray();
         var abi = _state.LiveSession?.Abi;
+        uint relId = _state.LiveSession is { } sess
+            ? (sess.Abi.PersonSubobjectIdOffset > 0 ? sess.Abi.PersonSubobjectIdOffset : 0x0Cu)
+            : 0x0Cu;
         foreach (var p in squad)
         {
             p.Condition = 10000;
             p.MatchSharpness = 10000;
             p.Jadedness = 0;
-            ulong condAddr = p.Address >= 0x10000 && abi is not null ? p.Address + abi.PlayerCondition : (ulong)(0x100000 + p.Id);
-            _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, condAddr, TransactionLedger.Int16Bytes(10000), Loc.T("100% Fitness", "Thể lực 100%")));
-            if (p.Address >= 0x10000 && abi is not null)
+            var guard = abi is not null
+                ? (p.PersonSubobjectAddress >= 0x10000
+                    ? new MemoryTargetGuard(p.PersonSubobjectAddress, relId, p.Id)
+                    : (p.Address >= 0x10000 && abi.PlayerId > 0 ? new MemoryTargetGuard(p.Address, abi.PlayerId, p.Id) : null))
+                : null;
+            bool canCondRam = _state.World.IsLiveProcess && p.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
+            ulong condAddr = canCondRam ? p.Address + abi!.PlayerCondition : (ulong)(0x100000L + p.Id);
+            _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, condAddr, TransactionLedger.Int16Bytes(10000), Loc.T("100% Fitness", "Thể lực 100%"), "Condition", canCondRam, guard));
+            if (_state.World.IsLiveProcess && p.Address >= 0x10000 && abi is not null)
             {
                 if (abi.PlayerSharpness > 0)
-                    _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(10000), Loc.T("100% Sharpness", "Cảm giác bóng 100%")));
+                    _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(10000), Loc.T("100% Sharpness", "Cảm giác bóng 100%"), "Sharpness", true, guard));
                 if (abi.PlayerJadedness > 0)
-                    _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(0), Loc.T("0 Jadedness", "Không mệt mỏi")));
+                    _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(0), Loc.T("0 Jadedness", "Không mệt mỏi"), "Jadedness", true, guard));
             }
         }
         _freezeStatus.Text = Loc.T($"Locked {squad.Length} players.", $"Đã giữ thể lực {squad.Length} cầu thủ.");
         _state.NotifyToast(Loc.T($"Locked {squad.Length} squad players at 100% fitness.", $"Đã giữ {squad.Length} cầu thủ CLB ở mức 100% thể lực."));
-        RefreshAll();
+        _state.NotifyFreezeChanged();
     }
 
     void EnforceFreezes(bool showToast = false)

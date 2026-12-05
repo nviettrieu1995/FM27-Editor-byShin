@@ -643,11 +643,12 @@ public sealed class SquadBuilderView : UserControl
             });
         }
 
-        double avgXiAge = _currentSummary.Picks.Where(p => p.Starter is not null).DefaultIfEmpty().Average(p => p?.Starter?.AgeAt(_state.World.GameDate) ?? 25);
+        var starters = _currentSummary.Picks.Where(p => p.Starter is not null).ToArray();
+        double avgXiAge = starters.Length > 0 ? starters.Average(p => p.Starter!.AgeAt(_state.World.GameDate)) : 0.0;
         var kpiRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
         kpiRow.Children.Add(OriginTheme.KpiTile(Loc.T("Well-Covered Slots", "Vị trí đủ dày"), $"{strongCount}/11", OriginTheme.AccentEmerald));
         kpiRow.Children.Add(SetColSimple(OriginTheme.KpiTile(Loc.T("Thin / Critical", "Mỏng / Thiếu"), $"{thinOrCrit}/11", thinOrCrit > 3 ? OriginTheme.AccentAmber : OriginTheme.AccentCyan), 1));
-        kpiRow.Children.Add(SetColSimple(OriginTheme.KpiTile(Loc.T("Avg XI Age", "Tuổi TB XI"), $"{avgXiAge:0.0}", OriginTheme.AccentCyan), 2));
+        kpiRow.Children.Add(SetColSimple(OriginTheme.KpiTile(Loc.T("Avg XI Age", "Tuổi TB XI"), starters.Length > 0 ? $"{avgXiAge:0.0}" : "—", OriginTheme.AccentCyan), 2));
         kpiRow.Children.Add(SetColSimple(OriginTheme.KpiTile(Loc.T("U21 Cover Slots", "Dự bị trẻ U21"), u21Cover.ToString(), OriginTheme.AccentViolet), 3));
 
         _depthMatrixHost.Content = OriginTheme.Card(

@@ -12,6 +12,7 @@ public interface IMemoryChannel : IDisposable
     uint ModuleSize { get; }
     uint PeTimestamp { get; }
     string ModuleName { get; }
+    bool IsAlive => true;
 
     bool TryReadBytes(ulong address, Span<byte> buffer);
     bool TryWriteBytes(ulong address, ReadOnlySpan<byte> data);
@@ -223,8 +224,8 @@ public static class SiBinaryCodec
                 break;
             ushort ch = BinaryPrimitives.ReadUInt16LittleEndian(word);
             if (ch == 0) break;
-            // Reject binary pointers/mojibake masquerading as UTF-16 (surrogates, PUA, random high CJK/Hangul when null terminator absent)
-            if (ch < 0x20 || ch >= 0xE000 || ch == 0xFFFD || (ch > 0x0500 && i < 2))
+            // Reject control characters, surrogates, private-use area, and invalid sentinel markers
+            if (ch < 0x20 || (ch >= 0x007F && ch <= 0x009F) || (ch >= 0xD800 && ch <= 0xF8FF) || ch == 0xFFFD || ch == 0xFFFF)
                 return "";
             sb.Append((char)ch);
         }

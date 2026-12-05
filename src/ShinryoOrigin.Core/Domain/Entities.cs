@@ -264,6 +264,8 @@ public sealed class ClubEntity
     public string StadiumName { get; set; } = "";
     public int StadiumCapacity { get; set; }
     public int StadiumSeating { get; set; }
+    public bool HasFullFinances { get; set; } = true;
+    public bool IsWomensClub { get; set; }
     public bool IsUserControlled { get; set; }
 }
 
@@ -301,6 +303,7 @@ public sealed class CompetitionEntity
     public string NationName { get; set; } = "";
     public short Reputation { get; set; }
     public byte TierLevel { get; set; } = 1;
+    public bool IsWomensCompetition { get; set; }
 }
 
 public sealed class NationEntity

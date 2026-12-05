@@ -26,6 +26,8 @@ public sealed class ClubsAndWorldView : UserControl
     Action? _bindWorldTablesHandler;
     Action? _refreshNationView;
     int _clubSubTabIndex;
+    int _clubGenderFilter; // 0 = All, 1 = Men, 2 = Women
+    int _compGenderFilter; // 0 = All, 1 = Men, 2 = Women
 
     public ClubsAndWorldView(
         WorkspaceState state,
@@ -40,6 +42,7 @@ public sealed class ClubsAndWorldView : UserControl
         BuildUi();
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
+        _state.LedgerMutated += RefreshActiveView;
     }
 
     public void RefreshActiveView()
@@ -52,6 +55,7 @@ public sealed class ClubsAndWorldView : UserControl
     public void Detach()
     {
         _state.WorldReloaded -= RefreshAll;
+        _state.LedgerMutated -= RefreshActiveView;
         if (_bindWorldTablesHandler is not null)
             _state.WorldReloaded -= _bindWorldTablesHandler;
     }
@@ -72,7 +76,7 @@ public sealed class ClubsAndWorldView : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new TextBlock { Text = c.Name, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = c.IsWomensClub ? $"{c.Name} [{Loc.T("W", "Nữ")}]" : c.Name, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
                     new TextBlock { Text = $"{c.CompetitionName} · {Loc.T($"Rep {c.Reputation}", $"Danh tiếng {c.Reputation}")}", FontSize = 11, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
                 },
             };
@@ -85,7 +89,22 @@ public sealed class ClubsAndWorldView : UserControl
             if (_clubsList.SelectedItem is ClubEntity club) ShowClub(club);
         };
 
-        var clubsLeft = new StackPanel { Spacing = 10, Children = { _clubSearchBox, _clubsList } };
+        var clubGenderWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        void RebuildClubGenderChips()
+        {
+            clubGenderWrap.Children.Clear();
+            foreach (var (mode, lbl) in new[] { (0, Loc.T("All", "Tất cả")), (1, Loc.T("Men's", "Bóng đá Nam")), (2, Loc.T("Women's", "Bóng đá Nữ")) })
+            {
+                bool active = _clubGenderFilter == mode;
+                var b = new Button { Content = lbl, Classes = { active ? "chip-active" : "chip" }, Height = 26, FontSize = 11 };
+                int cap = mode;
+                b.Click += (_, _) => { _clubGenderFilter = cap; RebuildClubGenderChips(); ApplyClubFilter(); };
+                clubGenderWrap.Children.Add(b);
+            }
+        }
+        RebuildClubGenderChips();
+
+        var clubsLeft = new StackPanel { Spacing = 8, Children = { _clubSearchBox, clubGenderWrap, _clubsList } };
         var clubsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), ColumnSpacing = OriginTheme.GridGutter, Margin = new Thickness(0, 12, 0, 0) };
         clubsGrid.Children.Add(OriginTheme.Card(Loc.T("Clubs", "Câu lạc bộ"), clubsLeft));
         Grid.SetColumn(_clubDetail, 1);
@@ -242,6 +261,17 @@ public sealed class ClubsAndWorldView : UserControl
             staffSpotlightHost.Child = bodyStack;
         }
 
+        var staffEmptyHint = new TextBlock
+        {
+            Text = Loc.T("No staff match your filter or none loaded.", "Chưa có nhân sự / HLV nào hoặc không khớp từ khóa lọc."),
+            Foreground = OriginTheme.TextMuted,
+            FontSize = OriginTheme.TypeBody,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16),
+            IsVisible = false,
+        };
+
         void BindStaff()
         {
             string q = staffSearchBox.Text?.Trim() ?? "";
@@ -254,6 +284,8 @@ public sealed class ClubsAndWorldView : UserControl
                 .Select(s => new StaffRowVm(s, s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, s.PreferredFormation))
                 .ToArray();
             staffGrid.ItemsSource = rows;
+            staffGrid.IsVisible = rows.Length > 0;
+            staffEmptyHint.IsVisible = rows.Length == 0;
             if (rows.Length > 0) staffGrid.SelectedIndex = 0;
             UpdateStaffSpotlight(rows.FirstOrDefault()?.Staff);
         }
@@ -295,15 +327,31 @@ public sealed class ClubsAndWorldView : UserControl
             },
         };
 
+        var compGenderWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         void BindComp()
         {
             string q = compSearch.Text?.Trim() ?? "";
             var matches = _state.World.Competitions
-                .Where(c => string.IsNullOrEmpty(q) || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || c.NationName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .Where(c => (_compGenderFilter == 0 || (_compGenderFilter == 1 && !c.IsWomensCompetition) || (_compGenderFilter == 2 && c.IsWomensCompetition))
+                         && (string.IsNullOrEmpty(q) || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || c.NationName.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(c => c.Reputation)
                 .ToArray();
-            compGrid.ItemsSource = matches.Take(300).Select(c => new CompRowVm(c.Name, c.ShortName, c.NationName, c.Reputation)).ToArray();
+            compGrid.ItemsSource = matches.Take(300).Select(c => new CompRowVm(c.IsWomensCompetition ? $"{c.Name} [{Loc.T("W", "Nữ")}]" : c.Name, c.ShortName, c.NationName, c.Reputation)).ToArray();
             if (compCountPill.Child is TextBlock ct) ct.Text = $"{matches.Length:N0} {Loc.T("leagues", "giải")}";
         }
+        void RebuildCompGenderChips()
+        {
+            compGenderWrap.Children.Clear();
+            foreach (var (mode, lbl) in new[] { (0, Loc.T("All", "Tất cả")), (1, Loc.T("Men's", "Nam")), (2, Loc.T("Women's", "Nữ")) })
+            {
+                bool active = _compGenderFilter == mode;
+                var b = new Button { Content = lbl, Classes = { active ? "chip-active" : "chip" }, Height = 26, FontSize = 11 };
+                int cap = mode;
+                b.Click += (_, _) => { _compGenderFilter = cap; RebuildCompGenderChips(); BindComp(); };
+                compGenderWrap.Children.Add(b);
+            }
+        }
+        RebuildCompGenderChips();
         var nationStats = new Dictionary<string, (int Total, int U21, int Wonderkids, double AvgU21Pa)>(StringComparer.OrdinalIgnoreCase);
         var natSpotlightHost = new Border
         {
@@ -612,31 +660,47 @@ public sealed class ClubsAndWorldView : UserControl
         _bindWorldTablesHandler = BindWorldTables;
         _state.WorldReloaded += _bindWorldTablesHandler;
 
-        var staffTabBody = new StackPanel { Spacing = 8, Children = { staffSearchBox, staffGrid } };
+        var staffGridContainer = new Grid { Children = { staffGrid, staffEmptyHint } };
+        Grid.SetRow(staffGridContainer, 1);
+        var staffTabBody = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 8,
+            Children =
+            {
+                staffSearchBox,
+                staffGridContainer,
+            },
+        };
         var staffSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,296"), ColumnSpacing = 12 };
         staffSplit.Children.Add(OriginTheme.Card(Loc.T("Staff Directory", "Ban huấn luyện"), staffTabBody));
         Grid.SetColumn(staffSpotlightHost, 1);
         staffSplit.Children.Add(staffSpotlightHost);
 
-        Control WrapDirectoryTab(TextBox search, Border countPill, WrapPanel top3Strip, DataGrid grid) => new StackPanel
+        Control WrapDirectoryTab(TextBox search, Border countPill, WrapPanel top3Strip, DataGrid grid, Control? extraFilter = null)
         {
-            Spacing = 8,
-            Children =
+            var stack = new StackPanel
             {
-                new Grid
+                Spacing = 8,
+                Children =
                 {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
-                    ColumnSpacing = 10,
-                    Children =
+                    new Grid
                     {
-                        search,
-                        SetCol(countPill, 1),
-                        SetCol(new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { top3Strip } }, 2),
+                        ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
+                        ColumnSpacing = 10,
+                        Children =
+                        {
+                            search,
+                            SetCol(countPill, 1),
+                            SetCol(new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { top3Strip } }, 2),
+                        },
                     },
                 },
-                grid,
-            },
-        };
+            };
+            if (extraFilter is not null) stack.Children.Add(extraFilter);
+            stack.Children.Add(grid);
+            return stack;
+        }
 
         var natSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,312"), ColumnSpacing = 12 };
         natSplit.Children.Add(OriginTheme.Card(Loc.T("Nations & Talent Pipeline", "Liên đoàn & Trạm Đào tạo Quốc gia"), WrapDirectoryTab(natSearch, natCountPill, natTop3, natGrid)));
@@ -645,7 +709,7 @@ public sealed class ClubsAndWorldView : UserControl
 
         tabs.Items.Add(new TabItem { Header = Loc.T("Clubs & Finances", "CLB & Tài chính"), Content = clubsGrid });
         tabs.Items.Add(new TabItem { Header = Loc.T("Staff", "Nhân sự / HLV"), Content = staffSplit });
-        tabs.Items.Add(new TabItem { Header = Loc.T("Competitions", "Giải đấu"), Content = OriginTheme.Card(Loc.T("Competitions", "Các giải đấu"), WrapDirectoryTab(compSearch, compCountPill, compTop3, compGrid)) });
+        tabs.Items.Add(new TabItem { Header = Loc.T("Competitions", "Giải đấu"), Content = OriginTheme.Card(Loc.T("Competitions", "Các giải đấu"), WrapDirectoryTab(compSearch, compCountPill, compTop3, compGrid, compGenderWrap)) });
         tabs.Items.Add(new TabItem { Header = Loc.T("Nations", "Quốc gia"), Content = natSplit });
         tabs.Items.Add(new TabItem { Header = Loc.T("Stadiums", "Sân vận động"), Content = OriginTheme.Card(Loc.T("Stadiums", "Hệ thống sân vận động"), WrapDirectoryTab(stadSearch, stadCountPill, stadTop3, stadGrid)) });
         tabs.SelectedIndex = 0;
@@ -668,9 +732,12 @@ public sealed class ClubsAndWorldView : UserControl
     {
         string q = _clubSearchBox.Text?.Trim() ?? "";
         var clubs = _state.World.Clubs
-            .Where(c => string.IsNullOrEmpty(q)
-                     || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                     || c.CompetitionName.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .Where(c => (_clubGenderFilter == 0 || (_clubGenderFilter == 1 && !c.IsWomensClub) || (_clubGenderFilter == 2 && c.IsWomensClub))
+                     && (string.IsNullOrEmpty(q)
+                         || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                         || c.CompetitionName.Contains(q, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(c => c.IsUserControlled)
+            .ThenByDescending(c => c.Reputation)
             .Take(250)
             .ToArray();
         _clubsList.ItemsSource = clubs;
@@ -819,12 +886,20 @@ public sealed class ClubsAndWorldView : UserControl
         var addBudgetBtn = new Button { Content = Loc.T("+€100M Finance", "+100M € Tài chính"), Height = 29, Classes = { "chip" } };
         addBudgetBtn.Click += (_, _) =>
         {
-            WriteFin(
-                bal: Math.Max(club.BalanceEur, 0) + 100_000_000L,
-                tb: club.TransferBudgetEur + 100_000_000L,
-                stb: Math.Max(club.SeasonTransferBudgetEur, club.TransferBudgetEur) + 100_000_000L,
-                pct: 100);
-            _state.NotifyToast(Loc.T($"Added +€100M to {club.Name} balance & budget.", $"Đã bơm +€100M vào quỹ và ngân sách CN cho {club.Name}."));
+            if (club.HasFullFinances)
+            {
+                WriteFin(
+                    bal: Math.Max(club.BalanceEur, 0) + 100_000_000L,
+                    tb: club.TransferBudgetEur + 100_000_000L,
+                    stb: Math.Max(club.SeasonTransferBudgetEur, club.TransferBudgetEur) + 100_000_000L,
+                    pct: 100);
+                _state.NotifyToast(Loc.T($"Added +€100M to {club.Name} balance & budget.", $"Đã bơm +€100M vào quỹ và ngân sách CN cho {club.Name}."));
+            }
+            else
+            {
+                WriteFin(bal: Math.Max(club.BalanceEur, 0) + 100_000_000L);
+                _state.NotifyToast(Loc.T($"Added +€100M to {club.Name} balance (balance-only club).", $"Đã cộng +€100M vào Số dư của {club.Name} (CLB này dùng CLUB_FINANCE_BASE)."));
+            }
             ShowClub(club);
         };
 
@@ -916,6 +991,15 @@ public sealed class ClubsAndWorldView : UserControl
         var wbBox = MoneyNud(club.WageBudgetWeeklyEur, 0L, 500_000_000L, 100_000L, v => WriteFin(wb: v));
         var pctBox = MoneyNud(club.TransferRevenueRetainedPct, 0L, 100L, 5L, v => WriteFin(pct: (byte)v));
 
+        bool fullFinWritable = !_state.World.IsLiveProcess || club.HasFullFinances;
+        if (!fullFinWritable)
+        {
+            tbBox.IsEnabled = false;
+            stbBox.IsEnabled = false;
+            wbBox.IsEnabled = false;
+            pctBox.IsEnabled = false;
+        }
+
         var finFieldsGrid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,*"),
@@ -945,16 +1029,19 @@ public sealed class ClubsAndWorldView : UserControl
 
         var qPlus50BalBtn = new Button { Content = Loc.T("+€50M Balance", "+50M € Số dư"), Classes = { "chip" }, Height = 26 };
         qPlus50BalBtn.Click += (_, _) => { WriteFin(bal: club.BalanceEur + 50_000_000L); ShowClub(club); };
-        var qPlus100TbBtn = new Button { Content = Loc.T("+€100M Transfer", "+100M € Chuyển nhượng"), Classes = { "chip" }, Height = 26 };
+        var qPlus100TbBtn = new Button { Content = Loc.T("+€100M Transfer", "+100M € Chuyển nhượng"), Classes = { "chip" }, Height = 26, IsEnabled = fullFinWritable };
         qPlus100TbBtn.Click += (_, _) => { WriteFin(tb: club.TransferBudgetEur + 100_000_000L, stb: club.SeasonTransferBudgetEur + 100_000_000L); ShowClub(club); };
-        var qPlus500WageBtn = new Button { Content = Loc.T("+€500K/w Wage", "+500K €/tuần Lương"), Classes = { "chip" }, Height = 26 };
+        var qPlus500WageBtn = new Button { Content = Loc.T("+€500K/w Wage", "+500K €/tuần Lương"), Classes = { "chip" }, Height = 26, IsEnabled = fullFinWritable };
         qPlus500WageBtn.Click += (_, _) => { WriteFin(wb: club.WageBudgetWeeklyEur + 500_000L); ShowClub(club); };
-        var q100PctBtn = new Button { Content = Loc.T("100% Sales Retained", "Giữ 100% tiền bán"), Classes = { "chip" }, Height = 26 };
+        var q100PctBtn = new Button { Content = Loc.T("100% Sales Retained", "Giữ 100% tiền bán"), Classes = { "chip" }, Height = 26, IsEnabled = fullFinWritable };
         q100PctBtn.Click += (_, _) => { WriteFin(pct: 100); ShowClub(club); };
         var qWipeDebtBtn = new Button { Content = Loc.T("Wipe Debt & Set €250M", "Xóa nợ & Quỹ 250M €"), Classes = { "chip" }, Height = 26 };
         qWipeDebtBtn.Click += (_, _) =>
         {
-            WriteFin(bal: Math.Max(250_000_000L, club.BalanceEur), tb: Math.Max(150_000_000L, club.TransferBudgetEur), pct: 100);
+            if (club.HasFullFinances)
+                WriteFin(bal: Math.Max(250_000_000L, club.BalanceEur), tb: Math.Max(150_000_000L, club.TransferBudgetEur), pct: 100);
+            else
+                WriteFin(bal: Math.Max(250_000_000L, club.BalanceEur));
             ShowClub(club);
         };
 
@@ -964,21 +1051,31 @@ public sealed class ClubsAndWorldView : UserControl
             Children =
             {
                 finFieldsGrid,
-                OriginTheme.SectionDivider(),
-                wageBarHost,
-                new TextBlock
-                {
-                    Text = Loc.T(
-                        $"Squad Payroll (players read): €{squadWageSum / 1_000_000.0:0.00}M/wk · Total Committed (incl. bonuses/staff): €{club.CommittedWageWeeklyEur / 1_000_000.0:0.00}M/wk",
-                        $"Lương cầu thủ đang đọc: €{squadWageSum / 1_000_000.0:0.00}M/tuần · Tổng cam kết CLB: €{club.CommittedWageWeeklyEur / 1_000_000.0:0.00}M/tuần"),
-                    FontSize = 11,
-                    Foreground = OriginTheme.TextMuted,
-                    TextWrapping = TextWrapping.Wrap,
-                },
-                OriginTheme.SectionDivider(),
-                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { qPlus50BalBtn, qPlus100TbBtn, qPlus500WageBtn, q100PctBtn, qWipeDebtBtn } },
             },
         };
+        if (!fullFinWritable)
+        {
+            finLeftBody.Children.Add(OriginTheme.Pill(
+                Loc.T("Balance-only club (CLUB_FINANCE_BASE) — Transfer/Wage budgets locked for safety", "CLB chỉ có Số dư (CLUB_FINANCE_BASE) — khóa sửa Ngân sách/Quỹ lương để bảo vệ RAM"),
+                OriginTheme.AccentAmber,
+                11));
+        }
+        finLeftBody.Children.AddRange(
+        [
+            OriginTheme.SectionDivider(),
+            wageBarHost,
+            new TextBlock
+            {
+                Text = Loc.T(
+                    $"Squad Payroll (players read): €{squadWageSum / 1_000_000.0:0.00}M/wk · Total Committed (incl. bonuses/staff): €{club.CommittedWageWeeklyEur / 1_000_000.0:0.00}M/wk",
+                    $"Lương cầu thủ đang đọc: €{squadWageSum / 1_000_000.0:0.00}M/tuần · Tổng cam kết CLB: €{club.CommittedWageWeeklyEur / 1_000_000.0:0.00}M/tuần"),
+                FontSize = 11,
+                Foreground = OriginTheme.TextMuted,
+                TextWrapping = TextWrapping.Wrap,
+            },
+            OriginTheme.SectionDivider(),
+            new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { qPlus50BalBtn, qPlus100TbBtn, qPlus500WageBtn, q100PctBtn, qWipeDebtBtn } },
+        ]);
 
         // Right Card: Tickets, Attendance & Stadium
         NumericUpDown FloatNud(float initVal, float max, Action<float> commit)
@@ -999,7 +1096,7 @@ public sealed class ClubsAndWorldView : UserControl
         var stPriceBox = FloatNud(club.SeasonTicketPriceEur, 5000f, v => WriteFin(st: v));
         var attBox = MoneyNud(club.AverageAttendance, 0L, 250_000L, 1000L, v => WriteFac(att: (int)v));
         var stHoldersBox = MoneyNud(club.SeasonTicketHolders, 0L, 200_000L, 1000L, v => WriteFac(holders: (int)v));
-        var stadCapBox = MoneyNud(club.StadiumCapacity, 0L, 250_000L, 2000L, v => WriteFac(cap: (int)v));
+        var stadCapBox = MoneyNud(Math.Max(500L, club.StadiumCapacity), 500L, 250_000L, 2000L, v => WriteFac(cap: (int)v));
 
         var ticketGrid = new Grid
         {

@@ -205,7 +205,7 @@ public static class TacticsEngine
         double mid = LineAvg(picks, PitchLine.Midfield);
         double def = LineAvg(picks, PitchLine.Defence, includeGk: true);
         var xi = picks.Where(x => x.Starter is not null).Select(x => x.Starter!).ToArray();
-        double bench = xi.Length == 0 ? 0 : Math.Round(picks.Average(x => x.BackupScore > 0 ? x.BackupScore : Math.Max(40, x.StarterScore - 18)), 1);
+        double bench = xi.Length == 0 ? 0 : Math.Round(picks.Average(x => x.BackupScore > 0 ? x.BackupScore : 0), 1);
         double styleFit = TacticalPresets.ScoreSquadForPreset(picks, preset);
 
         double techAvg = xi.Length == 0 ? 10 : Math.Round(xi.Average(p => (p.GetAttr(Attr.Passing) + p.GetAttr(Attr.FirstTouch) + p.GetAttr(Attr.Technique) + p.GetAttr(Attr.Dribbling)) / 4.0), 1);

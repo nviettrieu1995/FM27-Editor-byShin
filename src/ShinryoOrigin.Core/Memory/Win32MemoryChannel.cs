@@ -26,6 +26,20 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
     public uint ModuleSize { get; }
     public uint PeTimestamp { get; }
     public string ModuleName { get; }
+    public bool IsAlive
+    {
+        get
+        {
+            lock (_handleGate)
+            {
+                return !_disposed
+                    && _processHandle != 0
+                    && _processHandle != InvalidHandle
+                    && GetExitCodeProcess(_processHandle, out uint exitCode)
+                    && exitCode == 259u; // STILL_ACTIVE
+            }
+        }
+    }
 
     Win32MemoryChannel(int pid, string processName, nint processHandle, ulong moduleBase, uint moduleSize, uint peTimestamp, string moduleName)
     {
@@ -49,31 +63,44 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Live Windows memory attachment is only available on Windows.");
 
-        var (pid, procName) = FindGameProcess();
-        nint handle = OpenProcess(ProcessVmRead | ProcessVmWrite | ProcessVmOperation | ProcessQueryInformation, false, pid);
-        if (handle == 0 || handle == InvalidHandle)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to open {procName} (PID {pid}). Run as Administrator if protected.");
+        var candidates = FindGameProcesses();
+        Exception? lastErr = null;
+        foreach (var (pid, procName) in candidates)
+        {
+            nint handle = OpenProcess(ProcessVmRead | ProcessVmWrite | ProcessVmOperation | ProcessQueryInformation, false, pid);
+            if (handle == 0 || handle == InvalidHandle)
+            {
+                lastErr = new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to open {procName} (PID {pid}). Run as Administrator if protected.");
+                continue;
+            }
 
-        try
-        {
-            var (modBase, modSize, modName) = FindModule(pid, targetModuleName);
-            uint timestamp = ReadPeTimestamp(handle, modBase);
-            return new Win32MemoryChannel(pid, procName, handle, modBase, modSize, timestamp, modName);
+            try
+            {
+                if (TryFindModule(pid, targetModuleName, out ulong modBase, out uint modSize, out string modName))
+                {
+                    uint timestamp = ReadPeTimestamp(handle, modBase);
+                    return new Win32MemoryChannel(pid, procName, handle, modBase, modSize, timestamp, modName);
+                }
+                CloseHandle(handle);
+                lastErr = new InvalidOperationException($"Module {targetModuleName} was not found in FM27 process {pid}.");
+            }
+            catch (Exception ex)
+            {
+                CloseHandle(handle);
+                lastErr = ex;
+            }
         }
-        catch
-        {
-            CloseHandle(handle);
-            throw;
-        }
+        throw lastErr ?? new InvalidOperationException($"Football Manager 27 process ({targetModuleName}) was not found.");
     }
 
-    static (int Pid, string Name) FindGameProcess()
+    static List<(int Pid, string Name)> FindGameProcesses()
     {
         nint snap = CreateToolhelp32Snapshot(Th32csSnapProcess, 0);
         if (snap == InvalidHandle || snap == 0)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to enumerate Windows processes.");
         try
         {
+            var found = new List<(int Pid, string Name)>();
             var entry = new ProcessEntry32W { dwSize = (uint)Marshal.SizeOf<ProcessEntry32W>() };
             if (!Process32FirstW(snap, ref entry))
                 throw new InvalidOperationException("Football Manager 27 process is not running.");
@@ -81,11 +108,13 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
             {
                 string exe = entry.GetExeName();
                 if (IsFootballManagerProcessName(exe))
-                    return ((int)entry.th32ProcessID, exe);
+                    found.Add(((int)entry.th32ProcessID, exe));
             }
             while (Process32NextW(snap, ref entry));
 
-            throw new InvalidOperationException("Football Manager 27 process (fm.exe / fm27.exe) was not found.");
+            if (found.Count == 0)
+                throw new InvalidOperationException("Football Manager 27 process (fm.exe / fm27.exe) was not found.");
+            return found;
         }
         finally
         {
@@ -93,29 +122,32 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
         }
     }
 
-    static (ulong Base, uint Size, string Name) FindModule(int pid, string targetModuleName)
+    static bool TryFindModule(int pid, string targetModuleName, out ulong baseAddr, out uint modSize, out string modName)
     {
+        baseAddr = 0;
+        modSize = 0;
+        modName = "";
         nint snap = CreateToolhelp32Snapshot(Th32csSnapModule | Th32csSnapModule32, (uint)pid);
         if (snap == InvalidHandle || snap == 0)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), $"Unable to enumerate modules in PID {pid}.");
+            return false;
         try
         {
             var mod = new ModuleEntry32W { dwSize = (uint)Marshal.SizeOf<ModuleEntry32W>() };
             if (!Module32FirstW(snap, ref mod))
-                throw new InvalidOperationException($"No modules visible in PID {pid}.");
+                return false;
             do
             {
                 string name = mod.GetModuleName();
                 if (name.Equals(targetModuleName, StringComparison.OrdinalIgnoreCase))
                 {
-                    ulong baseAddr;
                     unsafe { baseAddr = (ulong)mod.modBaseAddr; }
-                    return (baseAddr, mod.modBaseSize, name);
+                    modSize = mod.modBaseSize;
+                    modName = name;
+                    return true;
                 }
             }
             while (Module32NextW(snap, ref mod));
-
-            throw new InvalidOperationException($"Module {targetModuleName} was not found in FM27 process {pid}.");
+            return false;
         }
         finally
         {
@@ -312,6 +344,10 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool WriteProcessMemory(nint hProcess, nint lpBaseAddress, byte* lpBuffer, int nSize, out nint lpNumberOfBytesWritten);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetExitCodeProcess(nint hProcess, out uint lpExitCode);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

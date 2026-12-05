@@ -389,19 +389,20 @@ public static class ScoutingWorkbenchEngine
         int rightFoot = player.GetAttr(Attr.RightFoot);
 
         long priceEur = ScoutingAnalytics.EstimateIndicativePriceEur(player, refDate);
-        string priceLabel = ScoutingAnalytics.FormatPriceLabel(player, refDate, vi: true);
+        string priceLabelVi = ScoutingAnalytics.FormatPriceLabel(player, refDate, vi: true);
+        string priceLabelEn = ScoutingAnalytics.FormatPriceLabel(player, refDate, vi: false);
         int monthsLeft = player.ClubId == 0 ? 0 : ScoutingAnalytics.MonthsRemaining(player.ContractExpiry, refDate);
 
         string cVi = player.ClubId == 0
             ? "Tự do (Phí 0€)"
             : monthsLeft <= 6
                 ? $"Có thể ký Bosman ({monthsLeft} tháng)"
-                : $"Dự kiến {priceLabel} · HĐ {player.ContractExpiry:MM/yyyy}";
+                : $"Dự kiến {priceLabelVi} · HĐ {player.ContractExpiry:MM/yyyy}";
         string cEn = player.ClubId == 0
             ? "Free Agent (€0 fee)"
             : monthsLeft <= 6
                 ? $"Bosman Ready ({monthsLeft}m left)"
-                : $"Est. {priceLabel} · Exp {player.ContractExpiry:MM/yyyy}";
+                : $"Est. {priceLabelEn} · Exp {player.ContractExpiry:MM/yyyy}";
 
         var arch = PersonalityClassifier.Classify(player);
         var traitAudit = TraitFitEngine.EvaluateForSlot(player, bestSlot, bestRole);
@@ -497,7 +498,7 @@ public static class ScoutingWorkbenchEngine
             matchedPick?.Slot.Label,
             delta,
             priceEur,
-            priceLabel,
+            priceLabelVi,
             monthsLeft,
             cVi,
             cEn,
@@ -584,22 +585,24 @@ public static class ScoutingWorkbenchEngine
 
             double preScore = spec.SortBy switch
             {
+                ScoutSortBy.CurrentRating => p.Ca * 1.1 + (p.GetAttr(Attr.Determination) + p.GetAttr(Attr.WorkRate)) * 0.4,
+                ScoutSortBy.PotentialRating => p.Pa * 1.1 + p.Ca * 0.25,
                 ScoutSortBy.Pa => p.Pa * 10.0 + p.Ca,
                 ScoutSortBy.Ca => p.Ca * 10.0 + p.Pa,
                 ScoutSortBy.Headroom => (p.Pa - p.Ca) * 12.0 + p.Pa,
-                ScoutSortBy.PriceAsc => -price / 1_000_000.0 + p.Pa * 0.25,
+                ScoutSortBy.PriceAsc => -price / 100_000.0 + p.Ca * 0.05,
                 ScoutSortBy.AgeAsc => -age * 20.0 + p.Pa * 0.5,
                 _ => p.Ca * 0.65 + p.Pa * 0.45 + (p.GetAttr(Attr.Consistency) + p.GetAttr(Attr.ImportantMatches)) * 0.6 - Math.Max(0, p.GetAttr(Attr.InjuryProneness) - 10) * 1.2,
             };
             candidates.Add((p, price, preScore));
         }
 
-        // Keep top 350 for full FM27 RoleEvaluator + ScoutReport generation (keeps UI <40ms on 37k DB)
+        // Keep top 600 for full FM27 RoleEvaluator + ScoutReport generation (keeps UI fast while preventing niche role stars/bargains from truncation)
         var topPool = candidates
             .OrderByDescending(c => c.PreScore)
-            .Take(350);
+            .Take(600);
 
-        var reports = new List<ScoutReport>(350);
+        var reports = new List<ScoutReport>(600);
         foreach (var item in topPool)
         {
             PositionSlot slotForReport = spec.Position ?? Enum.GetValues<PositionSlot>().OrderByDescending(sl => item.Player.GetPos(sl)).FirstOrDefault();

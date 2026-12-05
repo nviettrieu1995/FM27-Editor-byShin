@@ -26,6 +26,8 @@ public sealed record PlayerRowVm(
     string Nation,
     short Ca,
     short Pa,
+    long ValueSort,
+    int WageSort,
     string ValueText,
     string WageText);
 
@@ -41,6 +43,16 @@ public sealed class PlayersBrowserView : UserControl
     readonly ComboBox _massActionBox = new() { MinWidth = 205, Height = 30 };
     readonly Border _countPill = OriginTheme.Pill("0", OriginTheme.AccentCyan, 11.5);
     readonly PlayerSpotlightCard _spotlight = new();
+    readonly TextBlock _emptyGridHint = new()
+    {
+        Text = Loc.T("No players match your query or filter.", "Không tìm thấy cầu thủ nào phù hợp với bộ lọc."),
+        FontSize = OriginTheme.TypeBody,
+        Foreground = OriginTheme.TextMuted,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(16),
+        IsVisible = false,
+    };
     readonly DataGrid _grid = new()
     {
         IsReadOnly = true,
@@ -63,11 +75,13 @@ public sealed class PlayersBrowserView : UserControl
         BuildUi();
         RefreshFiltersAndGrid();
         _state.WorldReloaded += RefreshFiltersAndGrid;
+        _state.LedgerMutated += ApplyFilter;
     }
 
     public void Detach()
     {
         _state.WorldReloaded -= RefreshFiltersAndGrid;
+        _state.LedgerMutated -= ApplyFilter;
         _locSub?.Dispose();
         _locSub = null;
     }
@@ -110,8 +124,8 @@ public sealed class PlayersBrowserView : UserControl
         _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(108) });
         _grid.Columns.Add(OriginTheme.NumericColumn("CA", nameof(PlayerRowVm.Ca), 64));
         _grid.Columns.Add(OriginTheme.NumericColumn("PA", nameof(PlayerRowVm.Pa), 64));
-        _grid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Value", "Giá"), nameof(PlayerRowVm.ValueText), 92));
-        _grid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Wage/w", "Lương/w"), nameof(PlayerRowVm.WageText), 106));
+        _grid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Value", "Giá"), nameof(PlayerRowVm.ValueText), 92, nameof(PlayerRowVm.ValueSort)));
+        _grid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Wage/w", "Lương/w"), nameof(PlayerRowVm.WageText), 106, nameof(PlayerRowVm.WageSort)));
 
         _grid.SelectionChanged += (_, _) =>
         {
@@ -251,13 +265,14 @@ public sealed class PlayersBrowserView : UserControl
             },
         };
 
+        var gridContainer = new Grid { Children = { _grid, _emptyGridHint } };
         var masterDetail = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,336"),
             ColumnSpacing = OriginTheme.GridGutter,
             Children =
             {
-                OriginTheme.Card(Loc.T("Players (select to inspect · double-click to edit)", "Danh sách cầu thủ (chọn xem nhanh · nhấp đúp mở hồ sơ)"), _grid),
+                OriginTheme.Card(Loc.T("Players (select to inspect · double-click to edit)", "Danh sách cầu thủ (chọn xem nhanh · nhấp đúp mở hồ sơ)"), gridContainer),
                 SetCol(_spotlight, 1),
             },
         };
@@ -300,22 +315,35 @@ public sealed class PlayersBrowserView : UserControl
             .OrderByDescending(p => p.Ca)
             .ToArray();
 
-        _grid.ItemsSource = _filtered
+        var rows = _filtered
             .Take(300)
-            .Select(p => new PlayerRowVm(
-                p,
-                p.DisplayName,
-                p.PrimaryPositionCode(),
-                p.AgeAt(_state.World.GameDate),
-                p.ClubName,
-                p.NationalityName,
-                p.Ca,
-                p.Pa,
-                $"€{p.AskingPriceEur / 1_000_000.0:0.0}M",
-                $"€{p.WageWeeklyEur:N0}"))
+            .Select(p =>
+            {
+                long estVal = p.AskingPriceEur > 0 ? p.AskingPriceEur : ScoutingAnalytics.EstimateIndicativePriceEur(p, _state.World.GameDate);
+                return new PlayerRowVm(
+                    p,
+                    p.DisplayName,
+                    p.PrimaryPositionCode(),
+                    p.AgeAt(_state.World.GameDate),
+                    p.ClubName,
+                    p.NationalityName,
+                    p.Ca,
+                    p.Pa,
+                    estVal,
+                    p.WageWeeklyEur,
+                    estVal > 0 ? $"€{estVal / 1_000_000.0:0.0}M" : "€0",
+                    $"€{p.WageWeeklyEur:N0}");
+            })
             .ToArray();
+        _grid.ItemsSource = rows;
+        _emptyGridHint.IsVisible = rows.Length == 0;
+        _grid.IsVisible = rows.Length > 0;
         if (_countPill.Child is TextBlock tb)
-            tb.Text = Loc.T($"{_filtered.Count:N0} players", $"{_filtered.Count:N0} cầu thủ");
+        {
+            tb.Text = _filtered.Count > 300
+                ? Loc.T($"{rows.Length} / {_filtered.Count:N0} players", $"Hiện {rows.Length} / {_filtered.Count:N0} cầu thủ")
+                : Loc.T($"{_filtered.Count:N0} players", $"{_filtered.Count:N0} cầu thủ");
+        }
         if (_filtered.Count > 0)
             _grid.SelectedIndex = 0;
         UpdateSpotlight(_filtered.FirstOrDefault());
@@ -477,10 +505,17 @@ public sealed class PlayerProfileEditorView : UserControl
         freezeBtn.Click += (_, _) =>
         {
             MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
-            ulong addr = _player.Address >= 0x10000 && _state.LiveSession?.Abi is { } abi
-                ? _player.Address + abi.PlayerCondition
-                : (ulong)(0x100000 + _player.Id);
-            _state.Freezes.AddOrReplace(new FreezeEntry(_player.Id, _player.DisplayName, addr, TransactionLedger.Int16Bytes(10000), "Condition=100%"));
+            var abi = _state.LiveSession?.Abi;
+            bool canCondRam = _state.World.IsLiveProcess && _player.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
+            uint relId = abi is not null && abi.PersonSubobjectIdOffset > 0 ? abi.PersonSubobjectIdOffset : 0x0Cu;
+            var guard = abi is not null
+                ? (_player.PersonSubobjectAddress >= 0x10000
+                    ? new MemoryTargetGuard(_player.PersonSubobjectAddress, relId, _player.Id)
+                    : (_player.Address >= 0x10000 && abi.PlayerId > 0 ? new MemoryTargetGuard(_player.Address, abi.PlayerId, _player.Id) : null))
+                : null;
+            ulong addr = canCondRam ? _player.Address + abi!.PlayerCondition : (ulong)(0x100000L + _player.Id);
+            _state.Freezes.AddOrReplace(new FreezeEntry(_player.Id, _player.DisplayName, addr, TransactionLedger.Int16Bytes(10000), "Condition=100%", "Condition", canCondRam, guard));
+            _state.NotifyFreezeChanged();
             _statusLabel.Text = Loc.T("Player frozen at 100% fitness.", "Đã đóng băng cầu thủ ở 100% thể lực.");
         };
 
@@ -2069,14 +2104,14 @@ public sealed class PlayerProfileEditorView : UserControl
 
         var expYearNud = new NumericUpDown
         {
-            Minimum = 2025, Maximum = 2045, Increment = 1, Value = Math.Clamp(_player.ContractExpiry.Year, 2025, 2045), FormatString = "0",
+            Minimum = 2025, Maximum = 2099, Increment = 1, Value = Math.Clamp(_player.ContractExpiry.Year, 2025, 2099), FormatString = "0",
             Width = 76, Height = 32, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center,
         };
         expYearNud.ValueChanged += (_, _) =>
         {
             if (expYearNud.Value is decimal d)
             {
-                int yr = Math.Clamp((int)d, 2025, 2045);
+                int yr = Math.Clamp((int)d, 2025, 2099);
                 int day = Math.Min(_player.ContractExpiry.Day, DateTime.DaysInMonth(yr, _player.ContractExpiry.Month));
                 var nextExp = new DateOnly(yr, _player.ContractExpiry.Month, day);
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: nextExp);
@@ -2141,8 +2176,12 @@ public sealed class PlayerProfileEditorView : UserControl
         ext1YrBtn.Click += (_, _) =>
         {
             var next = _player.ContractExpiry.AddYears(1);
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: next);
-            else _player.ContractExpiry = next;
+            if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, expiryDate: next))
+            {
+                _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
+                return;
+            }
+            if (_state.LiveSession is null) _player.ContractExpiry = next;
             _state.NotifyToast(Loc.T($"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}."));
             BuildUi();
         };
@@ -2150,8 +2189,12 @@ public sealed class PlayerProfileEditorView : UserControl
         ext3YrBtn.Click += (_, _) =>
         {
             var next = _player.ContractExpiry.AddYears(3);
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: next);
-            else _player.ContractExpiry = next;
+            if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, expiryDate: next))
+            {
+                _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
+                return;
+            }
+            if (_state.LiveSession is null) _player.ContractExpiry = next;
             _state.NotifyToast(Loc.T($"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}."));
             BuildUi();
         };
@@ -2159,8 +2202,12 @@ public sealed class PlayerProfileEditorView : UserControl
         ext2035Btn.Click += (_, _) =>
         {
             var next = new DateOnly(2035, 6, 30);
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: next);
-            else _player.ContractExpiry = next;
+            if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, expiryDate: next))
+            {
+                _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
+                return;
+            }
+            if (_state.LiveSession is null) _player.ContractExpiry = next;
             _state.NotifyToast(Loc.T("Contract set to 30/06/2035.", "Đã đặt thời hạn hợp đồng tới 30/06/2035."));
             BuildUi();
         };
@@ -2168,11 +2215,31 @@ public sealed class PlayerProfileEditorView : UserControl
         halveWageBtn.Click += (_, _) =>
         {
             int nextWage = Math.Max(0, _player.WageWeeklyEur / 2);
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: nextWage);
-            else _player.WageWeeklyEur = nextWage;
+            if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: nextWage))
+            {
+                _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
+                return;
+            }
+            if (_state.LiveSession is null) _player.WageWeeklyEur = nextWage;
             _state.NotifyToast(Loc.T("Weekly wage halved.", "Đã giảm 50% lương tuần."));
             BuildUi();
         };
+
+        bool contractWritable = !_state.World.IsLiveProcess || _player.ContractAddress >= 0x10000;
+        if (!contractWritable)
+        {
+            wageNud.IsEnabled = false;
+            squadNumNud.IsEnabled = false;
+            contractTypeCombo.IsEnabled = false;
+            playingTimeCombo.IsEnabled = false;
+            expYearNud.IsEnabled = false;
+            ext1YrBtn.IsEnabled = false;
+            ext3YrBtn.IsEnabled = false;
+            ext2035Btn.IsEnabled = false;
+            halveWageBtn.IsEnabled = false;
+        }
+        bool askingPriceWritable = !_state.World.IsLiveProcess || (_player.Address >= 0x10000 && (_state.LiveSession?.Abi.PlayerAskingPrice ?? 0) > 0);
+        if (!askingPriceWritable) priceNud.IsEnabled = false;
 
         // Contract Bonuses & Clauses list
         var clausesList = new StackPanel { Spacing = 6 };
@@ -2361,12 +2428,16 @@ public sealed class PlayerProfileEditorView : UserControl
             _state.NotifyToast(Loc.T("Morale set to 20/20.", "Đã đặt tinh thần tối đa 20/20."));
             BuildUi();
         };
-        var bioHalvePriceBtn = new Button { Content = Loc.T("Halve Asking Price (-50%)", "Giảm 50% giá chuyển nhượng"), Classes = { "chip" }, Height = 26 };
+        var bioHalvePriceBtn = new Button { Content = Loc.T("Halve Asking Price (-50%)", "Giảm 50% giá chuyển nhượng"), Classes = { "chip" }, Height = 26, IsEnabled = askingPriceWritable };
         bioHalvePriceBtn.Click += (_, _) =>
         {
             int nextPrice = Math.Max(0, _player.AskingPriceEur / 2);
-            if (_state.LiveSession is not null) _state.LiveSession.WritePlayerStatus(_player, _state.Ledger, askingPriceEur: nextPrice);
-            else _player.AskingPriceEur = nextPrice;
+            if (_state.LiveSession is { } sess && !sess.WritePlayerStatus(_player, _state.Ledger, askingPriceEur: nextPrice))
+            {
+                _state.NotifyToast(Loc.T("Asking price offset is unmapped in this FM27 build.", "Offset giá bán chưa ánh xạ cho bản FM27 này."), isWarning: true);
+                return;
+            }
+            if (_state.LiveSession is null) _player.AskingPriceEur = nextPrice;
             _state.NotifyToast(Loc.T("Asking price halved.", "Đã giảm 50% giá bán cầu thủ."));
             BuildUi();
         };
@@ -2450,7 +2521,10 @@ public sealed class PlayerProfileEditorView : UserControl
             var col = Color.Parse(pr.ColorHex);
             presetGuideCard.BorderBrush = new SolidColorBrush(col, 0.72);
 
-            var statPill = OriginTheme.Pill($"CN {pr.Professionalism} · QT {pr.Determination} · LĐ {pr.Leadership} · Áp lực {pr.Pressure}", OriginTheme.AccentCyan, 10);
+            var statPill = OriginTheme.Pill(
+                Loc.T($"Pro {pr.Professionalism} · Det {pr.Determination} · Ldr {pr.Leadership} · Press {pr.Pressure}",
+                      $"CN {pr.Professionalism} · QT {pr.Determination} · LĐ {pr.Leadership} · Áp lực {pr.Pressure}"),
+                OriginTheme.AccentCyan, 10);
             Grid.SetColumn(statPill, 1);
 
             var guideBody = new StackPanel
@@ -2539,10 +2613,11 @@ public sealed class PlayerProfileEditorView : UserControl
             if (_state.LiveSession is null)
             {
                 _state.Ledger.Record(
-                    (ulong)Math.Max(1, _player.Id),
+                    ((ulong)(uint)_player.Id << 16) | 0xA3u,
                     [0],
                     [1],
-                    $"{_player.DisplayName}: Personality -> {pr.NameEn} (Pro {oldProf}->{pr.Professionalism})");
+                    $"{_player.DisplayName}: Personality -> {pr.NameEn} (Pro {oldProf}->{pr.Professionalism})",
+                    isRamBacked: false);
             }
             _state.NotifyToast(Loc.T($"Applied {pr.NameEn} personality.", $"Đã áp dụng tính cách {pr.NameVi}."));
             BuildUi();
@@ -2624,16 +2699,19 @@ public sealed class PlayerProfileEditorView : UserControl
 
         var profileRadar = new HexRadarChart
         {
-            Axes = [Loc.T("Pace", "Tốc độ"), Loc.T("Shooting", "Dứt điểm"), Loc.T("Passing", "Chuyền"), Loc.T("Dribbling", "Rê bóng"), Loc.T("Mental", "Tinh thần"), Loc.T("Physical", "Thể chất")],
-            PrimaryValues =
-            [
-                (_player.GetAttr(Attr.Pace) + _player.GetAttr(Attr.Acceleration)) / 2.0,
-                (_player.GetAttr(Attr.Finishing) + _player.GetAttr(Attr.LongShots)) / 2.0,
-                (_player.GetAttr(Attr.Passing) + _player.GetAttr(Attr.Vision)) / 2.0,
-                (_player.GetAttr(Attr.Dribbling) + _player.GetAttr(Attr.FirstTouch)) / 2.0,
-                mentAvg,
-                physAvg,
-            ],
+            Axes = isGk
+                ? [Loc.T("Reflexes", "Phản xạ"), Loc.T("Handling", "Bắt bóng"), Loc.T("Aerial", "Không chiến"), Loc.T("1v1", "1 đối 1"), Loc.T("Kicking", "Phát bóng"), Loc.T("Command", "Chỉ huy")]
+                : [Loc.T("Pace", "Tốc độ"), Loc.T("Shooting", "Dứt điểm"), Loc.T("Passing", "Chuyền"), Loc.T("Dribbling", "Rê bóng"), Loc.T("Mental", "Tinh thần"), Loc.T("Physical", "Thể chất")],
+            PrimaryValues = isGk
+                ? [_player.GetAttr(Attr.Reflexes), _player.GetAttr(Attr.Handling), _player.GetAttr(Attr.AerialReach), _player.GetAttr(Attr.OneOnOnes), _player.GetAttr(Attr.Kicking), _player.GetAttr(Attr.CommandOfArea)]
+                : [
+                    (_player.GetAttr(Attr.Pace) + _player.GetAttr(Attr.Acceleration)) / 2.0,
+                    (_player.GetAttr(Attr.Finishing) + _player.GetAttr(Attr.LongShots)) / 2.0,
+                    (_player.GetAttr(Attr.Passing) + _player.GetAttr(Attr.Vision)) / 2.0,
+                    (_player.GetAttr(Attr.Dribbling) + _player.GetAttr(Attr.FirstTouch)) / 2.0,
+                    mentAvg,
+                    physAvg,
+                ],
             MaxScale = 20.0,
             PrimaryColor = Color.Parse("#38BDF8"),
             MinHeight = 195,

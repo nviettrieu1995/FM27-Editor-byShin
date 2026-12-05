@@ -68,7 +68,7 @@ public static partial class QueryParser
                         "ca" => p.Ca,
                         "pa" => p.Pa,
                         "age" => p.AgeAt(referenceDate),
-                        "value" => p.AskingPriceEur,
+                        "value" => p.AskingPriceEur > 0 ? p.AskingPriceEur : ScoutingAnalytics.EstimateIndicativePriceEur(p, referenceDate),
                         "wage" => p.WageWeeklyEur,
                         _ => 0,
                     };

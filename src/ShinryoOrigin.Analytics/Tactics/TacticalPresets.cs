@@ -64,10 +64,16 @@ public static class TacticalPresets
             [Attr.Positioning, Attr.Marking, Attr.Tackling, Attr.Concentration, Attr.Strength, Attr.JumpingReach], 0.30, 0.15),
     ];
 
+    public static PresetProfile BalancedProfile { get; } = new(
+        TacticalPresetKind.Balanced, "Balanced", "Cân bằng",
+        [Attr.Passing, Attr.Decisions, Attr.WorkRate, Attr.Positioning, Attr.Stamina, Attr.Teamwork], 0.50, 0.50);
+
     public static IReadOnlyList<TeamMentality> AllMentalities { get; } = Enum.GetValues<TeamMentality>();
 
     public static PresetProfile ProfileOf(TacticalPresetKind kind) =>
-        OfficialTen.FirstOrDefault(p => p.Kind == kind) ?? OfficialTen[0];
+        kind == TacticalPresetKind.Balanced
+            ? BalancedProfile
+            : (OfficialTen.FirstOrDefault(p => p.Kind == kind) ?? BalancedProfile);
 
     public static string NameOf(TacticalPresetKind kind, bool vi) => kind == TacticalPresetKind.Balanced
         ? (vi ? "Cân bằng" : "Balanced")

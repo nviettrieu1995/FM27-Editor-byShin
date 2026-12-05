@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
 using ShinryoOrigin.Core.Storage;
@@ -180,15 +181,47 @@ public sealed class MainShellWindow : Window
                 e.Handled = true;
                 return;
             }
+            if (e.Key == Key.F5)
+            {
+                if (!(_firstTimeOnboardingActive && !_onboardingPausedForLiveTools))
+                    _ = RequestReloadLiveFm27Async();
+                e.Handled = true;
+                return;
+            }
             if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+
+            bool insideTextInput = FocusManager?.GetFocusedElement() is Control fc
+                && (fc is TextBox || fc is NumericUpDown || fc.GetVisualAncestors().OfType<TextBox>().Any() || fc.GetVisualAncestors().OfType<NumericUpDown>().Any());
+            bool onboardingBlocking = _firstTimeOnboardingActive && !_onboardingPausedForLiveTools;
+
             switch (e.Key)
             {
                 case Key.K:
-                    if (State.World.Players.Count > 0) _ = OpenQuickJumpAsync();
+                    if (!onboardingBlocking && State.World.Players.Count > 0) _ = OpenQuickJumpAsync();
+                    e.Handled = true;
+                    break;
+                case Key.W:
+                    if (!onboardingBlocking && _activePlayerId is { } closePid && _playerTabs.Remove(closePid))
+                    {
+                        SelectSection(_activeSectionIdx);
+                        RebuildPlayerTabStrip();
+                    }
+                    e.Handled = true;
+                    break;
+                case Key.Tab:
+                    if (!onboardingBlocking && _playerTabs.Count > 0)
+                    {
+                        var keys = _playerTabs.Keys.ToList();
+                        int cur = _activePlayerId is { } ap ? keys.IndexOf(ap) : -1;
+                        int nextIdx = (cur + 1) % keys.Count;
+                        if (State.World.Players.FirstOrDefault(p => p.Id == keys[nextIdx]) is { } nextP)
+                            OpenPlayerProfile(nextP);
+                    }
                     e.Handled = true;
                     break;
                 case Key.Z:
-                    if (State.World.Players.Count > 0 && State.Ledger.CanUndo)
+                    if (insideTextInput) return;
+                    if (!onboardingBlocking && State.World.Players.Count > 0 && State.Ledger.CanUndo)
                     {
                         State.Ledger.Undo(State.LiveSession?.Memory);
                         RefreshAfterLedgerMutation();
@@ -197,7 +230,8 @@ public sealed class MainShellWindow : Window
                     e.Handled = true;
                     break;
                 case Key.Y:
-                    if (State.World.Players.Count > 0 && State.Ledger.CanRedo)
+                    if (insideTextInput) return;
+                    if (!onboardingBlocking && State.World.Players.Count > 0 && State.Ledger.CanRedo)
                     {
                         State.Ledger.Redo(State.LiveSession?.Memory);
                         RefreshAfterLedgerMutation();
@@ -206,22 +240,35 @@ public sealed class MainShellWindow : Window
                     e.Handled = true;
                     break;
                 case Key.S:
-                    if (State.World.Players.Count > 0)
+                    if (!onboardingBlocking && State.World.Players.Count > 0)
                     {
                         FocusManager?.ClearFocus();
                         int committed = State.Ledger.CommitAll(State.LiveSession?.Memory);
                         RefreshAfterLedgerMutation();
-                        State.NotifyToast(Loc.T($"Saved {committed} edit(s).", $"Đã lưu {committed} thay đổi vào game."));
+                        int failed = State.Ledger.LastFailedCommitCount;
+                        State.NotifyToast(
+                            failed > 0
+                                ? Loc.T($"Committed {committed}, failed {failed} (stale RAM or FM27 closed).", $"Đã ghi {committed}, lỗi {failed} (vùng nhớ cũ hoặc FM27 đã tắt).")
+                                : Loc.T($"Saved {committed} edit(s).", $"Đã lưu {committed} thay đổi vào game."),
+                            isWarning: failed > 0);
                     }
                     e.Handled = true;
                     break;
-                case Key.D1: if (State.World.Players.Count > 0) EnterSection(0); e.Handled = true; break;
-                case Key.D2: if (State.World.Players.Count > 0) EnterSection(1); e.Handled = true; break;
-                case Key.D3: if (State.World.Players.Count > 0) EnterSection(2); e.Handled = true; break;
-                case Key.D4: if (State.World.Players.Count > 0) EnterSection(3); e.Handled = true; break;
-                case Key.D5: if (State.World.Players.Count > 0) EnterSection(4); e.Handled = true; break;
-                case Key.D6: SelectSection(5); e.Handled = true; break;
-                case Key.D7: if (State.World.Players.Count > 0) EnterSection(6); e.Handled = true; break;
+                case Key.D1: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(0); e.Handled = true; break;
+                case Key.D2: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(1); e.Handled = true; break;
+                case Key.D3: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(2); e.Handled = true; break;
+                case Key.D4: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(3); e.Handled = true; break;
+                case Key.D5: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(4); e.Handled = true; break;
+                case Key.D6:
+                    if (_firstTimeOnboardingActive)
+                    {
+                        _onboardingPausedForLiveTools = true;
+                        RefreshOnboardingOverlay();
+                    }
+                    SelectSection(5);
+                    e.Handled = true;
+                    break;
+                case Key.D7: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(6); e.Handled = true; break;
             }
         };
     }
@@ -254,7 +301,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.7.2", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.8.0", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -298,7 +345,7 @@ public sealed class MainShellWindow : Window
         _searchBtn.Click += async (_, _) => { if (State.World.Players.Count > 0) await OpenQuickJumpAsync(); };
 
         _loadLiveBtn = new Button { Height = 32, Classes = { "accent" } };
-        _loadLiveBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
+        _loadLiveBtn.Click += async (_, _) => await RequestReloadLiveFm27Async();
 
         _undoBtn = new Button { Height = 32, Classes = { "ghost" } };
         _undoBtn.Click += (_, _) =>
@@ -319,10 +366,13 @@ public sealed class MainShellWindow : Window
         {
             FocusManager?.ClearFocus();
             int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
+            int failed = State.Ledger.LastFailedCommitCount;
             RefreshAfterLedgerMutation();
-            string msg = Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game.");
+            string msg = failed > 0
+                ? Loc.T($"Committed {count} edit(s), {failed} failed (stale RAM or FM27 closed).", $"Đã ghi {count} sửa đổi, {failed} mục thất bại (vùng nhớ cũ hoặc FM27 đã đóng).")
+                : Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game.");
             _statusText.Text = msg;
-            State.NotifyToast(msg);
+            State.NotifyToast(msg, isWarning: failed > 0);
         };
 
         _dirtyBadgeBtn.Content = _dirtyBadge;
@@ -744,6 +794,20 @@ public sealed class MainShellWindow : Window
 
         Task.Run(() =>
         {
+            if (!session.Memory.IsAlive)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    Interlocked.Exchange(ref _dateCheckInFlight, 0);
+                    if (!ReferenceEquals(State.LiveSession, session)) return;
+                    State.DetachDeadLiveSession();
+                    UpdateLoadLiveButtonStyle();
+                    RefreshStatusBar();
+                    RefreshSidebarFooter();
+                    State.NotifyToast(Loc.T("FM27 process closed — detached safely.", "FM27 đã tắt — ngắt kết nối RAM an toàn."), isWarning: true);
+                });
+                return;
+            }
             DateOnly? liveDate = session.TryReadLiveGameDate();
             Dispatcher.UIThread.Post(() =>
             {
@@ -864,8 +928,13 @@ public sealed class MainShellWindow : Window
         {
             FocusManager?.ClearFocus();
             int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
+            int failed = State.Ledger.LastFailedCommitCount;
             RefreshAfterLedgerMutation();
-            State.NotifyToast(Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game."));
+            State.NotifyToast(
+                failed > 0
+                    ? Loc.T($"Committed {count} edit(s), {failed} failed.", $"Đã ghi {count} thay đổi, lỗi {failed}.")
+                    : Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game."),
+                isWarning: failed > 0);
         };
 
         var footer = new StackPanel
@@ -890,9 +959,10 @@ public sealed class MainShellWindow : Window
 
     void RefreshAfterLedgerMutation()
     {
-        if (_activePlayerId is { } pid && _playerTabs.TryGetValue(pid, out var entry))
+        foreach (var entry in _playerTabs.Values.ToArray())
             entry.View.RefreshFromEntity();
         _clubsView?.RefreshActiveView();
+        State.NotifyLedgerMutated();
         State.NotifyTacticsChanged();
         RefreshStatusBar();
         if (_diffOverlay.IsVisible)
@@ -1234,6 +1304,24 @@ public sealed class MainShellWindow : Window
         _onboardingOverlay.IsVisible = true;
     }
 
+    DateTime _reloadConfirmArmedUntil = DateTime.MinValue;
+
+    public async Task RequestReloadLiveFm27Async()
+    {
+        if (_isConnectingLive) return;
+        if (State.Ledger.PendingCount > 0 && DateTime.UtcNow > _reloadConfirmArmedUntil)
+        {
+            _reloadConfirmArmedUntil = DateTime.UtcNow.AddSeconds(4.5);
+            State.NotifyToast(Loc.T(
+                $"{State.Ledger.PendingCount} unsaved edit(s) pending! Press Reload (F5) again within 4s to discard and reload FM27.",
+                $"Đang có {State.Ledger.PendingCount} thay đổi chưa lưu! Bấm Tải lại (F5) lần nữa trong 4 giây để xác nhận bỏ & tải lại FM27."),
+                isWarning: true);
+            return;
+        }
+        _reloadConfirmArmedUntil = DateTime.MinValue;
+        await ConnectToLiveFm27Async(quietIfMissing: false);
+    }
+
     public async Task ConnectToLiveFm27Async(bool quietIfMissing = false)
     {
         if (_isConnectingLive) return;
@@ -1357,7 +1445,9 @@ public sealed class MainShellWindow : Window
 
     void RebindPlayerTabsForWorld()
     {
-        var byId = State.World.Players.ToDictionary(p => p.Id);
+        var byId = new Dictionary<int, PlayerEntity>(State.World.Players.Count);
+        foreach (var p in State.World.Players)
+            byId.TryAdd(p.Id, p);
         foreach (int pid in _playerTabs.Keys.ToArray())
         {
             if (byId.TryGetValue(pid, out var fresh))
@@ -1534,9 +1624,11 @@ public sealed class MainShellWindow : Window
     {
         var shortcuts = new (string Key, string Desc)[]
         {
+            ("F5", Loc.T("Reload live FM27 save & rebind frozen players", "Tải lại dữ liệu FM27 mới nhất & nối lại Freeze")),
             ("Ctrl + K", Loc.T("Open unified Players & Clubs Command Palette", "Mở Command Palette tìm nhanh Cầu thủ & CLB")),
             ("Ctrl + S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
-            ("Ctrl + Z / Y", Loc.T("Undo / Redo the last memory patch", "Hoàn tác / Làm lại thay đổi gần nhất")),
+            ("Ctrl + Z / Y", Loc.T("Undo / Redo the last memory patch (outside text inputs)", "Hoàn tác / Làm lại patch RAM (trừ khi đang gõ chữ)")),
+            ("Ctrl + W / Tab", Loc.T("Close or cycle open Player Profile tabs", "Đóng hoặc chuyển qua lại giữa các tab cầu thủ")),
             ("Ctrl + 1 – 7", Loc.T("Switch between workspace sections", "Chuyển nhanh giữa 7 phân khu làm việc")),
             ("F1", Loc.T("Open this Keyboard Shortcuts & App Info guide", "Mở bảng phím tắt & thông tin ứng dụng")),
         };
@@ -1553,7 +1645,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.7.2", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.8.0", new StackPanel
         {
             Spacing = 6,
             Children =

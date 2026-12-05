@@ -663,10 +663,10 @@ public static class OriginTheme
         };
     }
 
-    public static DataGridTemplateColumn NumericColumn(string header, string bindingPath, double width) => new()
+    public static DataGridTemplateColumn NumericColumn(string header, string bindingPath, double width, string? sortMemberPath = null) => new()
     {
         Header = header,
-        SortMemberPath = bindingPath,
+        SortMemberPath = sortMemberPath ?? bindingPath,
         Width = new DataGridLength(width),
         IsReadOnly = true,
         CellTemplate = new FuncDataTemplate<object?>((_, _) => new TextBlock
@@ -779,21 +779,19 @@ public static class OriginTheme
                     Update();
                 }
             };
+            var wiredBoxes = new HashSet<ComboBox>();
             col.Loaded += (_, _) =>
             {
                 foreach (var cb in col.GetVisualDescendants().OfType<ComboBox>())
                 {
-                    void OnOpen(object? s, EventArgs e) { focusedIdx = idx; Update(); }
-                    void OnClose(object? s, EventArgs e)
+                    if (!wiredBoxes.Add(cb)) continue;
+                    cb.DropDownOpened += (_, _) => { focusedIdx = idx; Update(); };
+                    cb.DropDownClosed += (_, _) =>
                     {
                         if (!col.IsKeyboardFocusWithin && hoveredIdx != idx)
                             focusedIdx = -1;
                         Update();
-                    }
-                    cb.DropDownOpened -= OnOpen;
-                    cb.DropDownOpened += OnOpen;
-                    cb.DropDownClosed -= OnClose;
-                    cb.DropDownClosed += OnClose;
+                    };
                 }
             };
         }

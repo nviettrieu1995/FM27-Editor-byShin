@@ -192,7 +192,7 @@ public sealed class RegenLabView : UserControl
             WonderkidTier.C,
         };
         var tierTpl = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
-            new TextBlock { Text = v is WonderkidTier wt ? WonderkidTierCatalog.Get(wt).LabelVi : v?.ToString() ?? "", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            new TextBlock { Text = v is WonderkidTier wt ? (vi ? WonderkidTierCatalog.Get(wt).LabelVi : WonderkidTierCatalog.Get(wt).LabelEn) : v?.ToString() ?? "", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         var ggTierCombo = new ComboBox
         {
             ItemsSource = tierChoices,
@@ -220,8 +220,8 @@ public sealed class RegenLabView : UserControl
         ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(GoldenRowVm.Name)), Width = new DataGridLength(0.95, DataGridLengthUnitType.Star), MinWidth = 140 });
         ggGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(GoldenRowVm.Age), 64));
         ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(GoldenRowVm.Club)), Width = new DataGridLength(90) });
-        ggGrid.Columns.Add(OriginTheme.NumericColumn("CA", nameof(GoldenRowVm.CaDiff), 84));
-        ggGrid.Columns.Add(OriginTheme.NumericColumn("PA", nameof(GoldenRowVm.PaDiff), 84));
+        ggGrid.Columns.Add(OriginTheme.NumericColumn("CA", nameof(GoldenRowVm.CaDiff), 84, nameof(GoldenRowVm.CaAfterSort)));
+        ggGrid.Columns.Add(OriginTheme.NumericColumn("PA", nameof(GoldenRowVm.PaDiff), 84, nameof(GoldenRowVm.PaAfterSort)));
         ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Tier / DNA", "Cấp / DNA"), Binding = new Binding(nameof(GoldenRowVm.Dna)), Width = new DataGridLength(225) });
         ggGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role & Traits", "Vai trò · Traits"), Binding = new Binding(nameof(GoldenRowVm.RoleTraits)), Width = new DataGridLength(0.95, DataGridLengthUnitType.Star), MinWidth = 125 });
 
@@ -285,12 +285,14 @@ public sealed class RegenLabView : UserControl
             ggBannerText.Text = vi ? _lastGoldenGen.ScopeSummaryVi : _lastGoldenGen.ScopeSummaryEn;
             ggGrid.ItemsSource = _lastGoldenGen.Results.Select(r => new GoldenRowVm(
                 r.Player,
+                r.CaAfter,
+                r.PaAfter,
                 r.Player.DisplayName,
                 r.Player.AgeAt(_state.World.GameDate),
                 r.Player.ClubName,
                 $"{r.CaBefore} → {r.CaAfter}",
                 $"{r.PaBefore} → {r.PaAfter}",
-                r.LegendName is not null ? $"Hạng {r.Tier} · {r.LegendName}" : $"Hạng {r.Tier}",
+                r.LegendName is not null ? Loc.T($"Tier {r.Tier} · {r.LegendName}", $"Hạng {r.Tier} · {r.LegendName}") : Loc.T($"Tier {r.Tier}", $"Hạng {r.Tier}"),
                 $"{r.TopRoleLabel} · {r.AppliedTraitCount} Traits")).ToArray();
         }
 
@@ -317,6 +319,8 @@ public sealed class RegenLabView : UserControl
                 _state.Ledger);
             BindGoldenGenRows();
             RefreshHeaderPills();
+            _state.NotifyLedgerMutated();
+            _state.NotifyTacticsChanged();
             _state.NotifyToast(vi ? _lastGoldenGen.ScopeSummaryVi : _lastGoldenGen.ScopeSummaryEn);
         };
         ggGrid.DoubleTapped += (_, _) => { if (ggGrid.SelectedItem is GoldenRowVm row) _openPlayer(row.Player); };
@@ -475,7 +479,7 @@ public sealed class RegenLabView : UserControl
                 Children =
                 {
                     new TextBlock { Text = sel.DisplayName, FontSize = OriginTheme.TypeBody, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary },
-                    new TextBlock { Text = $"{sel.ClubName} · {sel.PrimaryPositionCode()} · {sel.AgeAt(refDate)}t · CA {sel.Ca} / PA {sel.Pa}", FontSize = OriginTheme.TypeXs, Foreground = OriginTheme.TextSecondary },
+                    new TextBlock { Text = $"{sel.ClubName} · {sel.PrimaryPositionCode()} · {sel.AgeAt(refDate)}{Loc.T("y", "t")} · CA {sel.Ca} / PA {sel.Pa}", FontSize = OriginTheme.TypeXs, Foreground = OriginTheme.TextSecondary },
                 },
             };
             Grid.SetColumn(info, 1);
@@ -521,7 +525,7 @@ public sealed class RegenLabView : UserControl
                 Grid.SetColumn(badge, 1);
                 head.Children.Add(badge);
                 previewContentHost.Children.Add(head);
-                previewContentHost.Children.Add(new TextBlock { Text = spec.SubtitleVi, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap });
+                previewContentHost.Children.Add(new TextBlock { Text = vi ? spec.SubtitleVi : spec.SubtitleEn, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap });
             }
             else
             {
@@ -553,7 +557,7 @@ public sealed class RegenLabView : UserControl
                     .OrderByDescending(kv => kv.Value)
                     .Take(7))
                 {
-                    statsWrap.Children.Add(OriginTheme.Pill($"{EnumCatalog.AttrName(kv.Key).Vi} {kv.Value}", OriginTheme.AccentEmerald, 10.5));
+                    statsWrap.Children.Add(OriginTheme.Pill($"{(vi ? EnumCatalog.AttrName(kv.Key).Vi : EnumCatalog.AttrName(kv.Key).En)} {kv.Value}", OriginTheme.AccentEmerald, 10.5));
                 }
 
                 previewContentHost.Children.Add(new StackPanel
@@ -573,7 +577,7 @@ public sealed class RegenLabView : UserControl
                     if ((wkLegend.SignatureTraits & tf) == tf)
                     {
                         traitCount++;
-                        traitsWrap.Children.Add(OriginTheme.Pill(EnumCatalog.TraitName(tf).Vi, OriginTheme.AccentViolet, 10.5));
+                        traitsWrap.Children.Add(OriginTheme.Pill(vi ? EnumCatalog.TraitName(tf).Vi : EnumCatalog.TraitName(tf).En, OriginTheme.AccentViolet, 10.5));
                     }
                 }
                 string traitHeader = wkTraits.IsChecked == true
@@ -719,7 +723,7 @@ public sealed class RegenLabView : UserControl
                 wkTierWrap.Children.Add(b);
             }
             var curSpec = WonderkidTierCatalog.Get(wkTier);
-            wkTierHintText.Text = $"{(vi ? curSpec.LabelVi : curSpec.LabelEn)} · {curSpec.SubtitleVi}";
+            wkTierHintText.Text = $"{(vi ? curSpec.LabelVi : curSpec.LabelEn)} · {(vi ? curSpec.SubtitleVi : curSpec.SubtitleEn)}";
 
             wkModeWrap.Children.Clear();
             foreach (var (isLeg, lbl) in new[]
@@ -842,6 +846,8 @@ public sealed class RegenLabView : UserControl
                 $"Đã nâng cấp {target.DisplayName}: CA {res.CaBefore} → {res.CaAfter}, PA {res.PaBefore} → {res.PaAfter}, Vai trò {res.TopRoleLabel} ({res.TopRoleScore:0.0}đ), {res.AppliedTraitCount} Traits.");
             RefreshPlayerChip();
             RefreshWkPreview();
+            _state.NotifyLedgerMutated();
+            _state.NotifyTacticsChanged();
             _state.NotifyToast(wkResultBanner.Text);
         };
 
@@ -919,7 +925,7 @@ public sealed class RegenLabView : UserControl
         ngGrid.Columns.Add(OriginTheme.NumericColumn(Loc.T("Age", "Tuổi"), nameof(NewgenRowVm.Age), 64));
         ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(NewgenRowVm.Pos)), Width = new DataGridLength(72) });
         ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(NewgenRowVm.Club)), Width = new DataGridLength(116) });
-        ngGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(NewgenRowVm.CaPa), 86));
+        ngGrid.Columns.Add(OriginTheme.NumericColumn("CA/PA", nameof(NewgenRowVm.CaPa), 86, nameof(NewgenRowVm.CaSort)));
         ngGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Lineage", "Dòng dõi"), Binding = new Binding(nameof(NewgenRowVm.Lineage)), Width = new DataGridLength(1.0, DataGridLengthUnitType.Star), MinWidth = 140 });
 
         var ngDetailCard = new Border
@@ -945,7 +951,7 @@ public sealed class RegenLabView : UserControl
             var headerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
             headerRow.Children.Add(new TextBlock
             {
-                Text = $"{e.FullName} · {e.AgeAt(_state.World.GameDate)}t",
+                Text = $"{e.FullName} · {e.AgeAt(_state.World.GameDate)}{Loc.T("y", "t")}",
                 FontSize = OriginTheme.TypeSubhead,
                 FontWeight = FontWeight.Bold,
                 Foreground = OriginTheme.TextPrimary,
@@ -969,7 +975,7 @@ public sealed class RegenLabView : UserControl
             foreach (TraitFlag tf in EnumCatalog.AllTraits)
             {
                 if ((e.Traits & tf) == tf)
-                    traitsWrap.Children.Add(OriginTheme.Pill(EnumCatalog.TraitName(tf).Vi, OriginTheme.AccentViolet, 10));
+                    traitsWrap.Children.Add(OriginTheme.Pill(vi ? EnumCatalog.TraitName(tf).Vi : EnumCatalog.TraitName(tf).En, OriginTheme.AccentViolet, 10));
             }
             if (traitsWrap.Children.Count == 0)
                 traitsWrap.Children.Add(new TextBlock { Text = Loc.T("Organic base traits", "Tự phát triển trong game"), FontSize = OriginTheme.TypeXs, Foreground = OriginTheme.TextMuted });
@@ -981,7 +987,7 @@ public sealed class RegenLabView : UserControl
                 .OrderByDescending(a => e.Attributes[(int)a])
                 .Take(6))
             {
-                statsWrap.Children.Add(OriginTheme.Pill($"{EnumCatalog.AttrName(a).Vi} {e.Attributes[(int)a]}", OriginTheme.AccentEmerald, 10));
+                statsWrap.Children.Add(OriginTheme.Pill($"{(vi ? EnumCatalog.AttrName(a).Vi : EnumCatalog.AttrName(a).En)} {e.Attributes[(int)a]}", OriginTheme.AccentEmerald, 10));
             }
 
             Control originBadge = e.IsLegendDescendant
@@ -1078,6 +1084,7 @@ public sealed class RegenLabView : UserControl
 
             var rows = src.Select(e => new NewgenRowVm(
                 e,
+                e.Ca,
                 e.FullName,
                 e.AgeAt(_state.World.GameDate),
                 e.PosCode,
@@ -1131,6 +1138,8 @@ public sealed class RegenLabView : UserControl
                 _state.LiveSession,
                 _state.Ledger,
                 maxCount: 25);
+            _state.NotifyLedgerMutated();
+            _state.NotifyTacticsChanged();
             _state.NotifyToast(Loc.T(
                 $"Injected {res.InjectedCount} Newgen DNA profiles into youth squad.",
                 $"Đã cấy bộ chỉ số & Traits của {res.InjectedCount} Newgen vào lứa trẻ trong save."));
@@ -1268,6 +1277,6 @@ public sealed class RegenLabView : UserControl
 
     static Control SetGridCol(Control c, int col) { Grid.SetColumn(c, col); return c; }
 
-    sealed record GoldenRowVm(PlayerEntity Player, string Name, int Age, string Club, string CaDiff, string PaDiff, string Dna, string RoleTraits);
-    sealed record NewgenRowVm(NewgenEntry Entry, string Name, int Age, string Pos, string Club, string CaPa, string Lineage);
+    sealed record GoldenRowVm(PlayerEntity Player, short CaAfterSort, short PaAfterSort, string Name, int Age, string Club, string CaDiff, string PaDiff, string Dna, string RoleTraits);
+    sealed record NewgenRowVm(NewgenEntry Entry, short CaSort, string Name, int Age, string Pos, string Club, string CaPa, string Lineage);
 }

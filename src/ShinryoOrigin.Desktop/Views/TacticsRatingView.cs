@@ -245,6 +245,18 @@ public sealed class TacticsRatingView : UserControl
         if (myClub is null)
         {
             _tabs.Items.Clear();
+            _tabs.Items.Add(new TabItem
+            {
+                Header = Loc.T("Overview", "Tổng quan"),
+                Content = OriginTheme.Card(Loc.T("No Club Selected", "Chưa có CLB"), new TextBlock
+                {
+                    Text = Loc.T("Load an active FM27 save or select a club to inspect tactics and squad depth.", "Hãy load sẵn file save FM27 hoặc chọn CLB để phân tích chiến thuật."),
+                    Foreground = OriginTheme.TextMuted,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(12),
+                }),
+            });
+            _tabs.SelectedIndex = 0;
             _myCrestHost.Content = null;
             _oppCrestHost.Content = null;
             return;
@@ -1024,6 +1036,15 @@ public sealed class TacticsRatingView : UserControl
     Control BuildDataHubPlayerAnalysisPanel(ClubEntity myClub, TacticalReviewSummary mySum, bool vi)
     {
         var squad = _state.SquadOf(myClub).OrderByDescending(p => p.Ca).ToArray();
+        if (squad.Length == 0)
+        {
+            return OriginTheme.Card(Loc.T("Player Data Hub", "Data Hub Cầu thủ"), new TextBlock
+            {
+                Text = Loc.T($"No players loaded for {myClub.Name}.", $"CLB {myClub.Name} hiện chưa có cầu thủ nào được đọc."),
+                Foreground = OriginTheme.TextMuted,
+                Margin = new Thickness(12),
+            });
+        }
         var defaultPlayer = mySum.Picks.OrderByDescending(x => x.StarterScore).FirstOrDefault()?.Starter ?? squad.FirstOrDefault();
 
         var picker = new ComboBox { ItemsSource = squad, SelectedItem = defaultPlayer, MinWidth = 260, Height = 30 };

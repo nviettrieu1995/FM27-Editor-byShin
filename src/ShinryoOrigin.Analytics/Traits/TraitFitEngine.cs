@@ -365,7 +365,7 @@ public static class TraitFitEngine
             case TraitFlag.ComesDeepToGetBall:
                 if (role.Code is "DLF" or "F9" or "T" or "DLP" or "REG" or "EG" or "AP" or "WP")
                     return (TraitFitLevel.Synergistic, "Links midfield and final third seamlessly by dropping into pockets.", "Lùi về nhận bóng giữa tuyến giúp kết nối và kéo hậu vệ cực tốt.");
-                if (isSpearheadSt || role.Code is "SS" or "RMD" or "DC" or "NCB" || (isTargetSt && role.Duty == RoleDuty.Attack) || (isPressSt && role.Duty == RoleDuty.Attack))
+                if (isSpearheadSt || role.Code is "SS" or "RMD" or "CD" or "NCB" || (isTargetSt && role.Duty == RoleDuty.Attack) || (isPressSt && role.Duty == RoleDuty.Attack))
                     return (TraitFitLevel.Conflict, "Pulls spearhead forwards away from the last shoulder/penalty box.", "Kéo tiền đạo mục tiêu/cắm lùi quá sâu, làm trống vòng cấm.");
                 return (TraitFitLevel.Neutral, "Drops between lines to receive.", "Thỉnh thoảng lùi giữa hai tuyến nhận bóng.");
 

@@ -31,7 +31,17 @@ public sealed record WonderkidTierSpec(
     int ConsImpMin,
     int ConsImpMax,
     int InjMax,
-    string AccentHex);
+    string AccentHex)
+{
+    public string SubtitleEn => Tier switch
+    {
+        WonderkidTier.C => "PA 145–155 · Mid-tier league starter / big club backup",
+        WonderkidTier.B => "PA 156–167 · Top-5 league regular starter",
+        WonderkidTier.A => "PA 168–178 · Champions League star",
+        WonderkidTier.S => "PA 179–189 · Future Ballon d'Or contender",
+        _ => "PA 190–200 · Generational All-Time Legend tier",
+    };
+}
 
 public static class WonderkidTierCatalog
 {
