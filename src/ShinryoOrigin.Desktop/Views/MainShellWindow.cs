@@ -50,7 +50,10 @@ public sealed class MainShellWindow : Window
     int? _activePlayerId;
     bool _isConnectingLive;
     bool _hasEnteredWorkspace;
+    bool _firstTimeOnboardingActive;
+    bool _onboardingPausedForLiveTools;
     string? _lastConnectionError;
+    readonly Border _onboardingOverlay = new() { IsVisible = false, IsHitTestVisible = true };
 
     PlayersBrowserView? _playersView;
     ClubsAndWorldView? _clubsView;
@@ -65,7 +68,9 @@ public sealed class MainShellWindow : Window
     public MainShellWindow(WorkspaceState state, bool suppressAutoOnboarding = false, bool autoConnectLive = true)
     {
         State = state;
-        _hasEnteredWorkspace = State.World.Players.Count > 0 && (suppressAutoOnboarding || !autoConnectLive || State.Preferences.OnboardingCompleted);
+        _firstTimeOnboardingActive = !suppressAutoOnboarding && !State.Preferences.OnboardingCompleted;
+        if (_firstTimeOnboardingActive) _activeSectionIdx = 0;
+        _hasEnteredWorkspace = State.World.Players.Count > 0 && !_firstTimeOnboardingActive;
         Loc.SetLanguage(state.Preferences.Language);
         OriginTheme.SetMode(state.Preferences.Theme);
         MediaAssetResolver.SetCustomDirectory(state.Preferences.GraphicsDirectory);
@@ -93,6 +98,7 @@ public sealed class MainShellWindow : Window
         {
             Dispatcher.UIThread.Post(() =>
             {
+                RefreshOnboardingOverlay();
                 if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
                     SelectSection(_activeSectionIdx);
             });
@@ -187,7 +193,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.5.4", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.5.5", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -261,6 +267,7 @@ public sealed class MainShellWindow : Window
             State.Preferences.Save();
             RebuildWorkspaceTabs();
             RefreshStatusBar();
+            RefreshOnboardingOverlay();
         };
 
         themeBtn.Click += (_, _) =>
@@ -271,6 +278,7 @@ public sealed class MainShellWindow : Window
             State.Preferences.Theme = next;
             State.Preferences.Save();
             RebuildWorkspaceTabs();
+            RefreshOnboardingOverlay();
         };
 
         Loc.Bind(() =>
@@ -392,12 +400,14 @@ public sealed class MainShellWindow : Window
 
         _toastBanner.Child = _toastText;
         Grid.SetRowSpan(_toastBanner, 3);
+        Grid.SetRowSpan(_onboardingOverlay, 3);
 
         Content = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            Children = { topBar, SetRow(body, 1), SetRow(statusBar, 2), _toastBanner },
+            Children = { topBar, SetRow(body, 1), SetRow(statusBar, 2), _onboardingOverlay, _toastBanner },
         };
+        RefreshOnboardingOverlay();
     }
 
     void RebuildWorkspaceTabs()
@@ -486,7 +496,10 @@ public sealed class MainShellWindow : Window
 
     public void EnterSection(int index)
     {
-        if (State.World.Players.Count > 0) _hasEnteredWorkspace = true;
+        if (_firstTimeOnboardingActive)
+            CompleteFirstTimeOnboarding(enterPlayersIfLoaded: false);
+        else if (State.World.Players.Count > 0)
+            _hasEnteredWorkspace = true;
         SelectSection(index);
     }
 
@@ -494,19 +507,21 @@ public sealed class MainShellWindow : Window
     {
         _activePlayerId = null;
         _activeSectionIdx = Math.Clamp(index, 0, 6);
-        bool showProgressiveLaunch = !IsShowingWorkspaceContent && _activeSectionIdx != 5;
-        _sectionHost.Content = showProgressiveLaunch
-            ? BuildProgressiveLaunchView()
-            : _activeSectionIdx switch
-            {
-                0 => _playersView,
-                1 => _clubsView,
-                2 => _squadBuilderView,
-                3 => _tacticsView,
-                4 => _scoutingView,
-                6 => _regenLabView,
-                _ => _liveToolsView,
-            };
+        bool showWaitingView = State.World.Players.Count == 0 && _activeSectionIdx != 5;
+        _sectionHost.Content = showWaitingView
+            ? BuildWaitingForLiveView()
+            : (_firstTimeOnboardingActive && !_onboardingPausedForLiveTools && State.World.Players.Count > 0
+                ? _playersView
+                : _activeSectionIdx switch
+                {
+                    0 => _playersView,
+                    1 => _clubsView,
+                    2 => _squadBuilderView,
+                    3 => _tacticsView,
+                    4 => _scoutingView,
+                    6 => _regenLabView,
+                    _ => _liveToolsView,
+                });
 
         bool hasData = State.World.Players.Count > 0;
         foreach (var (idx, btn, strip) in _navButtons)
@@ -516,7 +531,7 @@ public sealed class MainShellWindow : Window
             bool unlocked = hasData || idx == 5;
             btn.IsEnabled = unlocked;
             btn.Opacity = unlocked ? 1.0 : 0.35;
-            bool isActive = !showProgressiveLaunch && idx == _activeSectionIdx;
+            bool isActive = !showWaitingView && idx == _activeSectionIdx;
             if (isActive) btn.Classes.Add("nav-active");
             strip.Background = isActive ? OriginTheme.AccentCyan : Brushes.Transparent;
         }
@@ -527,6 +542,7 @@ public sealed class MainShellWindow : Window
             _searchBtn.Opacity = hasData ? 1.0 : 0.42;
         }
         RebuildPlayerTabStrip();
+        RefreshOnboardingOverlay();
     }
 
     void UpdateLoadLiveButtonStyle()
@@ -562,28 +578,115 @@ public sealed class MainShellWindow : Window
             $"Đã liên kết thư mục Ảnh/Logo FM ({MediaAssetResolver.SummaryText(true)})."));
     }
 
-    Control BuildProgressiveLaunchView()
+    void CompleteFirstTimeOnboarding(bool enterPlayersIfLoaded)
     {
+        State.Preferences.OnboardingCompleted = true;
+        State.Preferences.Save();
+        _firstTimeOnboardingActive = false;
+        _onboardingPausedForLiveTools = false;
+        if (State.World.Players.Count > 0)
+            _hasEnteredWorkspace = true;
+
+        RefreshOnboardingOverlay();
+        if (enterPlayersIfLoaded)
+            SelectSection(State.World.Players.Count > 0 ? 0 : _activeSectionIdx);
+    }
+
+    Control BuildWaitingForLiveView()
+    {
+        var connectBtn = new Button
+        {
+            Content = new TextBlock
+            {
+                Text = _isConnectingLive ? Loc.T("Loading FM27…", "Đang tải FM27…") : Loc.T("Connect FM27", "Kết nối FM27"),
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+            Height = 36,
+            Padding = new Thickness(18, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            IsEnabled = !_isConnectingLive,
+            Classes = { "accent" },
+        };
+        connectBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
+
+        var toolsBtn = new Button { Content = Loc.T("Live Tools", "Công cụ Live"), Height = 36, Classes = { "ghost" } };
+        toolsBtn.Click += (_, _) => SelectSection(5);
+
+        string hint = string.IsNullOrWhiteSpace(_lastConnectionError)
+            ? Loc.T("Open Football Manager 27 and load your save, then click Connect.", "Mở Football Manager 27 và vào sẵn file save của bạn, sau đó bấm Kết nối.")
+            : _lastConnectionError!;
+
+        var waitingCard = OriginTheme.HeroCard(
+            Loc.T("WAITING FOR FOOTBALL MANAGER 27", "CHỜ KẾT NỐI FOOTBALL MANAGER 27"),
+            new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = hint,
+                        FontSize = 13,
+                        Foreground = string.IsNullOrWhiteSpace(_lastConnectionError) ? OriginTheme.TextSecondary : OriginTheme.AccentAmber,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        Children = { connectBtn, toolsBtn },
+                    },
+                },
+            },
+            OriginTheme.AccentCyan);
+
+        return new Grid
+        {
+            Children =
+            {
+                new StackPanel
+                {
+                    MaxWidth = 540,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(24),
+                    Children = { waitingCard },
+                },
+            },
+        };
+    }
+
+    void RefreshOnboardingOverlay()
+    {
+        if (!_firstTimeOnboardingActive || _onboardingPausedForLiveTools)
+        {
+            _onboardingOverlay.IsVisible = false;
+            _onboardingOverlay.Child = null;
+            return;
+        }
+
         bool step1Done = State.World.Players.Count > 0;
         bool hasGfx = MediaAssetResolver.IndexedFaceCount > 0 || MediaAssetResolver.IndexedLogoCount > 0 || MediaAssetResolver.SearchRoots().Count > 0;
         bool step2Active = step1Done;
         bool step3Active = step1Done;
 
-        // STEP 1: Primary bright card when disconnected -> collapses into 1 green done bar when connected!
+        // STEP 1
         Control step1Card;
         if (step1Done)
         {
             var club = State.TargetClub;
             string clubSummary = club is not null ? $"{club.Name} · " : "";
-            var reloadSmall = new Button { Content = Loc.T("Reload", "Tải lại"), Height = 26, Classes = { "ghost" } };
+            var reloadSmall = new Button { Content = Loc.T("Reload", "Tải lại"), Height = 30, Padding = new Thickness(10, 2), Classes = { "ghost" } };
             reloadSmall.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
             step1Card = new Border
             {
-                Background = OriginTheme.CardBg,
+                Background = OriginTheme.CardElevatedBg,
                 BorderBrush = OriginTheme.AccentEmerald,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(16, 12),
+                Opacity = 0.72,
                 Child = new Grid
                 {
                     ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
@@ -625,7 +728,11 @@ public sealed class MainShellWindow : Window
             connectBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
 
             var toolsLink = new Button { Content = Loc.T("Live Tools", "Công cụ Live"), Height = 36, Classes = { "ghost" } };
-            toolsLink.Click += (_, _) => SelectSection(5);
+            toolsLink.Click += (_, _) =>
+            {
+                _onboardingPausedForLiveTools = true;
+                SelectSection(5);
+            };
 
             string hint = string.IsNullOrWhiteSpace(_lastConnectionError)
                 ? Loc.T("Open Football Manager 27 and load your save file, then click Connect.", "Mở Football Manager 27 và vào sẵn file save của bạn, sau đó bấm Kết nối.")
@@ -656,17 +763,17 @@ public sealed class MainShellWindow : Window
                 OriginTheme.AccentCyan);
         }
 
-        // STEP 2: Quiet automatic status row (dimmed until Step 1 done)
-        var pickGfxBtn = new Button { Content = Loc.T("Change folder…", "Đổi thư mục…"), Height = 26, Classes = { "ghost" } };
+        // STEP 2
+        var pickGfxBtn = new Button { Content = Loc.T("Change folder…", "Đổi thư mục…"), Height = 30, Padding = new Thickness(10, 2), Classes = { "ghost" } };
         pickGfxBtn.Click += async (_, _) => await PickGraphicsFolderAsync();
         var step2Card = new Border
         {
-            Background = OriginTheme.CardBg,
+            Background = OriginTheme.CardElevatedBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(16, 11),
-            Opacity = step2Active ? 1.0 : 0.40,
+            Opacity = step2Active ? 0.78 : 0.34,
             IsHitTestVisible = step2Active,
             Child = new Grid
             {
@@ -689,7 +796,7 @@ public sealed class MainShellWindow : Window
             },
         };
 
-        // STEP 3: Unlocked only after FM27 save is loaded -> single "Start / Bắt đầu" button into Players page
+        // STEP 3: Focused primary action into Players page
         var startBtn = new Button
         {
             Content = Loc.T("Start →", "Bắt đầu →"),
@@ -699,71 +806,91 @@ public sealed class MainShellWindow : Window
             FontWeight = FontWeight.Bold,
             IsEnabled = step3Active,
         };
-        startBtn.Click += (_, _) => EnterSection(0);
-        var autoEnterCheck = new CheckBox
-        {
-            Content = Loc.T("Open Players page automatically after loading FM27 next time", "Lần sau tự vào thẳng trang Cầu thủ sau khi nạp xong FM27"),
-            IsChecked = State.Preferences.OnboardingCompleted,
-            FontSize = 11.5,
-            Foreground = OriginTheme.TextMuted,
-        };
-        autoEnterCheck.IsCheckedChanged += (_, _) =>
-        {
-            State.Preferences.OnboardingCompleted = autoEnterCheck.IsChecked == true;
-            State.Preferences.Save();
-        };
-
-        var step3Header = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            ColumnSpacing = 12,
-            Children =
-            {
-                OriginTheme.Pill(Loc.T("Step 3", "Bước 3"), step3Active ? OriginTheme.AccentCyan : OriginTheme.TextMuted, 11),
-                SetCol(new TextBlock
-                {
-                    Text = step3Active
-                        ? Loc.T("Data ready — open the Players workspace.", "Dữ liệu đã sẵn sàng — bấm Bắt đầu để vào trang Cầu thủ.")
-                        : Loc.T("Unlocks after connecting your FM27 save.", "Tự mở khóa sau khi kết nối xong dữ liệu FM27."),
-                    FontSize = 13,
-                    FontWeight = FontWeight.SemiBold,
-                    Foreground = OriginTheme.TextPrimary,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextWrapping = TextWrapping.Wrap,
-                }, 1),
-                SetCol(startBtn, 2),
-            },
-        };
+        startBtn.Click += (_, _) => CompleteFirstTimeOnboarding(enterPlayersIfLoaded: true);
 
         var step3Card = new Border
         {
-            Background = OriginTheme.CardBg,
+            Background = OriginTheme.CardElevatedBg,
             BorderBrush = step3Active ? OriginTheme.AccentCyan : OriginTheme.BorderSubtle,
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(step3Active ? 1.5 : 1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(18, 16),
-            Opacity = step3Active ? 1.0 : 0.40,
+            Opacity = step3Active ? 1.0 : 0.34,
             IsHitTestVisible = step3Active,
-            Child = new StackPanel
+            Child = new Grid
             {
-                Spacing = 10,
-                Children = { step3Header, autoEnterCheck },
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 12,
+                Children =
+                {
+                    OriginTheme.Pill(Loc.T("Step 3", "Bước 3"), step3Active ? OriginTheme.AccentCyan : OriginTheme.TextMuted, 11),
+                    SetCol(new TextBlock
+                    {
+                        Text = step3Active
+                            ? Loc.T("Data ready — click Start to open Players.", "Dữ liệu đã sẵn sàng — bấm Bắt đầu để vào trang Cầu thủ.")
+                            : Loc.T("Unlocks after connecting your FM27 save.", "Tự mở khóa sau khi kết nối xong dữ liệu FM27."),
+                        FontSize = 13,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = OriginTheme.TextPrimary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextWrapping = TextWrapping.Wrap,
+                    }, 1),
+                    SetCol(startBtn, 2),
+                },
             },
         };
 
-        return new ScrollViewer
+        var skipBtn = new Button
         {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Content = new StackPanel
+            Content = Loc.T("Skip guide", "Bỏ qua"),
+            Classes = { "ghost" },
+            Height = 30,
+            Padding = new Thickness(10, 2),
+            FontSize = 11.5,
+        };
+        skipBtn.Click += (_, _) => CompleteFirstTimeOnboarding(enterPlayersIfLoaded: true);
+
+        var spotlightHeader = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 10,
+            Children =
             {
-                MaxWidth = 720,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(24, 24),
-                Spacing = 12,
-                Children = { step1Card, step2Card, step3Card },
+                OriginTheme.Pill(Loc.T("FIRST-TIME SETUP", "HƯỚNG DẪN LẦN ĐẦU"), OriginTheme.AccentCyan, 10.5),
+                SetCol(new TextBlock
+                {
+                    Text = Loc.T("Quick setup to start using Shinryo FM27", "Thiết lập nhanh cho lần đầu mở ứng dụng"),
+                    FontSize = 14,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = OriginTheme.TextPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                }, 1),
+                SetCol(skipBtn, 2),
             },
         };
+
+        var spotlightPanel = new Border
+        {
+            Background = OriginTheme.CanvasBg,
+            BorderBrush = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.45),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(22, 20),
+            MaxWidth = 740,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(24),
+            BoxShadow = OriginTheme.CardShadow(),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children = { spotlightHeader, step1Card, step2Card, step3Card },
+            },
+        };
+
+        _onboardingOverlay.Background = new SolidColorBrush(OriginTheme.IsDark ? Color.FromArgb(204, 6, 8, 12) : Color.FromArgb(170, 15, 23, 42));
+        _onboardingOverlay.Child = spotlightPanel;
+        _onboardingOverlay.IsVisible = true;
     }
 
     public async Task ConnectToLiveFm27Async(bool quietIfMissing = false)
@@ -773,6 +900,7 @@ public sealed class MainShellWindow : Window
         _lastConnectionError = null;
         UpdateLoadLiveButtonStyle();
         if (_loadLiveBtn is not null) _loadLiveBtn.IsEnabled = false;
+        RefreshOnboardingOverlay();
         if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
             SelectSection(_activeSectionIdx);
 
@@ -797,7 +925,8 @@ public sealed class MainShellWindow : Window
             }
 
             State.ApplyLiveWorld(session, world);
-            if (State.Preferences.OnboardingCompleted)
+            _onboardingPausedForLiveTools = false;
+            if (!_firstTimeOnboardingActive)
             {
                 _hasEnteredWorkspace = true;
                 _activeSectionIdx = 0;
@@ -1041,7 +1170,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.5.4", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.5.5", new StackPanel
         {
             Spacing = 6,
             Children =

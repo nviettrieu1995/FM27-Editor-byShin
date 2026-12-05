@@ -484,6 +484,7 @@ public class DesktopUiTests
             Loc.SetLanguage(UiLanguage.Vietnamese);
             OriginTheme.SetMode(UiThemeMode.Dark);
             var emptyState = new WorkspaceState();
+            emptyState.Preferences.OnboardingCompleted = true; // Returning user -> compact waiting card, NO onboarding
             Assert.Empty(emptyState.World.Players);
             Assert.Empty(emptyState.World.Clubs);
             Assert.False(emptyState.World.IsLiveProcess);
@@ -503,9 +504,46 @@ public class DesktopUiTests
             ForceLayout(shell);
 
             Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Football Manager 27"));
-            Assert.Contains(shell.GetVisualDescendants().OfType<Button>(), b => (b.Content?.ToString() ?? "").Contains("Bắt đầu"));
+            Assert.DoesNotContain(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("HƯỚNG DẪN LẦN ĐẦU"));
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "26-live-waiting-state.png"));
+
+            shell.Close();
+            HeadlessDispatcher.Pump();
+        });
+    }
+
+    [Fact]
+    public void FirstTimeOnboardingDimsWorkspaceAndEntersPlayersPageOnStart()
+    {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            var state = new WorkspaceState(SandboxWorldGenerator.Create());
+            state.Preferences.OnboardingCompleted = false;
+
+            var shell = new MainShellWindow(state, suppressAutoOnboarding: false, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+
+            // Dimmed full-window spotlight overlay must be visible for first-time user
+            Assert.Contains(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("HƯỚNG DẪN LẦN ĐẦU"));
+            var startBtn = shell.GetVisualDescendants().OfType<Button>().First(b => (b.Content?.ToString() ?? "").Contains("Bắt đầu"));
+            Assert.True(startBtn.IsEnabled);
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "26-onboarding-spotlight.png"));
+
+            // Clicking Start completes onboarding permanently and lands directly on PlayersBrowserView
+            startBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+
+            Assert.True(state.Preferences.OnboardingCompleted);
+            Assert.DoesNotContain(shell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("HƯỚNG DẪN LẦN ĐẦU"));
+            Assert.NotEmpty(shell.GetVisualDescendants().OfType<PlayersBrowserView>());
 
             shell.Close();
             HeadlessDispatcher.Pump();
