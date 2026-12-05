@@ -23,7 +23,7 @@ public sealed class LiveToolsView : UserControl
     readonly TextBlock _freezeStatus = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
     readonly TextBlock _freezeEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
     readonly TextBlock _ledgerEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
-    readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
+    readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = OriginTheme.GridGutter };
 
     CalibrationReport? _lastReport;
 
@@ -200,7 +200,7 @@ public sealed class LiveToolsView : UserControl
         freezeCard.MinHeight = 240;
         ledgerCard.MinHeight = 240;
 
-        var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
+        var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = OriginTheme.GridGutter };
         bottomRow.Children.Add(freezeCard);
         Grid.SetColumn(ledgerCard, 1);
         bottomRow.Children.Add(ledgerCard);
@@ -209,11 +209,11 @@ public sealed class LiveToolsView : UserControl
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(14),
-                Spacing = 12,
+                Margin = OriginTheme.PageMargin,
+                Spacing = OriginTheme.SectionSpacing,
                 Children =
                 {
-                    new TextBlock { Text = Loc.T("Live Tools, Calibration & Memory Ledger", "Công cụ Live, Tự động hiệu chuẩn & Lịch sử sửa"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                    OriginTheme.PageHeader(Loc.T("Live Tools, Calibration & Memory Ledger", "Công cụ Live, Tự động hiệu chuẩn & Lịch sử sửa")),
                     _kpiStrip,
                     calCard,
                     bottomRow,

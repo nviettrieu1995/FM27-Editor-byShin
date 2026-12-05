@@ -16,12 +16,13 @@ public sealed class PlayerSpotlightCard : Border
 {
     public PlayerSpotlightCard()
     {
-        Width = 308;
+        Width = 332;
         Background = OriginTheme.CardElevatedBg;
         BorderBrush = OriginTheme.BorderSubtle;
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(10);
-        Padding = new Thickness(13, 12);
+        CornerRadius = new CornerRadius(12);
+        Padding = new Thickness(18, 16);
+        BoxShadow = OriginTheme.CardShadow();
         VerticalAlignment = VerticalAlignment.Stretch;
     }
 
@@ -50,15 +51,15 @@ public sealed class PlayerSpotlightCard : Border
         bool vi = Loc.IsVi;
         IBrush tierBrush = OriginTheme.ScoreBrush(player.Ca / 2.0);
         Color tierColor = ((SolidColorBrush)tierBrush).Color;
-        BorderBrush = new SolidColorBrush(tierColor, 0.55);
+        BorderBrush = new SolidColorBrush(tierColor, 0.35);
 
         string clubShort = player.ClubName.Length >= 3
             ? player.ClubName[..3].ToUpperInvariant()
             : player.ClubName.ToUpperInvariant();
 
         // 1. Header Identity Cluster
-        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
-        headGrid.Children.Add(new PlayerPortraitControl(player, tierBrush, 68, showPositionBadge: true));
+        var headGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12 };
+        headGrid.Children.Add(new PlayerPortraitControl(player, tierBrush, 72, showPositionBadge: true));
 
         var idMeta = new StackPanel
         {
@@ -231,13 +232,13 @@ public sealed class PlayerSpotlightCard : Border
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             Content = new StackPanel
             {
-                Spacing = 8,
+                Spacing = 12,
                 Children =
                 {
                     new TextBlock
                     {
                         Text = Loc.T("PLAYER SPOTLIGHT", "CHI TIẾT CẦU THỦ"),
-                        FontSize = 10,
+                        FontSize = 10.5,
                         FontWeight = FontWeight.Bold,
                         LetterSpacing = 0.7,
                         Foreground = OriginTheme.AccentCyan,

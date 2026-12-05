@@ -18,8 +18,8 @@ public sealed class MainShellWindow : Window
 {
     public WorkspaceState State { get; }
     readonly Dictionary<int, (Button TabBtn, PlayerProfileEditorView View)> _playerTabs = [];
-    readonly StackPanel _railPanel = new() { Spacing = 4, Margin = new Thickness(10, 10) };
-    readonly Border _railFooterCard = new() { Margin = new Thickness(10, 0, 10, 10) };
+    readonly StackPanel _railPanel = new() { Spacing = 4, Margin = new Thickness(14, 12) };
+    readonly Border _railFooterCard = new() { Margin = new Thickness(14, 0, 14, 14) };
     readonly WrapPanel _playerTabStrip = new() { ItemSpacing = 6, LineSpacing = 6 };
     readonly Border _playerTabStripHost = new() { IsVisible = false, Padding = new Thickness(12, 6), BorderThickness = new Thickness(0, 0, 0, 1) };
     readonly List<(int Idx, Button Btn, Border Strip)> _navButtons = [];
@@ -141,52 +141,48 @@ public sealed class MainShellWindow : Window
             Fill = OriginTheme.AccentCyan,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var brandBadge = new Border
+        var brandBadge = new StackPanel
         {
-            Background = OriginTheme.CardElevatedBg,
-            BorderBrush = OriginTheme.AccentCyan,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 4),
-            Child = new StackPanel
+            Orientation = Orientation.Horizontal,
+            Spacing = 9,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0),
+            Children =
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children =
+                _modeDot,
+                new TextBlock
                 {
-                    _modeDot,
-                    new TextBlock
-                    {
-                        Text = "SHINRYO FM27 · ORIGIN",
-                        FontSize = 13.5,
-                        FontWeight = FontWeight.Black,
-                        Foreground = OriginTheme.AccentCyan,
-                        LetterSpacing = 0.6,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    },
-                    OriginTheme.Pill("v2.2", OriginTheme.AccentViolet, 10.5),
+                    Text = "SHINRYO FM27",
+                    FontSize = 14,
+                    FontWeight = FontWeight.Black,
+                    Foreground = OriginTheme.TextPrimary,
+                    LetterSpacing = 0.6,
+                    VerticalAlignment = VerticalAlignment.Center,
                 },
+                OriginTheme.Pill("v3.0", OriginTheme.AccentCyan, 10.5),
             },
         };
 
         var searchPlaceholder = new TextBlock
         {
-            FontSize = 12,
+            FontSize = 12.5,
             Foreground = OriginTheme.TextMuted,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         var searchBtn = new Button
         {
-            MinWidth = 280,
-            Height = 32,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinWidth = 260,
+            MaxWidth = 390,
+            Height = 34,
+            CornerRadius = new CornerRadius(8),
+            HorizontalAlignment = HorizontalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Background = OriginTheme.RailBg,
             Content = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-                ColumnSpacing = 8,
+                ColumnSpacing = 9,
                 Children =
                 {
                     OriginTheme.NavGlyph("M15.5,14H14.71L14.43,13.73A6.5,6.5 0 1,0 13.73,14.43L14,14.71V15.5L19,20.5L20.5,19L15.5,14M9.5,14A4.5,4.5 0 1,1 14,9.5A4.5,4.5 0 0,1 9.5,14Z", OriginTheme.TextMuted, 14),
@@ -206,7 +202,7 @@ public sealed class MainShellWindow : Window
         };
         searchBtn.Click += async (_, _) => await OpenQuickJumpAsync();
 
-        var loadLiveBtn = new Button { Height = 30, Classes = { "accent" } };
+        var loadLiveBtn = new Button { Height = 32, Classes = { "accent" } };
         loadLiveBtn.Click += (_, _) =>
         {
             try
@@ -233,7 +229,7 @@ public sealed class MainShellWindow : Window
             }
         };
 
-        var loadSandboxBtn = new Button { Height = 30 };
+        var loadSandboxBtn = new Button { Height = 32, Classes = { "ghost" } };
         loadSandboxBtn.Click += (_, _) =>
         {
             State.LoadSandbox();
@@ -241,13 +237,13 @@ public sealed class MainShellWindow : Window
             State.NotifyToast(Loc.T("Loaded Sandbox Demo dataset.", "Đã nạp lại dữ liệu Demo."));
         };
 
-        _undoBtn = new Button { Height = 30 };
+        _undoBtn = new Button { Height = 32, Classes = { "ghost" } };
         _undoBtn.Click += (_, _) => State.Ledger.Undo(State.LiveSession?.Memory);
 
-        _redoBtn = new Button { Height = 30 };
+        _redoBtn = new Button { Height = 32, Classes = { "ghost" } };
         _redoBtn.Click += (_, _) => State.Ledger.Redo(State.LiveSession?.Memory);
 
-        _saveBtn = new Button { Height = 30, Classes = { "accent" } };
+        _saveBtn = new Button { Height = 32, Classes = { "accent" } };
         _saveBtn.Click += (_, _) =>
         {
             int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
@@ -256,9 +252,9 @@ public sealed class MainShellWindow : Window
             State.NotifyToast(msg);
         };
 
-        var langBtn = new Button { Height = 30, MinWidth = 44 };
-        var themeBtn = new Button { Height = 30, MinWidth = 56 };
-        var graphicsBtn = new Button { Height = 30 };
+        var langBtn = new Button { Height = 32, MinWidth = 42, Classes = { "ghost" } };
+        var themeBtn = new Button { Height = 32, MinWidth = 52, Classes = { "ghost" } };
+        var graphicsBtn = new Button { Height = 32, Classes = { "ghost" } };
 
         langBtn.Click += (_, _) =>
         {
@@ -311,24 +307,33 @@ public sealed class MainShellWindow : Window
                 $"Đã liên kết thư mục Ảnh/Logo FM ({MediaAssetResolver.SummaryText(true)})."));
         };
 
-        var helpBtn = new Button { Content = "?", Height = 30, Width = 32, Padding = new Thickness(0) };
+        var helpBtn = new Button { Content = "?", Height = 32, Width = 32, Padding = new Thickness(0), Classes = { "ghost" } };
         helpBtn.Click += async (_, _) => await OpenHelpShortcutsAsync();
+
+        var topDivider = new Border
+        {
+            Width = 1,
+            Height = 18,
+            Background = OriginTheme.BorderSubtle,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0),
+        };
 
         var topBar = new Border
         {
             Background = OriginTheme.SurfaceBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(12, 8),
+            Padding = new Thickness(20, 10),
             Child = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-                ColumnSpacing = 12,
+                ColumnSpacing = 16,
                 Children =
                 {
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { brandBadge, loadLiveBtn, loadSandboxBtn } },
                     SetCol(searchBtn, 1),
-                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _undoBtn, _redoBtn, _saveBtn, graphicsBtn, langBtn, themeBtn, helpBtn } }, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _undoBtn, _redoBtn, _saveBtn, topDivider, graphicsBtn, langBtn, themeBtn, helpBtn } }, 2),
                 },
             },
         };
@@ -343,7 +348,7 @@ public sealed class MainShellWindow : Window
 
         var rail = new Border
         {
-            Width = 216,
+            Width = 232,
             Background = OriginTheme.RailBg,
             BorderBrush = OriginTheme.BorderSubtle,
             BorderThickness = new Thickness(0, 0, 1, 0),
@@ -412,11 +417,11 @@ public sealed class MainShellWindow : Window
         void AddSectionHeader(string en, string vi) => _railPanel.Children.Add(new TextBlock
         {
             Text = Loc.T(en, vi).ToUpperInvariant(),
-            FontSize = 10,
+            FontSize = 10.5,
             FontWeight = FontWeight.Bold,
             Foreground = OriginTheme.TextMuted,
             LetterSpacing = 0.8,
-            Margin = new Thickness(8, 10, 8, 2),
+            Margin = new Thickness(10, 14, 8, 4),
         });
 
         void AddNav(string en, string vi, int idx, string glyphPath)
@@ -441,12 +446,12 @@ public sealed class MainShellWindow : Window
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
-                    Spacing = 9,
+                    Spacing = 10,
                     Children = { strip, icon, text },
                 },
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
-                Height = 36,
+                Height = 40,
                 Classes = { "nav-btn" },
                 Tag = idx,
             };
@@ -508,15 +513,15 @@ public sealed class MainShellWindow : Window
         if (_modeDot is not null)
             _modeDot.Fill = isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan;
 
-        _railFooterCard.Background = OriginTheme.CardElevatedBg;
+        _railFooterCard.Background = OriginTheme.CardBg;
         _railFooterCard.BorderBrush = OriginTheme.BorderSubtle;
         _railFooterCard.BorderThickness = new Thickness(1);
-        _railFooterCard.CornerRadius = new CornerRadius(8);
-        _railFooterCard.Padding = new Thickness(10, 9);
+        _railFooterCard.CornerRadius = new CornerRadius(10);
+        _railFooterCard.Padding = new Thickness(12, 11);
 
-        var clubHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        var clubHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
         if (club is not null)
-            clubHeader.Children.Add(new ClubCrestControl(club, 32));
+            clubHeader.Children.Add(new ClubCrestControl(club, 36));
         clubHeader.Children.Add(SetCol(new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -698,7 +703,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v2.2", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.0", new StackPanel
         {
             Spacing = 6,
             Children =

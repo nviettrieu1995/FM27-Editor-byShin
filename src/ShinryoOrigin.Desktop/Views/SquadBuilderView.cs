@@ -35,7 +35,7 @@ public sealed class SquadBuilderView : UserControl
     readonly Button _clearPinsBtn = new() { Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly ContentControl _leftClubBriefHost = new();
     readonly TextBlock _pinCountHint = new() { FontSize = 11, Foreground = OriginTheme.TextMuted };
-    readonly TacticalPitchControl _pitch = new(400);
+    readonly TacticalPitchControl _pitch = new(420);
     readonly ListBox _candidatesList = new() { MinHeight = 320, MaxHeight = 460 };
     readonly TextBlock _summaryHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald };
     readonly TextBlock _slotRoleHeader = new() { FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary };
@@ -201,7 +201,7 @@ public sealed class SquadBuilderView : UserControl
         _candidatesList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<CandidateRankItem>((item, _) =>
         {
             if (item is null) return new TextBlock();
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,96,52,44,44,40"), ColumnSpacing = 7 };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,80,46,42,36,34"), ColumnSpacing = 6 };
             row.Children.Add(new PlayerPortraitControl(item.Player, OriginTheme.ScoreBrush(item.Score), 30, showPositionBadge: false));
             var infoStack = new StackPanel
             {
@@ -252,8 +252,8 @@ public sealed class SquadBuilderView : UserControl
 
         _mainGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("245,1.05*,1.25*"),
-            ColumnSpacing = 12,
+            ColumnDefinitions = new ColumnDefinitions("240,1*,1.35*"),
+            ColumnSpacing = OriginTheme.GridGutter,
         };
 
         _mainGrid.Children.Add(OriginTheme.Card(Loc.T("Squad Setup", "Thiết lập đội hình"), leftConfig));
@@ -300,8 +300,8 @@ public sealed class SquadBuilderView : UserControl
             Padding = new Thickness(12, 5, 22, 5),
             Child = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("34,*,96,52,44,44,40"),
-                ColumnSpacing = 7,
+                ColumnDefinitions = new ColumnDefinitions("34,*,80,46,42,36,34"),
+                ColumnSpacing = 6,
                 Children =
                 {
                     new Border(),
@@ -372,20 +372,14 @@ public sealed class SquadBuilderView : UserControl
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(14),
-                Spacing = 12,
+                Margin = OriginTheme.PageMargin,
+                Spacing = OriginTheme.SectionSpacing,
                 Children =
                 {
-                    new Grid
-                    {
-                        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                        ColumnSpacing = 10,
-                        Children =
-                        {
-                            new TextBlock { Text = Loc.T("Squad Builder · 98 FM27 Roles & Candidate Evaluation", "Xếp đội hình · 98 Vai trò FM27 & So sánh ứng viên"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
-                            SetColSimple(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _modePitchBtn, _modeDepthBtn } }, 1),
-                        },
-                    },
+                    OriginTheme.PageHeader(
+                        Loc.T("Squad Builder · 98 FM27 Roles & Candidate Evaluation", "Xếp đội hình · 98 Vai trò FM27 & So sánh ứng viên"),
+                        null,
+                        new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _modePitchBtn, _modeDepthBtn } }),
                     _mainGrid,
                     _depthMatrixHost,
                 },

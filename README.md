@@ -18,5 +18,5 @@
 ```powershell
 dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release
-.\scripts\build-release.ps1 -Version 2.2.0
+.\scripts\build-release.ps1 -Version 3.0.0
 ```

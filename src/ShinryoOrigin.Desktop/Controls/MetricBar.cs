@@ -46,13 +46,13 @@ public sealed class MetricBar : Control
         var g = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions($"{labelWidth},*,Auto"),
-            ColumnSpacing = 10,
-            MinHeight = 22,
+            ColumnSpacing = 12,
+            MinHeight = 26,
         };
         var lbl = new TextBlock
         {
             Text = label,
-            FontSize = 12.5,
+            FontSize = 13,
             Foreground = OriginTheme.TextSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -61,11 +61,11 @@ public sealed class MetricBar : Control
         var valTxt = new TextBlock
         {
             Text = rightText ?? $"{value:0.0}",
-            FontSize = 12.5,
+            FontSize = 13,
             FontWeight = FontWeight.SemiBold,
             Foreground = barBrush ?? OriginTheme.TextPrimary,
             VerticalAlignment = VerticalAlignment.Center,
-            MinWidth = 42,
+            MinWidth = 46,
             TextAlignment = TextAlignment.Right,
         };
         g.Children.Add(lbl);

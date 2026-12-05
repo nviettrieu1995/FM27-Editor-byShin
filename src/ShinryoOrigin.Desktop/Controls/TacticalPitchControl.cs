@@ -50,10 +50,10 @@ public sealed class TacticalPitchControl : Border
         _overlay.Children.Clear();
         if (_lastPicks.Count == 0 || w < 80 || h < 80) return;
 
-        bool compact = h < 395 || w < 340;
-        double circleSize = compact ? 22 : 30;
-        double tokenW = compact ? Math.Clamp(w * 0.24, 62, 74) : 90;
-        double tokenH = compact ? 54 : 66;
+        bool compact = h < 345 || w < 340;
+        double circleSize = compact ? 22 : 28;
+        double tokenW = compact ? Math.Clamp(w * 0.24, 62, 74) : 88;
+        double tokenH = compact ? 54 : 62;
 
         var placed = new List<(SlotAssignment Pick, double Left, double Top)>(_lastPicks.Count);
         foreach (var pick in _lastPicks)

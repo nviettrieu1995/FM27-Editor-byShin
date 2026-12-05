@@ -45,7 +45,7 @@ public sealed class PlayersBrowserView : UserControl
         CanUserResizeColumns = true,
         CanUserSortColumns = true,
         SelectionMode = DataGridSelectionMode.Extended,
-        RowHeight = 28,
+        RowHeight = 36,
         BorderThickness = new Thickness(0),
     };
 
@@ -92,15 +92,15 @@ public sealed class PlayersBrowserView : UserControl
                 },
             });
 
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 148 });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(86) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(68) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(112) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc tịch"), Binding = new Binding(nameof(PlayerRowVm.Nation)), Width = new DataGridLength(118) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding(nameof(PlayerRowVm.Ca)), Width = new DataGridLength(60) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding(nameof(PlayerRowVm.Pa)), Width = new DataGridLength(60) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding(nameof(PlayerRowVm.ValueText)), Width = new DataGridLength(90) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Wage/wk", "Lương/tuần"), Binding = new Binding(nameof(PlayerRowVm.WageText)), Width = new DataGridLength(108) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding(nameof(PlayerRowVm.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 136 });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pos", "Vị trí"), Binding = new Binding(nameof(PlayerRowVm.Pos)), Width = new DataGridLength(68) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Age", "Tuổi"), Binding = new Binding(nameof(PlayerRowVm.Age)), Width = new DataGridLength(54) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding(nameof(PlayerRowVm.Club)), Width = new DataGridLength(98) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc tịch"), Binding = new Binding(nameof(PlayerRowVm.Nation)), Width = new DataGridLength(98) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = "CA", Binding = new Binding(nameof(PlayerRowVm.Ca)), Width = new DataGridLength(52) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding(nameof(PlayerRowVm.Pa)), Width = new DataGridLength(52) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Value", "Giá"), Binding = new Binding(nameof(PlayerRowVm.ValueText)), Width = new DataGridLength(78) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Wage/wk", "Lương/tuần"), Binding = new Binding(nameof(PlayerRowVm.WageText)), Width = new DataGridLength(96) });
 
         _grid.SelectionChanged += (_, _) =>
         {
@@ -227,8 +227,8 @@ public sealed class PlayersBrowserView : UserControl
 
         var masterDetail = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,312"),
-            ColumnSpacing = 12,
+            ColumnDefinitions = new ColumnDefinitions("*,336"),
+            ColumnSpacing = OriginTheme.GridGutter,
             Children =
             {
                 OriginTheme.Card(Loc.T("Players (select to inspect · double-click to edit)", "Danh sách cầu thủ (chọn xem nhanh · nhấp đúp mở hồ sơ)"), _grid),
@@ -238,12 +238,12 @@ public sealed class PlayersBrowserView : UserControl
 
         Content = new Grid
         {
-            Margin = new Thickness(14),
+            Margin = OriginTheme.PageMargin,
             RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"),
-            RowSpacing = 8,
+            RowSpacing = 12,
             Children =
             {
-                new TextBlock { Text = Loc.T("Players Database & Mass Edit", "Danh sách cầu thủ & Chỉnh sửa hàng loạt"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                OriginTheme.PageHeader(Loc.T("Players Database & Mass Edit", "Danh sách cầu thủ & Chỉnh sửa hàng loạt")),
                 SetRow(barRow1, 1),
                 SetRow(barRow2, 2),
                 SetRow(masterDetail, 3),
@@ -1042,8 +1042,8 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(14),
-                Spacing = 10,
+                Margin = OriginTheme.PageMargin,
+                Spacing = OriginTheme.SectionSpacing,
                 Children =
                 {
                     OriginTheme.HeroCard(Loc.T("Player Profile & Attribute Editor", "Hồ sơ cầu thủ & Chỉnh sửa trực tiếp"), heroGrid, playerAccent),

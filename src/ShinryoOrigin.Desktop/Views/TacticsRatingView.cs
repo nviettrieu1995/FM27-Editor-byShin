@@ -35,9 +35,10 @@ public sealed class TacticsRatingView : UserControl
 
     readonly TabControl _tabs = new();
     readonly Border _setupBar = new();
-    readonly Button _toggleSetupBtn = new() { Height = 28 };
-    readonly Button _vaultToggleBtn = new() { Height = 28 };
-    readonly Button _exportDossierBtn = new() { Height = 28 };
+    readonly StackPanel _optionsStrip = new() { Orientation = Orientation.Horizontal, Spacing = 10, IsVisible = false };
+    readonly Button _toggleSetupBtn = new() { Height = 30, Classes = { "ghost" } };
+    readonly Button _vaultToggleBtn = new() { Height = 28, Classes = { "ghost" } };
+    readonly Button _exportDossierBtn = new() { Height = 30 };
     readonly Border _vaultHost = new() { IsVisible = false };
 
     ClubEntity? _lastClub;
@@ -80,7 +81,7 @@ public sealed class TacticsRatingView : UserControl
         Loc.Bind(() =>
         {
             _optRoleCheck.Content = Loc.T("Optimize role per slot", "Tối ưu vai trò từng vị trí");
-            _toggleSetupBtn.Content = _setupBar.IsVisible ? Loc.T("Hide setup", "Ẩn thiết lập") : Loc.T("Show setup", "Hiện thiết lập");
+            _toggleSetupBtn.Content = _optionsStrip.IsVisible ? Loc.T("Hide options", "Ẩn tùy chọn") : Loc.T("Setup", "Thiết lập");
             _vaultToggleBtn.Content = Loc.T("Offline Tactic Vault", "Thư viện chiến thuật nội bộ");
             _exportDossierBtn.Content = Loc.T("Export Dossier (.md)", "Xuất báo cáo (.md)");
         });
@@ -95,13 +96,14 @@ public sealed class TacticsRatingView : UserControl
         _oppFormationBox.SelectionChanged += (_, _) => { if (!_suppress) RefreshAll(); };
         _oppPresetBox.SelectionChanged += (_, _) => { if (!_suppress) RefreshAll(); };
 
-        var loadFmfBtn = new Button { Content = Loc.T("Load .fmf…", "Nạp .fmf…"), Height = 26 };
+        var loadFmfBtn = new Button { Content = Loc.T("Load .fmf…", "Nạp .fmf…"), Height = 28, Classes = { "ghost" } };
         loadFmfBtn.Click += async (_, _) => await LoadFmfAsync();
 
         var myStrip = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 _myCrestHost,
@@ -113,6 +115,7 @@ public sealed class TacticsRatingView : UserControl
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
             Children =
             {
@@ -122,7 +125,7 @@ public sealed class TacticsRatingView : UserControl
             },
         };
 
-        var matchupRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), ColumnSpacing = 12 };
+        var matchupRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), ColumnSpacing = 12, MinHeight = 36 };
         matchupRow.Children.Add(myStrip);
         var vsTxt = OriginTheme.Pill("VS", OriginTheme.TextSecondary, 10.5);
         vsTxt.Margin = new Thickness(4, 0);
@@ -131,39 +134,27 @@ public sealed class TacticsRatingView : UserControl
         Grid.SetColumn(oppStrip, 2);
         matchupRow.Children.Add(oppStrip);
 
-        _vaultToggleBtn.Height = 26;
-        var toolsRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
-        toolsRow.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            Children = { _optRoleCheck, loadFmfBtn, _vaultToggleBtn },
-        });
-        toolsRow.Children.Add(SetCol(new TextBlock
-        {
-            Text = Loc.T("Benchmarks phases, lines, and League Efficiency scatter plot.", "Đối chiếu chỉ số các tuyến và biểu đồ Data Hub toàn giải."),
-            FontSize = 11,
-            Foreground = OriginTheme.TextMuted,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        }, 1));
+        _optionsStrip.Children.Add(_optRoleCheck);
+        _optionsStrip.Children.Add(loadFmfBtn);
+        _optionsStrip.Children.Add(_vaultToggleBtn);
+        _optionsStrip.Margin = new Thickness(0, 6, 0, 0);
 
         _setupBar.Background = OriginTheme.CardBg;
         _setupBar.BorderBrush = OriginTheme.BorderSubtle;
         _setupBar.BorderThickness = new Thickness(1);
-        _setupBar.CornerRadius = new CornerRadius(9);
-        _setupBar.Padding = new Thickness(11, 8);
+        _setupBar.CornerRadius = new CornerRadius(10);
+        _setupBar.Padding = new Thickness(14, 7);
+        _setupBar.BoxShadow = OriginTheme.CardShadow();
         _setupBar.Child = new StackPanel
         {
-            Spacing = 6,
-            Children = { matchupRow, OriginTheme.SectionDivider(), toolsRow },
+            Spacing = 2,
+            Children = { matchupRow, _optionsStrip },
         };
 
         _toggleSetupBtn.Click += (_, _) =>
         {
-            _setupBar.IsVisible = !_setupBar.IsVisible;
-            _toggleSetupBtn.Content = _setupBar.IsVisible ? Loc.T("Hide setup", "Ẩn thiết lập") : Loc.T("Show setup", "Hiện thiết lập");
+            _optionsStrip.IsVisible = !_optionsStrip.IsVisible;
+            _toggleSetupBtn.Content = _optionsStrip.IsVisible ? Loc.T("Hide options", "Ẩn tùy chọn") : Loc.T("Setup", "Thiết lập");
         };
 
         _vaultToggleBtn.Click += (_, _) =>
@@ -178,28 +169,20 @@ public sealed class TacticsRatingView : UserControl
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            Children = { _exportDossierBtn, _toggleSetupBtn },
+            Children = { _toggleSetupBtn, _exportDossierBtn },
         };
 
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        header.Children.Add(new StackPanel
-        {
-            Spacing = 1,
-            Children =
-            {
-                new TextBlock { Text = Loc.T("Tactics Rating & FM27 Data Hub", "Đánh giá chiến thuật & Data Hub FM27"), FontSize = 17, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
-                new TextBlock { Text = Loc.T("10 FM27 presets · 7 mentalities · 98 roles · 4-phase & 23 instructions · Data Hub visuals", "Đủ 10 lối đá FM27 · 7 tâm lý · 98 vai trò · Phân tích 4 giai đoạn & 23 chỉ đạo · Data Hub"), FontSize = 11.5, Foreground = OriginTheme.TextMuted },
-            },
-        });
-        Grid.SetColumn(headerActions, 1);
-        header.Children.Add(headerActions);
+        var header = OriginTheme.PageHeader(
+            Loc.T("Tactics Rating & FM27 Data Hub", "Đánh giá chiến thuật & Data Hub FM27"),
+            Loc.T("10 FM27 presets · 7 mentalities · 98 roles · 4-phase & 23 instructions · Data Hub visuals", "Đủ 10 lối đá FM27 · 7 tâm lý · 98 vai trò · Phân tích 4 giai đoạn & 23 chỉ đạo · Data Hub"),
+            headerActions);
 
         Content = new ScrollViewer
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(12, 10),
-                Spacing = 8,
+                Margin = OriginTheme.PageMargin,
+                Spacing = 14,
                 Children = { header, _setupBar, _vaultHost, _tabs },
             },
         };
@@ -263,48 +246,104 @@ public sealed class TacticsRatingView : UserControl
 
     Control BuildOverviewTab(ClubEntity myClub, ClubEntity? oppClub, TacticalReviewSummary mySum, TacticalReviewSummary oppSum, DataHubLeagueReport hub, bool vi)
     {
-        // Row 1: Score card + Key Takeaways | My vs Opponent | Pitch & Roles | Role Fit List
-        var scoreHead = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
-        scoreHead.Children.Add(new ClubCrestControl(myClub, 42));
-        scoreHead.Children.Add(SetCol(new StackPanel
+        // Zone A1: Unified Tactical Hero Card (Club crest + Giant overall + 3-line summary)
+        var heroIdentity = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        heroIdentity.Children.Add(new ClubCrestControl(myClub, 46));
+        heroIdentity.Children.Add(SetCol(new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
             Spacing = 2,
             Children =
             {
-                new TextBlock { Text = myClub.Name, FontSize = 15, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = $"{mySum.FormationName} · {TacticalPresets.NameOf(mySum.Preset, vi)}", FontSize = 11.5, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
-            },
-        }, 1));
-
-        var scoreBlock = new StackPanel
-        {
-            Spacing = 6,
-            Children =
-            {
-                scoreHead,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 10,
-                    Children =
-                    {
-                        new TextBlock { Text = $"{mySum.OverallScore:0.0}", FontSize = 32, FontWeight = FontWeight.Black, Foreground = OriginTheme.ScoreBrush(mySum.OverallScore) },
-                        OriginTheme.GradeBadge(mySum.Grade, 15),
-                    },
-                },
+                new TextBlock { Text = myClub.Name, FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = $"{mySum.FormationName} · {TacticalPresets.NameOf(mySum.Preset, vi)}", FontSize = 12.5, Foreground = OriginTheme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis },
                 new TextBlock
                 {
-                    Text = oppClub is null ? $"{TacticalPresets.NameOf(mySum.Preset, vi)}" : $"{myClub.ShortName} {mySum.OverallScore:0.0} — {oppSum.OverallScore:0.0} {oppClub.ShortName}",
-                    FontSize = 11.5,
+                    Text = oppClub is null ? $"{TacticalPresets.MentalityName(mySum.Mentality, vi)}" : $"{myClub.ShortName} {mySum.OverallScore:0.0} — {oppSum.OverallScore:0.0} {oppClub.ShortName}",
+                    FontSize = 12,
                     FontWeight = FontWeight.SemiBold,
                     Foreground = OriginTheme.AccentCyan,
                 },
             },
-        };
+        }, 1));
+        heroIdentity.Children.Add(SetCol(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = $"{mySum.OverallScore:0.0}", FontSize = 34, FontWeight = FontWeight.Black, Foreground = OriginTheme.ScoreBrush(mySum.OverallScore), VerticalAlignment = VerticalAlignment.Center },
+                OriginTheme.GradeBadge(mySum.Grade, 15),
+            },
+        }, 2));
 
-        var takeaways = new StackPanel { Spacing = 5 };
-        foreach (var note in (vi ? mySum.KeyTakeawaysVi : mySum.KeyTakeawaysEn))
+        var lineFooter = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 10 };
+        Control MiniLineStat(string lbl, double val) => new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(10, 6),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                Children =
+                {
+                    new TextBlock { Text = lbl, FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                    SetCol(new TextBlock { Text = $"{val:0.0}", FontSize = 14, FontWeight = FontWeight.Bold, Foreground = OriginTheme.ScoreBrush(val), VerticalAlignment = VerticalAlignment.Center }, 1),
+                },
+            },
+        };
+        lineFooter.Children.Add(MiniLineStat(Loc.T("Attack", "Tấn công"), mySum.AttackScore));
+        lineFooter.Children.Add(SetCol(MiniLineStat(Loc.T("Midfield", "Tuyến giữa"), mySum.MidfieldScore), 1));
+        lineFooter.Children.Add(SetCol(MiniLineStat(Loc.T("Defence", "Phòng ngự"), mySum.DefenceScore), 2));
+
+        var heroCard = OriginTheme.HeroCard(
+            Loc.T("Overall Tactical Rating", "Tổng quan chiến thuật"),
+            new StackPanel { Spacing = 8, Children = { heroIdentity, OriginTheme.SectionDivider(), lineFooter } },
+            OriginTheme.AccentCyan);
+
+        // Zone A2: Interactive Portrait Pitch (>= 365px tall so all 11 portraits fit cleanly above the fold!)
+        var pitch = new TacticalPitchControl(370);
+        pitch.RenderAssignments(mySum.Picks, -1, idx =>
+        {
+            if (idx >= 0 && idx < mySum.Picks.Count && mySum.Picks[idx].Starter is { } st)
+                _openPlayer?.Invoke(st);
+        }, true);
+        var pitchCard = OriginTheme.Card($"{Loc.T("Formation & Roles", "Đội hình & Vai trò")} ({mySum.FormationName})", pitch);
+
+        var leftZone = new StackPanel { Spacing = OriginTheme.SectionSpacing, Children = { heroCard, pitchCard } };
+
+        // Zone B1: Calm 6-Metric Matchup Duel Card
+        var cmpStack = new StackPanel { Spacing = 12 };
+        void AddCmpRow(string label, double lVal, double rVal)
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("135,50,*,50"), ColumnSpacing = 10, MinHeight = 28 };
+            g.Children.Add(new TextBlock { Text = label, FontSize = 13, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
+            var lv = new TextBlock { Text = $"{lVal:0.0}", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(lv, 1); g.Children.Add(lv);
+            var bar = new DuelBar(lVal, rVal, 15);
+            Grid.SetColumn(bar, 2); g.Children.Add(bar);
+            var rv = new TextBlock { Text = $"{rVal:0.0}", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(rv, 3); g.Children.Add(rv);
+            cmpStack.Children.Add(g);
+        }
+        double xiAvgMy = (mySum.XiTechnicalAvg + mySum.XiMentalAvg + mySum.XiPhysicalAvg) / 3.0;
+        double xiAvgOpp = (oppSum.XiTechnicalAvg + oppSum.XiMentalAvg + oppSum.XiPhysicalAvg) / 3.0;
+        AddCmpRow(Loc.T("Attack", "Tấn công"), mySum.AttackScore, oppSum.AttackScore);
+        AddCmpRow(Loc.T("Midfield", "Tuyến giữa"), mySum.MidfieldScore, oppSum.MidfieldScore);
+        AddCmpRow(Loc.T("Defence", "Phòng ngự"), mySum.DefenceScore, oppSum.DefenceScore);
+        AddCmpRow(Loc.T("Style Fit", "Hợp lối đá"), mySum.StyleFitScore, oppSum.StyleFitScore);
+        AddCmpRow(Loc.T("Bench Depth", "Chiều sâu"), mySum.BenchDepthScore, oppSum.BenchDepthScore);
+        AddCmpRow(Loc.T("XI Avg (1–20)", "TB Đội hình (1–20)"), xiAvgMy, xiAvgOpp);
+
+        var cmpCard = OriginTheme.Card($"{myClub.Name} vs {oppClub?.Name ?? Loc.T("Benchmark", "Chuẩn giải")}", cmpStack);
+
+        // Zone B2: Max 4 crisp Key Takeaways
+        var takeaways = new StackPanel { Spacing = 10 };
+        foreach (var note in (vi ? mySum.KeyTakeawaysVi : mySum.KeyTakeawaysEn).Take(4))
         {
             bool isRisk = note.Contains("Weakest", StringComparison.OrdinalIgnoreCase)
                        || note.Contains("reinforce", StringComparison.OrdinalIgnoreCase)
@@ -318,51 +357,48 @@ public sealed class TacticsRatingView : UserControl
                                        || note.Contains("fit", StringComparison.OrdinalIgnoreCase));
             IBrush color = isRisk ? OriginTheme.AccentAmber : (isStrength ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan);
             string glyph = isRisk ? "▲" : "✓";
-            takeaways.Children.Add(new TextBlock { Text = $"{glyph} {note}", FontSize = 12, Foreground = color, TextWrapping = TextWrapping.Wrap });
+            takeaways.Children.Add(new TextBlock { Text = $"{glyph} {note}", FontSize = 13, Foreground = color, TextWrapping = TextWrapping.Wrap });
         }
+        var takeawayCard = OriginTheme.Card(Loc.T("Key Takeaways", "Nhận định chính"), takeaways);
 
-        var leftCol = new StackPanel { Spacing = 8, Children = { OriginTheme.HeroCard(Loc.T("Overall Rating", "Điểm chiến thuật"), scoreBlock, OriginTheme.AccentCyan), OriginTheme.Card(Loc.T("Key Takeaways", "Nhận định chính"), takeaways) } };
+        var rightZone = new StackPanel { Spacing = OriginTheme.SectionSpacing, Children = { cmpCard, takeawayCard } };
 
-        var cmpStack = new StackPanel { Spacing = 8 };
-        void AddCmpRow(string label, double lVal, double rVal, string? rightOverride = null)
+        var aboveFold = new Grid
         {
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("125,46,*,46"), ColumnSpacing = 8 };
-            g.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
-            var lv = new TextBlock { Text = $"{lVal:0.0}", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentCyan, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(lv, 1); g.Children.Add(lv);
-            var bar = new DuelBar(lVal, rVal, 15);
-            Grid.SetColumn(bar, 2); g.Children.Add(bar);
-            var rv = new TextBlock { Text = rightOverride ?? $"{rVal:0.0}", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = OriginTheme.AccentAmber, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(rv, 3); g.Children.Add(rv);
-            cmpStack.Children.Add(g);
-        }
-        AddCmpRow(Loc.T("Attack", "Tấn công"), mySum.AttackScore, oppSum.AttackScore);
-        AddCmpRow(Loc.T("Midfield", "Tuyến giữa"), mySum.MidfieldScore, oppSum.MidfieldScore);
-        AddCmpRow(Loc.T("Defence", "Phòng ngự"), mySum.DefenceScore, oppSum.DefenceScore);
-        AddCmpRow(Loc.T("Style Fit", "Hợp lối đá"), mySum.StyleFitScore, oppSum.StyleFitScore);
-        AddCmpRow(Loc.T("Bench Depth", "Chiều sâu"), mySum.BenchDepthScore, oppSum.BenchDepthScore);
-        AddCmpRow(Loc.T("XI Technical", "Kỹ thuật XI"), mySum.XiTechnicalAvg, oppSum.XiTechnicalAvg);
-        AddCmpRow(Loc.T("XI Mental", "Tinh thần XI"), mySum.XiMentalAvg, oppSum.XiMentalAvg);
-        AddCmpRow(Loc.T("XI Physical", "Thể chất XI"), mySum.XiPhysicalAvg, oppSum.XiPhysicalAvg);
+            ColumnDefinitions = new ColumnDefinitions("1.18*,1*"),
+            ColumnSpacing = OriginTheme.GridGutter,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        aboveFold.Children.Add(leftZone);
+        Grid.SetColumn(rightZone, 1);
+        aboveFold.Children.Add(rightZone);
 
-        var cmpCard = OriginTheme.Card($"{myClub.Name} vs {oppClub?.Name ?? Loc.T("Benchmark", "Chuẩn giải")}", cmpStack);
-
-        var pitch = new TacticalPitchControl(325);
-        pitch.RenderAssignments(mySum.Picks, -1, null, true);
-        var pitchCard = OriginTheme.Card($"{Loc.T("Formation & Roles", "Đội hình & Vai trò")} ({mySum.FormationName})", pitch);
-
-        var roleFitStack = new StackPanel { Spacing = 2 };
+        // Below the Fold: Left = Role Suitability Ranking with portraits; Right = Unified Radar + League Benchmark
+        var roleFitStack = new StackPanel { Spacing = 4 };
         foreach (var pick in mySum.Picks.OrderByDescending(x => x.StarterScore))
         {
             string lbl = pick.Starter is null ? pick.Role.ShortLabel : $"{pick.Starter.LastName} · {pick.Role.ShortLabel}";
             var metricRow = MetricBar.Row(lbl, pick.StarterScore, $"{pick.StarterScore:0}", 100, labelWidth: 165);
+            Control innerRow = pick.Starter is { } starterP
+                ? new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                    ColumnSpacing = 8,
+                    Children =
+                    {
+                        new PlayerPortraitControl(starterP, OriginTheme.ScoreBrush(pick.StarterScore), 22, showPositionBadge: false),
+                        SetCol(metricRow, 1),
+                    },
+                }
+                : metricRow;
+
             if (pick.Starter is { } st && _openPlayer is not null)
             {
                 var fitBtn = new Button
                 {
-                    Content = metricRow,
+                    Content = innerRow,
                     Classes = { "nav-btn" },
-                    Padding = new Thickness(4, 2),
+                    Padding = new Thickness(6, 4),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
@@ -372,23 +408,11 @@ public sealed class TacticsRatingView : UserControl
             }
             else
             {
-                roleFitStack.Children.Add(metricRow);
+                roleFitStack.Children.Add(innerRow);
             }
         }
         var fitCard = OriginTheme.Card(Loc.T("Role Suitability (High to Low)", "Độ hợp vai trò (cao xuống thấp)"), roleFitStack);
 
-        var topRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("0.9*,1.1*,1.05*,1.1*"),
-            ColumnSpacing = 10,
-            Margin = new Thickness(0, 6, 0, 0),
-        };
-        topRow.Children.Add(leftCol);
-        Grid.SetColumn(cmpCard, 1); topRow.Children.Add(cmpCard);
-        Grid.SetColumn(pitchCard, 2); topRow.Children.Add(pitchCard);
-        Grid.SetColumn(fitCard, 3); topRow.Children.Add(fitCard);
-
-        // Row 2: 5-Axis Tactical Radar + League Rank Comparison
         var radar5 = new HexRadarChart
         {
             Axes = [Loc.T("Attack", "Tấn công"), Loc.T("Midfield", "Tuyến giữa"), Loc.T("Depth", "Chiều sâu"), Loc.T("Style", "Hợp lối đá"), Loc.T("Defence", "Phòng ngự")],
@@ -399,12 +423,12 @@ public sealed class TacticsRatingView : UserControl
             MaxScale = 100,
             PrimaryColor = Color.Parse("#38BDF8"),
             SecondaryColor = Color.Parse("#F59E0B"),
-            MinHeight = 185,
+            MinHeight = 205,
         };
 
-        var leagueRankStack = new StackPanel { Spacing = 8 };
+        var leagueRankStack = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
         int myRank = Math.Max(1, hub.ScatterClubs.ToList().FindIndex(c => c.ClubId == myClub.Id) + 1);
-        leagueRankStack.Children.Add(new TextBlock { Text = $"{hub.LeagueName} · {hub.ClubCount} {Loc.T("clubs", "CLB")}", FontSize = 12, Foreground = OriginTheme.TextMuted });
+        leagueRankStack.Children.Add(new TextBlock { Text = $"{hub.LeagueName} · {hub.ClubCount} {Loc.T("clubs", "CLB")}", FontSize = 12.5, Foreground = OriginTheme.TextMuted });
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Overall Rank", "Hạng tổng thể"), mySum.OverallScore, $"{myRank}/{hub.ClubCount}", 100, OriginTheme.AccentEmerald, 145));
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Attack vs Avg", "Tấn công vs TB"), mySum.AttackScore, $"{mySum.AttackScore:0.0} / {hub.AvgAttackScore:0.0}", 100, OriginTheme.AccentCyan, 145));
         leagueRankStack.Children.Add(MetricBar.Row(Loc.T("Defence vs Avg", "Phòng ngự vs TB"), mySum.DefenceScore, $"{mySum.DefenceScore:0.0} / {hub.AvgDefenceScore:0.0}", 100, OriginTheme.AccentEmerald, 145));
@@ -422,17 +446,17 @@ public sealed class TacticsRatingView : UserControl
                 BorderBrush = c.IsTargetClub ? OriginTheme.AccentEmerald : OriginTheme.BorderSubtle,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(8, 4),
+                Padding = new Thickness(9, 5),
                 Child = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 6,
                     Children =
                     {
-                        new TextBlock { Text = $"#{rankIdx + 1}", FontSize = 11, FontWeight = FontWeight.Black, Foreground = rankAccent, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = $"#{rankIdx + 1}", FontSize = 11.5, FontWeight = FontWeight.Black, Foreground = rankAccent, VerticalAlignment = VerticalAlignment.Center },
                         new ClubCrestControl(c.ClubId, c.ClubName, c.ShortName, 18),
-                        new TextBlock { Text = c.ShortName.Length > 0 ? c.ShortName : c.ClubName, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
-                        new TextBlock { Text = $"{c.OverallScore:0.0}", FontSize = 11.5, FontWeight = FontWeight.Bold, Foreground = rankAccent, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = c.ShortName.Length > 0 ? c.ShortName : c.ClubName, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextPrimary, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = $"{c.OverallScore:0.0}", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = rankAccent, VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
             });
@@ -440,17 +464,26 @@ public sealed class TacticsRatingView : UserControl
         if (top3Clubs.Length > 0)
         {
             leagueRankStack.Children.Add(OriginTheme.SectionDivider());
-            leagueRankStack.Children.Add(new TextBlock { Text = Loc.T("LEAGUE TOP 3 LEADERS", "TOP 3 ĐỘI MẠNH NHẤT GIẢI"), FontSize = 9.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted, LetterSpacing = 0.6 });
+            leagueRankStack.Children.Add(new TextBlock { Text = Loc.T("LEAGUE TOP 3 LEADERS", "TOP 3 ĐỘI MẠNH NHẤT GIẢI"), FontSize = 10, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted, LetterSpacing = 0.6 });
             leagueRankStack.Children.Add(podiumWrap);
         }
 
-        var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,1.3*"), ColumnSpacing = 10 };
-        bottomRow.Children.Add(OriginTheme.Card(Loc.T("5-Axis Tactical Radar", "Radar năng lực chiến thuật"), radar5));
-        var rankCard = OriginTheme.Card(Loc.T("League Peers Benchmark", "So với các đội cùng giải"), leagueRankStack);
-        Grid.SetColumn(rankCard, 1);
-        bottomRow.Children.Add(rankCard);
+        var radarInner = new Grid { ColumnDefinitions = new ColumnDefinitions("0.95*,1.15*"), ColumnSpacing = 16 };
+        radarInner.Children.Add(radar5);
+        Grid.SetColumn(leagueRankStack, 1);
+        radarInner.Children.Add(leagueRankStack);
+        var radarBenchmarkCard = OriginTheme.Card(Loc.T("5-Axis Tactical Radar & League Benchmark", "Radar năng lực & Xếp hạng toàn giải"), radarInner);
 
-        return new StackPanel { Spacing = 10, Children = { topRow, bottomRow } };
+        var belowFold = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("1*,1.25*"),
+            ColumnSpacing = OriginTheme.GridGutter,
+        };
+        belowFold.Children.Add(fitCard);
+        Grid.SetColumn(radarBenchmarkCard, 1);
+        belowFold.Children.Add(radarBenchmarkCard);
+
+        return new StackPanel { Spacing = OriginTheme.SectionSpacing, Children = { aboveFold, belowFold } };
     }
 
     Control BuildHeadToHeadTab(ClubEntity myClub, ClubEntity? oppClub, TacticalReviewSummary mySum, TacticalReviewSummary oppSum, bool vi)
@@ -608,11 +641,11 @@ public sealed class TacticsRatingView : UserControl
         Grid.SetColumn(oppTile, 2);
         duelGrid.Children.Add(oppTile);
 
-        var split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.2*,*"), ColumnSpacing = 12 };
+        var split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.2*,*"), ColumnSpacing = OriginTheme.GridGutter };
         split.Children.Add(OriginTheme.Card($"{myClub.Name} ({mySum.FormationName}) vs {oppName} ({oppSum.FormationName})", list));
         var rightCol = new StackPanel
         {
-            Spacing = 10,
+            Spacing = OriginTheme.GridGutter,
             Children =
             {
                 OriginTheme.Card(Loc.T("5-Axis Matchup Overlay", "Biểu đồ đối chiếu 5 tuyến"), overlayRadar),
@@ -623,7 +656,7 @@ public sealed class TacticsRatingView : UserControl
         Grid.SetColumn(rightCol, 1);
         split.Children.Add(rightCol);
 
-        return new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 0), Children = { banner, split } };
+        return new StackPanel { Spacing = OriginTheme.SectionSpacing, Margin = new Thickness(0, 12, 0, 0), Children = { banner, split } };
     }
 
     Control BuildImprovementsTab(TacticalReviewSummary mySum, DeepTacticsAnalysisReport deep, bool vi)
@@ -725,7 +758,7 @@ public sealed class TacticsRatingView : UserControl
 
         var rightCol = new StackPanel
         {
-            Spacing = 10,
+            Spacing = OriginTheme.GridGutter,
             Children =
             {
                 OriginTheme.Card(Loc.T("Best-Fitting FM27 Presets", "Lối đá FM27 phù hợp nhất với đội"), presetBox),
@@ -733,7 +766,7 @@ public sealed class TacticsRatingView : UserControl
             },
         };
 
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("1.25*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("1.25*,*"), ColumnSpacing = OriginTheme.GridGutter, Margin = new Thickness(0, 12, 0, 0) };
         g.Children.Add(OriginTheme.Card(Loc.T("Lowest-Scoring Positions & Upgrades", "Vị trí điểm thấp & Phương án nâng cấp"), weakBox));
         Grid.SetColumn(rightCol, 1);
         g.Children.Add(rightCol);
@@ -902,8 +935,8 @@ public sealed class TacticsRatingView : UserControl
 
         return new StackPanel
         {
-            Spacing = 10,
-            Margin = new Thickness(0, 8, 0, 0),
+            Spacing = OriginTheme.SectionSpacing,
+            Margin = new Thickness(0, 12, 0, 0),
             Children =
             {
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { modeTacticsBtn, modeDataHubBtn, modePlayerBtn } },
@@ -1246,7 +1279,7 @@ public sealed class TacticsRatingView : UserControl
 
         return new StackPanel
         {
-            Spacing = 10,
+            Spacing = OriginTheme.SectionSpacing,
             Children =
             {
                 phaseGrid,
@@ -1360,7 +1393,7 @@ public sealed class TacticsRatingView : UserControl
             standoutsGrid.Children.Add(c);
         }
 
-        return new StackPanel { Spacing = 10, Children = { radarRow, scatterCard, standoutsGrid } };
+        return new StackPanel { Spacing = OriginTheme.SectionSpacing, Children = { radarRow, scatterCard, standoutsGrid } };
     }
 
     void BuildVaultPanel()

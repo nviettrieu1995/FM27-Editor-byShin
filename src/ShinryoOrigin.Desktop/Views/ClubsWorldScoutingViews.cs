@@ -58,14 +58,14 @@ public sealed class ClubsAndWorldView : UserControl
             if (_clubsList.SelectedItem is ClubEntity club) ShowClub(club);
         };
 
-        var clubsLeft = new StackPanel { Spacing = 8, Children = { _clubSearchBox, _clubsList } };
-        var clubsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), ColumnSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        var clubsLeft = new StackPanel { Spacing = 10, Children = { _clubSearchBox, _clubsList } };
+        var clubsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*"), ColumnSpacing = OriginTheme.GridGutter, Margin = new Thickness(0, 12, 0, 0) };
         clubsGrid.Children.Add(OriginTheme.Card(Loc.T("Clubs", "Câu lạc bộ"), clubsLeft));
         Grid.SetColumn(_clubDetail, 1);
         clubsGrid.Children.Add(_clubDetail);
 
-        var staffSearchBox = new TextBox { Watermark = Loc.T("Filter staff by name, role, or club…", "Lọc HLV/nhân sự theo tên, vai trò hoặc CLB…"), Width = 320, Height = 30, HorizontalAlignment = HorizontalAlignment.Left };
-        var staffGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 380, BorderThickness = new Thickness(0) };
+        var staffSearchBox = new TextBox { Watermark = Loc.T("Filter staff by name, role, or club…", "Lọc HLV/nhân sự theo tên, vai trò hoặc CLB…"), Width = 320, Height = 32, HorizontalAlignment = HorizontalAlignment.Left };
+        var staffGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 380, BorderThickness = new Thickness(0) };
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Name", "Họ tên"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 175 });
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("Role"), Width = new DataGridLength(135) });
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(135) });
@@ -73,20 +73,20 @@ public sealed class ClubsAndWorldView : UserControl
         staffGrid.Columns.Add(new DataGridTextColumn { Header = "PA", Binding = new Binding("Pa"), Width = new DataGridLength(60) });
         staffGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Pref Formation", "Sơ đồ ưa thích"), Binding = new Binding("Formation"), Width = new DataGridLength(125) });
 
-        var compGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
+        var compGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
         compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Competition", "Tên giải đấu"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 210 });
         compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(105) });
         compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Nation"), Width = new DataGridLength(195) });
         compGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Reputation", "Danh tiếng"), Binding = new Binding("Reputation"), Width = new DataGridLength(125) });
 
-        var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
+        var natGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
         natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Nation", "Quốc gia"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 200 });
         natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Code", "Mã"), Binding = new Binding("ShortName"), Width = new DataGridLength(95) });
         natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Youth Rating", "Chỉ số đào tạo trẻ"), Binding = new Binding("YouthRating"), Width = new DataGridLength(160) });
         natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Rank", "Hạng FIFA"), Binding = new Binding("FifaRanking"), Width = new DataGridLength(125) });
         natGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("FIFA Points", "Điểm FIFA"), Binding = new Binding("FifaPoints"), Width = new DataGridLength(130) });
 
-        var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 28, MinHeight = 360, BorderThickness = new Thickness(0) };
+        var stadGrid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true, RowHeight = 36, MinHeight = 360, BorderThickness = new Thickness(0) };
         stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Stadium", "Tên sân vận động"), Binding = new Binding("Name"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 220 });
         stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB chủ quản"), Binding = new Binding("Club"), Width = new DataGridLength(200) });
         stadGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Capacity", "Sức chứa"), Binding = new Binding("Capacity"), Width = new DataGridLength(135) });
@@ -348,11 +348,11 @@ public sealed class ClubsAndWorldView : UserControl
 
         Content = new StackPanel
         {
-            Margin = new Thickness(14),
-            Spacing = 10,
+            Margin = OriginTheme.PageMargin,
+            Spacing = 14,
             Children =
             {
-                new TextBlock { Text = Loc.T("Clubs, Staff & World Directory", "CLB, Ban huấn luyện & Dữ liệu thế giới"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                OriginTheme.PageHeader(Loc.T("Clubs, Staff & World Directory", "CLB, Ban huấn luyện & Dữ liệu thế giới")),
                 tabs,
             },
         };
@@ -523,7 +523,7 @@ public sealed class ScoutingHubView : UserControl
     readonly WorkspaceState _state;
     readonly Action<PlayerEntity> _openPlayer;
     readonly TabControl _tabs = new();
-    readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 10 };
+    readonly Grid _kpiStrip = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = OriginTheme.GridGutter };
     readonly PlayerSpotlightCard _spotlight = new();
     EventHandler<SelectionChangedEventArgs>? _tabChangedHandler;
 
@@ -540,8 +540,8 @@ public sealed class ScoutingHubView : UserControl
     {
         var masterDetail = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,312"),
-            ColumnSpacing = 12,
+            ColumnDefinitions = new ColumnDefinitions("*,336"),
+            ColumnSpacing = OriginTheme.GridGutter,
             Children =
             {
                 _tabs,
@@ -553,12 +553,12 @@ public sealed class ScoutingHubView : UserControl
 
         Content = new Grid
         {
-            Margin = new Thickness(14),
+            Margin = OriginTheme.PageMargin,
             RowDefinitions = new RowDefinitions("Auto,Auto,*"),
-            RowSpacing = 10,
+            RowSpacing = 14,
             Children =
             {
-                new TextBlock { Text = Loc.T("Scouting & Recruitment Hub", "Trung tâm Tuyển trạch & Shortlist"), FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                OriginTheme.PageHeader(Loc.T("Scouting & Recruitment Hub", "Trung tâm Tuyển trạch & Shortlist")),
                 _kpiStrip,
                 masterDetail,
             },
@@ -636,12 +636,12 @@ public sealed class ScoutingHubView : UserControl
 
         // Tab 3: Interactive 98-role Moneyball Radar
         var mbGrid = MakeGrid();
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(0.8, DataGridLengthUnitType.Star), MinWidth = 148 });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(106) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("RoleCode"), Width = new DataGridLength(80) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Score", "Điểm"), Binding = new Binding("RoleScore"), Width = new DataGridLength(74) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Asking €", "Giá €"), Binding = new Binding("Price"), Width = new DataGridLength(78) });
-        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding("Verdict"), Width = new DataGridLength(1.2, DataGridLengthUnitType.Star), MinWidth = 220 });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Player", "Cầu thủ"), Binding = new Binding("Name"), Width = new DataGridLength(0.85, DataGridLengthUnitType.Star), MinWidth = 140 });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Club", "CLB"), Binding = new Binding("Club"), Width = new DataGridLength(104) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Role", "Vai trò"), Binding = new Binding("RoleCode"), Width = new DataGridLength(78) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Score", "Điểm"), Binding = new Binding("RoleScore"), Width = new DataGridLength(72) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Asking €", "Giá €"), Binding = new Binding("Price"), Width = new DataGridLength(80) });
+        mbGrid.Columns.Add(new DataGridTextColumn { Header = Loc.T("Verdict", "Đánh giá"), Binding = new Binding("Verdict"), Width = new DataGridLength(1.15, DataGridLengthUnitType.Star), MinWidth = 215 });
 
         var posCombo = new ComboBox { ItemsSource = Enum.GetValues<PositionSlot>(), SelectedItem = PositionSlot.Striker, MinWidth = 155, Height = 30 };
         posCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
@@ -842,6 +842,6 @@ public sealed class ScoutingHubView : UserControl
     static DataGrid MakeGrid() => new()
     {
         IsReadOnly = true, AutoGenerateColumns = false, CanUserSortColumns = true,
-        RowHeight = 28, MinHeight = 380, BorderThickness = new Thickness(0),
+        RowHeight = 36, MinHeight = 380, BorderThickness = new Thickness(0),
     };
 }
