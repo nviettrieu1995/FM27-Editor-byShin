@@ -716,6 +716,60 @@ public class DesktopUiTests
         Assert.Null(gkSlot.Backup);
     }
 
+    [Fact]
+    public void Round2BugfixesVerifyCoalesceEntitySyncBackupAndLocDispose()
+    {
+        // 1. TransactionLedger coalesces consecutive pending edits on the same address & Undo/Redo syncs C# state
+        var ledger = new TransactionLedger();
+        short simCa = 150;
+        ledger.Record(0x300000, TransactionLedger.Int16Bytes(150), TransactionLedger.Int16Bytes(1), "CA=1",
+            onUndo: () => simCa = 150, onRedo: () => simCa = 1);
+        simCa = 1;
+        ledger.Record(0x300000, TransactionLedger.Int16Bytes(1), TransactionLedger.Int16Bytes(18), "CA=18",
+            onUndo: () => simCa = 1, onRedo: () => simCa = 18);
+        simCa = 18;
+        ledger.Record(0x300000, TransactionLedger.Int16Bytes(18), TransactionLedger.Int16Bytes(185), "CA=185",
+            onUndo: () => simCa = 18, onRedo: () => simCa = 185);
+        simCa = 185;
+
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.NotNull(ledger.Undo(null));
+        Assert.Equal((short)150, simCa);
+        Assert.Equal(0, ledger.PendingCount);
+        Assert.NotNull(ledger.Redo(null));
+        Assert.Equal((short)185, simCa);
+
+        // 2. Corrupt ShortlistVault file is backed up (.bak) instead of silent permanent loss
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"shinryo-corrupt-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string badJson = Path.Combine(tmpDir, "shortlists.json");
+            File.WriteAllText(badJson, "{ not valid json !!!");
+            var vault = new ShortlistVault(badJson);
+            var buckets = vault.LoadBuckets();
+            Assert.NotEmpty(buckets);
+            Assert.False(File.Exists(badJson));
+            Assert.NotEmpty(Directory.GetFiles(tmpDir, "shortlists.json.corrupt.*.bak"));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true);
+        }
+
+        // 3. Loc.Bind token Dispose cleanly unsubscribes listener
+        HeadlessDispatcher.Run(() =>
+        {
+            int hits = 0;
+            var token = Loc.Bind(() => hits++);
+            Assert.Equal(1, hits);
+            token.Dispose();
+            Loc.SetLanguage(UiLanguage.English);
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            Assert.Equal(1, hits);
+        });
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

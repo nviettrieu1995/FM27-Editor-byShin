@@ -94,11 +94,13 @@ public static class Fm27RuntimeScanner
     {
         var filters = nameFilters?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? [];
         var matches = new List<RttiDescriptorMatch>();
+        var seenRvas = new HashSet<uint>();
         byte[] prefix = ".?AV"u8.ToArray();
 
         foreach (var sec in sections.Where(IsReadableDataSection))
         {
             const int chunkSize = 0x40000;
+            const int overlap = 256;
             uint remaining = Math.Min(sec.VirtualSize, 0x0400_0000u);
             uint cursor = 0;
             while (cursor < remaining)
@@ -123,13 +125,15 @@ public static class Fm27RuntimeScanner
                             {
                                 uint nameRva = sec.VirtualAddress + cursor + (uint)absIdx;
                                 uint tdRva = nameRva >= 0x10 ? nameRva - 0x10 : nameRva;
-                                matches.Add(new RttiDescriptorMatch(mangled, mem.ModuleBase + tdRva, tdRva));
+                                if (seenRvas.Add(tdRva))
+                                    matches.Add(new RttiDescriptorMatch(mangled, mem.ModuleBase + tdRva, tdRva));
                             }
                         }
                         idx = absIdx + 4;
                     }
                 }
-                cursor += (uint)toRead;
+                if (toRead < chunkSize || cursor + (uint)toRead >= remaining) break;
+                cursor += (uint)(toRead - overlap);
             }
         }
         return matches;
@@ -297,8 +301,7 @@ public static class Fm27AutoCalibrator
         if (hasCompleteLiveAbi || profile.PlayerListRva != 0)
         {
             string target = savePath ?? Fm27RuntimeScanner.UserProfilePath;
-            if (Path.GetDirectoryName(target) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-            File.WriteAllText(target, report.GeneratedProfileJson, Encoding.UTF8);
+            OriginPaths.WriteTextAtomic(target, report.GeneratedProfileJson, Encoding.UTF8);
         }
 
         return (catalog, profile, report);

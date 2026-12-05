@@ -606,7 +606,7 @@ public sealed class RegenLabView : UserControl
             RefreshPlayerChip();
             RefreshWkPreview();
         }
-        wkSearchBox.TextChanged += (_, _) => RefreshWkPlayerCombo();
+        OriginTheme.BindDebouncedTextChanged(wkSearchBox, RefreshWkPlayerCombo);
         wkPlayerCombo.SelectionChanged += (_, _) => { RefreshPlayerChip(); RefreshWkPreview(); };
 
         void RefreshWkLegendList()
@@ -725,7 +725,7 @@ public sealed class RegenLabView : UserControl
             wkLegendSection.IsVisible = wkUseLegend;
         }
 
-        wkLegendFilterBox.TextChanged += (_, _) => { RefreshWkLegendList(); RefreshWkPreview(); };
+        OriginTheme.BindDebouncedTextChanged(wkLegendFilterBox, () => { RefreshWkLegendList(); RefreshWkPreview(); });
         wkLegendCombo.SelectionChanged += (_, _) => { if (wkLegendCombo.SelectedItem is LegendTemplate lt) { wkLegend = lt; RefreshWkPreview(); } };
         wkKeepPos.IsCheckedChanged += (_, _) => RefreshWkPreview();
         wkTraits.IsCheckedChanged += (_, _) => RefreshWkPreview();
@@ -1072,7 +1072,7 @@ public sealed class RegenLabView : UserControl
             }
         }
         ngGrid.SelectionChanged += (_, _) => { if (ngGrid.SelectedItem is NewgenRowVm r) UpdateNewgenDetail(r.Entry); };
-        ngSearchBox.TextChanged += (_, _) => RefreshNewgenGrid();
+        OriginTheme.BindDebouncedTextChanged(ngSearchBox, RefreshNewgenGrid);
 
         var genNgBtn = new Button { Content = Loc.T("Generate Newgen DB", "Tạo Database Newgen"), Classes = { "accent" }, Height = 32 };
         genNgBtn.Click += (_, _) =>

@@ -1051,11 +1051,10 @@ public sealed class NewgenDatabaseVault
     {
         lock (_gate)
         {
-            if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
             var arr = new JsonArray();
             foreach (var e in entries)
                 arr.Add((JsonNode)NewgenDatabaseGenerator.SerializeEntry(e));
-            File.WriteAllText(_filePath, new JsonObject { ["newgens"] = arr }.ToJsonString(), Encoding.UTF8);
+            OriginPaths.WriteTextAtomic(_filePath, new JsonObject { ["newgens"] = arr }.ToJsonString(), Encoding.UTF8);
         }
     }
 }

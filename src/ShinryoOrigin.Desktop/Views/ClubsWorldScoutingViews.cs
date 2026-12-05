@@ -43,7 +43,7 @@ public sealed class ClubsAndWorldView : UserControl
     void BuildUi()
     {
         _clubSearchBox.Watermark = Loc.T("Search club or league…", "Tìm tên CLB hoặc giải đấu…");
-        _clubSearchBox.TextChanged += (_, _) => ApplyClubFilter();
+        OriginTheme.BindDebouncedTextChanged(_clubSearchBox, ApplyClubFilter);
 
         _clubsList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ClubEntity>((c, _) =>
         {
@@ -200,9 +200,22 @@ public sealed class ClubsAndWorldView : UserControl
             if (clubObj is not null)
             {
                 var jumpBtn = new Button { Content = Loc.T($"Inspect {clubObj.Name}", $"Xem CLB {clubObj.Name}"), Height = 28, Classes = { "accent" }, HorizontalAlignment = HorizontalAlignment.Left };
+                ClubEntity targetJumpClub = clubObj;
                 jumpBtn.Click += (_, _) =>
                 {
-                    _clubsList.SelectedItem = clubObj;
+                    if (_clubsList.ItemsSource is IEnumerable<ClubEntity> curList && curList.Any(c => c.Id == targetJumpClub.Id))
+                    {
+                        _clubsList.SelectedItem = targetJumpClub;
+                    }
+                    else
+                    {
+                        _clubSearchBox.Text = targetJumpClub.Name;
+                        ApplyClubFilter();
+                        if (_clubsList.ItemsSource is IEnumerable<ClubEntity> afterList && afterList.Any(c => c.Id == targetJumpClub.Id))
+                            _clubsList.SelectedItem = targetJumpClub;
+                        else
+                            ShowClub(targetJumpClub);
+                    }
                     tabs.SelectedIndex = 0;
                 };
                 bodyStack.Children.Add(OriginTheme.SectionDivider());
@@ -383,12 +396,15 @@ public sealed class ClubsAndWorldView : UserControl
         _clubsList.SelectedItem = clubs.FirstOrDefault(c => c.Id == _state.SelectedClubId) ?? clubs.FirstOrDefault();
         if (clubs.Length == 0)
         {
+            string msg = _state.World.Clubs.Count == 0
+                ? Loc.T("No clubs loaded yet. Attach running FM27 to inspect live clubs, finances & facilities.", "Chưa có CLB nào. Kết nối FM27 đang chạy để xem tài chính, sân tập & đội hình.")
+                : Loc.T($"No club matches \"{q}\".", $"Không tìm thấy CLB nào khớp với \"{q}\".");
             _clubDetail.Content = new Border
             {
                 Padding = new Thickness(24),
                 Child = new TextBlock
                 {
-                    Text = Loc.T("No clubs loaded yet. Attach running FM27 to inspect live clubs, finances & facilities.", "Chưa có CLB nào. Kết nối FM27 đang chạy để xem tài chính, sân tập & đội hình."),
+                    Text = msg,
                     Foreground = OriginTheme.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -942,12 +958,20 @@ public sealed class ClubsAndWorldView : UserControl
         massExtendExpiringBtn.Click += (_, _) =>
         {
             int count = 0;
-            foreach (var p in squad.Where(p => p.ContractExpiry <= _state.World.GameDate.AddMonths(12)))
+            _state.Ledger.BeginBatch();
+            try
             {
-                var next = p.ContractExpiry.AddYears(2);
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(p, _state.Ledger, expiryDate: next);
-                else p.ContractExpiry = next;
-                count++;
+                foreach (var p in squad.Where(p => p.ContractExpiry <= _state.World.GameDate.AddMonths(12)))
+                {
+                    var next = p.ContractExpiry.AddYears(2);
+                    if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(p, _state.Ledger, expiryDate: next);
+                    else p.ContractExpiry = next;
+                    count++;
+                }
+            }
+            finally
+            {
+                _state.Ledger.EndBatch();
             }
             _state.NotifyToast(Loc.T($"Extended {count} expiring contracts by +2 years.", $"Đã gia hạn +2 năm cho {count} cầu thủ sắp hết hợp đồng."));
             ShowClub(club);

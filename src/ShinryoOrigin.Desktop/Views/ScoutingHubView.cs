@@ -184,8 +184,9 @@ public sealed class ScoutingHubView : UserControl
         var formation = FormationCatalog.FindOrDefault(_state.SelectedFormationName);
 
         _plannerSlots = ScoutingWorkbenchEngine.BuildSquadPlanner(squad, formation, refDate);
-        if (_compareA is not null && _state.World.Players.All(p => p.Id != _compareA.Id)) _compareA = null;
-        if (_compareB is not null && _state.World.Players.All(p => p.Id != _compareB.Id)) _compareB = null;
+        _currentReports = ScoutingWorkbenchEngine.Search(_state.World.Players, _spec, club, squad, formation, refDate);
+        _compareA = _compareA is null ? null : _state.World.Players.FirstOrDefault(p => p.Id == _compareA.Id);
+        _compareB = _compareB is null ? null : _state.World.Players.FirstOrDefault(p => p.Id == _compareB.Id);
 
         // ============================================================
         // TAB 0: MULTI-CONDITION SCOUT FILTER & RECRUITMENT FOCUS
@@ -416,10 +417,8 @@ public sealed class ScoutingHubView : UserControl
             activeConditionsWrap.IsVisible = activeConditionsWrap.Children.Count > 0;
         }
 
-        void RunScoutSearch()
+        void BindScoutGridFromCurrentReports()
         {
-            if (updatingUi) return;
-            _currentReports = ScoutingWorkbenchEngine.Search(_state.World.Players, _spec, _state.TargetClub, _state.SquadOf(_state.TargetClub), FormationCatalog.FindOrDefault(_state.SelectedFormationName), _state.World.GameDate);
             var rows = _currentReports.Select(r => new ScoutRowVm(
                 r,
                 $"{r.Grade} ({r.GradeScore})",
@@ -450,6 +449,13 @@ public sealed class ScoutingHubView : UserControl
             }
         }
 
+        void RunScoutSearch()
+        {
+            if (updatingUi) return;
+            _currentReports = ScoutingWorkbenchEngine.Search(_state.World.Players, _spec, _state.TargetClub, _state.SquadOf(_state.TargetClub), FormationCatalog.FindOrDefault(_state.SelectedFormationName), _state.World.GameDate);
+            BindScoutGridFromCurrentReports();
+        }
+
         void PullSpecFromUiAndRun()
         {
             if (updatingUi) return;
@@ -475,7 +481,7 @@ public sealed class ScoutingHubView : UserControl
             RunScoutSearch();
         }
 
-        queryBox.TextChanged += (_, _) => PullSpecFromUiAndRun();
+        OriginTheme.BindDebouncedTextChanged(queryBox, PullSpecFromUiAndRun);
         posCombo.SelectionChanged += (_, _) =>
         {
             if (updatingUi) return;
@@ -1249,7 +1255,7 @@ public sealed class ScoutingHubView : UserControl
 
         SyncControlsFromSpec();
         RebuildPresetChips();
-        RunScoutSearch();
+        BindScoutGridFromCurrentReports();
 
         _syncTabActions = () =>
         {

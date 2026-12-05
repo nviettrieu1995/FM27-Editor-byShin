@@ -62,6 +62,7 @@ public sealed class MainShellWindow : Window
     ScoutingHubView? _scoutingView;
     LiveToolsView? _liveToolsView;
     RegenLabView? _regenLabView;
+    IDisposable? _locSub;
 
     public MainShellWindow() : this(new WorkspaceState(), suppressAutoOnboarding: false, autoConnectLive: true) { }
 
@@ -94,7 +95,7 @@ public sealed class MainShellWindow : Window
             }
         };
 
-        MediaAssetResolver.AssetsIndexed += () =>
+        void OnAssetsIndexed()
         {
             Dispatcher.UIThread.Post(() =>
             {
@@ -102,7 +103,8 @@ public sealed class MainShellWindow : Window
                 if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
                     SelectSection(_activeSectionIdx);
             });
-        };
+        }
+        MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
 
         State.WorldReloaded += RefreshStatusBar;
         State.WorldReloaded += RebindPlayerTabsForWorld;
@@ -114,6 +116,27 @@ public sealed class MainShellWindow : Window
         {
             _toastTimer.Stop();
             _toastBanner.IsVisible = false;
+        };
+
+        Closed += (_, _) =>
+        {
+            _toastTimer.Stop();
+            MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
+            State.WorldReloaded -= RefreshStatusBar;
+            State.WorldReloaded -= RebindPlayerTabsForWorld;
+            State.Ledger.Changed -= RefreshStatusBar;
+            State.TacticsStateChanged -= RefreshSidebarFooter;
+            State.WorldReloaded -= RefreshSidebarFooter;
+            State.ToastRequested -= ShowToast;
+            _locSub?.Dispose();
+            _locSub = null;
+            _playersView?.Detach();
+            _clubsView?.Detach();
+            _squadBuilderView?.Detach();
+            _tacticsView?.Detach();
+            _scoutingView?.Detach();
+            _liveToolsView?.Detach();
+            _regenLabView?.Detach();
         };
 
         KeyDown += (_, e) =>
@@ -150,6 +173,7 @@ public sealed class MainShellWindow : Window
                 case Key.S:
                     if (State.World.Players.Count > 0)
                     {
+                        FocusManager?.ClearFocus();
                         int committed = State.Ledger.CommitAll(State.LiveSession?.Memory);
                         State.NotifyToast(Loc.T($"Saved {committed} edit(s).", $"Đã lưu {committed} thay đổi vào game."));
                     }
@@ -194,7 +218,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.6.0", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.6.1", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -249,6 +273,7 @@ public sealed class MainShellWindow : Window
         _saveBtn = new Button { Height = 32, Classes = { "primary-emerald" } };
         _saveBtn.Click += (_, _) =>
         {
+            FocusManager?.ClearFocus();
             int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
             string msg = Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game.");
             _statusText.Text = msg;
@@ -282,7 +307,8 @@ public sealed class MainShellWindow : Window
             RefreshOnboardingOverlay();
         };
 
-        Loc.Bind(() =>
+        _locSub?.Dispose();
+        _locSub = Loc.Bind(() =>
         {
             searchPlaceholder.Text = Loc.T("Quick jump player or club…", "Tìm nhanh cầu thủ hoặc CLB…");
             UpdateLoadLiveButtonStyle();
@@ -969,6 +995,8 @@ public sealed class MainShellWindow : Window
             _statusText.Text = msg;
             if (!quietIfMissing)
             {
+                _onboardingPausedForLiveTools = true;
+                RefreshOnboardingOverlay();
                 SelectSection(5);
                 State.NotifyToast(msg, isWarning: true);
             }
@@ -1171,7 +1199,7 @@ public sealed class MainShellWindow : Window
             row.Children.Add(SetCol(new TextBlock { Text = e.Stat, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center }, 3));
             return row;
         });
-        input.TextChanged += (_, _) => Refresh(input.Text ?? "");
+        OriginTheme.BindDebouncedTextChanged(input, () => Refresh(input.Text ?? ""));
         Refresh("");
 
         var dlg = new Window
@@ -1232,7 +1260,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.6.0", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.6.1", new StackPanel
         {
             Spacing = 6,
             Children =

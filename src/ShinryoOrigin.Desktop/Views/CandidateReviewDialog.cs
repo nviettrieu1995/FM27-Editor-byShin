@@ -156,18 +156,7 @@ public sealed class CandidateReviewDialog : Window
 
         var tab1Split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.2*,*"), ColumnSpacing = 14 };
         tab1Split.Children.Add(OriginTheme.Card(Loc.T("Role attribute comparison", "So sánh chỉ số theo vai trò"), new ScrollViewer { MaxHeight = 250, Padding = new Thickness(0, 0, 14, 0), Content = attrList }));
-        var radarLegendHeader = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children =
-            {
-                OriginTheme.Pill(report.Candidate.LastName, OriginTheme.AccentEmerald, 10.5),
-            },
-        };
-        if (report.Starter is not null)
-            radarLegendHeader.Children.Insert(0, OriginTheme.Pill(report.Starter.LastName, OriginTheme.AccentCyan, 10.5));
-        var radarCard = OriginTheme.Card(Loc.T("6-axis role radar", "Radar 6 chỉ số vai trò"), radar, radarLegendHeader);
+        var radarCard = OriginTheme.Card(Loc.T("6-axis role radar", "Radar 6 chỉ số vai trò"), radar);
         Grid.SetColumn(radarCard, 1);
         tab1Split.Children.Add(radarCard);
 

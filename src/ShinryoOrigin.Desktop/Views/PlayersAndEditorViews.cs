@@ -54,6 +54,7 @@ public sealed class PlayersBrowserView : UserControl
 
     IReadOnlyList<PlayerEntity> _filtered = [];
     bool _suppress;
+    IDisposable? _locSub;
 
     public PlayersBrowserView(WorkspaceState state, Action<PlayerEntity> openPlayer)
     {
@@ -64,11 +65,17 @@ public sealed class PlayersBrowserView : UserControl
         _state.WorldReloaded += RefreshFiltersAndGrid;
     }
 
-    public void Detach() => _state.WorldReloaded -= RefreshFiltersAndGrid;
+    public void Detach()
+    {
+        _state.WorldReloaded -= RefreshFiltersAndGrid;
+        _locSub?.Dispose();
+        _locSub = null;
+    }
 
     void BuildUi()
     {
-        Loc.Bind(() =>
+        _locSub?.Dispose();
+        _locSub = Loc.Bind(() =>
         {
             _queryBox.Watermark = Loc.T("Query: st u21 ca>140 arsenal", "Tìm: st u21 ca>140 milan…");
         });
@@ -115,7 +122,7 @@ public sealed class PlayersBrowserView : UserControl
             if (_grid.SelectedItem is PlayerRowVm vm) _openPlayer(vm.Player);
         };
 
-        _queryBox.TextChanged += (_, _) => ApplyFilter();
+        OriginTheme.BindDebouncedTextChanged(_queryBox, ApplyFilter);
         _clubFilter.SelectionChanged += (_, _) => { if (!_suppress) ApplyFilter(); };
         _posFilter.SelectionChanged += (_, _) => { if (!_suppress) ApplyFilter(); };
 
@@ -419,6 +426,7 @@ public sealed class PlayerProfileEditorView : UserControl
         maxPotBtn.Click += (_, _) =>
         {
             MassEditEngine.ApplyBatch([_player], MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyTacticsChanged();
             BuildUi();
         };
 
@@ -430,6 +438,7 @@ public sealed class PlayerProfileEditorView : UserControl
             await dlg.ShowDialog(owner);
             if (dlg.AppliedResult is { } res)
             {
+                _state.NotifyTacticsChanged();
                 BuildUi();
                 _statusLabel.Text = Loc.T(
                     $"Applied Wonderkid Tier {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.",
@@ -1379,12 +1388,14 @@ public sealed class PlayerProfileEditorView : UserControl
             FontSize = 11.5,
             Foreground = OriginTheme.TextMuted,
         };
-        notesBox.TextChanged += (_, _) =>
+        void SaveNotesNow()
         {
             string txt = notesBox.Text ?? "";
             PlayerNotesVault.Save(_player.Id, txt);
             notesStatus.Text = Loc.T($"Saved locally · {txt.Length} chars", $"Tự động lưu cục bộ · {txt.Length} ký tự");
-        };
+        }
+        OriginTheme.BindDebouncedTextChanged(notesBox, SaveNotesNow, 400);
+        notesBox.LostFocus += (_, _) => SaveNotesNow();
 
         var notesTagBar = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var (tagEn, tagVi) in new[]
@@ -1670,6 +1681,7 @@ public sealed class PlayerProfileEditorView : UserControl
             }
             posMap.SetPlayer(_player);
             RefreshNaturalSummary();
+            _state.NotifyTacticsChanged();
             _state.NotifyToast(Loc.T(toastEn, toastVi));
         }
 
@@ -2655,6 +2667,7 @@ public sealed class PlayerProfileEditorView : UserControl
         quickBoostAllBtn.Click += (_, _) =>
         {
             MassEditEngine.ApplyBatch([_player], MassEditActionKind.BoostAllAttributes, 2, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyTacticsChanged();
             _state.NotifyToast(Loc.T("Boosted all attributes by +2.", "Đã tăng +2 toàn bộ chỉ số."));
             BuildUi();
         };
@@ -2667,6 +2680,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, a, v);
                 else _player.SetAttr(a, v);
             }
+            _state.NotifyTacticsChanged();
             _state.NotifyToast(Loc.T("Mental attributes boosted to 18+.", "Đã nâng các chỉ số Tinh thần lên 18+."));
             BuildUi();
         };
@@ -2679,6 +2693,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerField(_player, _state.Ledger, a, v);
                 else _player.SetAttr(a, v);
             }
+            _state.NotifyTacticsChanged();
             _state.NotifyToast(Loc.T("Physical attributes boosted to 18+.", "Đã nâng các chỉ số Thể chất lên 18+."));
             BuildUi();
         };

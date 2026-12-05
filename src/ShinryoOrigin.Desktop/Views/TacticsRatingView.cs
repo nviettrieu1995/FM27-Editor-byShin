@@ -48,6 +48,7 @@ public sealed class TacticsRatingView : UserControl
     DataHubLeagueReport? _lastHub;
     int _deepSubMode = 0; // 0 = FM27 Tactical & Instructions, 1 = Data Hub · League Visuals
     bool _suppress;
+    IDisposable? _locSub;
 
     public TacticsRatingView(WorkspaceState state, Action<PlayerEntity>? openPlayer = null)
     {
@@ -63,6 +64,8 @@ public sealed class TacticsRatingView : UserControl
     {
         _state.WorldReloaded -= RefreshAll;
         _state.TacticsStateChanged -= RefreshAll;
+        _locSub?.Dispose();
+        _locSub = null;
     }
 
     void BuildChrome()
@@ -85,7 +88,8 @@ public sealed class TacticsRatingView : UserControl
         _myMentalityBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((v, _) =>
             new TextBlock { Text = v is TeamMentality m ? TacticalPresets.MentalityName(m, Loc.IsVi) : "" });
 
-        Loc.Bind(() =>
+        _locSub?.Dispose();
+        _locSub = Loc.Bind(() =>
         {
             _optRoleCheck.Content = Loc.T("Optimize role per slot", "Tối ưu vai trò từng vị trí");
             _toggleSetupBtn.Content = _optionsStrip.IsVisible ? Loc.T("Hide options", "Ẩn tùy chọn") : Loc.T("Setup", "Thiết lập");

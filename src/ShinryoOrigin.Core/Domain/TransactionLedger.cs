@@ -3,7 +3,14 @@ using ShinryoOrigin.Core.Memory;
 
 namespace ShinryoOrigin.Core.Domain;
 
-public sealed record MemoryPatch(ulong Address, byte[] Before, byte[] After, string Summary, DateTimeOffset Timestamp);
+public sealed record MemoryPatch(
+    ulong Address,
+    byte[] Before,
+    byte[] After,
+    string Summary,
+    DateTimeOffset Timestamp,
+    Action? OnUndo = null,
+    Action? OnRedo = null);
 
 public sealed record FreezeEntry(int PlayerId, string PlayerName, ulong Address, byte[] Bytes, string FieldLabel);
 
@@ -57,12 +64,39 @@ public sealed class TransactionLedger
         Changed?.Invoke();
     }
 
-    public void Record(ulong address, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, string summary)
+    public void Record(
+        ulong address,
+        ReadOnlySpan<byte> before,
+        ReadOnlySpan<byte> after,
+        string summary,
+        Action? onUndo = null,
+        Action? onRedo = null)
     {
         if (before.SequenceEqual(after)) return;
-        var patch = new MemoryPatch(address, before.ToArray(), after.ToArray(), summary, DateTimeOffset.UtcNow);
         lock (_gate)
         {
+            if (address >= 0x10000
+                && _pending.Count > 0
+                && _undoStack.Count > 0
+                && _pending[^1].Address == address
+                && ReferenceEquals(_pending[^1], _undoStack.Peek()))
+            {
+                var prev = _undoStack.Pop();
+                _pending.RemoveAt(_pending.Count - 1);
+                _redoStack.Clear();
+                if (prev.Before.AsSpan().SequenceEqual(after))
+                {
+                    NotifyChanged();
+                    return;
+                }
+                var merged = new MemoryPatch(address, prev.Before, after.ToArray(), summary, DateTimeOffset.UtcNow, prev.OnUndo, onRedo);
+                _pending.Add(merged);
+                _undoStack.Push(merged);
+                NotifyChanged();
+                return;
+            }
+
+            var patch = new MemoryPatch(address, before.ToArray(), after.ToArray(), summary, DateTimeOffset.UtcNow, onUndo, onRedo);
             _pending.Add(patch);
             _undoStack.Push(patch);
             _redoStack.Clear();
@@ -98,16 +132,18 @@ public sealed class TransactionLedger
     public MemoryPatch? Undo(IMemoryChannel? liveChannel)
     {
         MemoryPatch patch;
+        bool wasPending;
         lock (_gate)
         {
             if (_undoStack.Count == 0) return null;
             patch = _undoStack.Pop();
-            _pending.Remove(patch);
+            wasPending = _pending.Remove(patch);
             _redoStack.Push(patch);
         }
-        if (liveChannel is not null && patch.Address >= 0x10000)
+        if (!wasPending && liveChannel is not null && patch.Address >= 0x10000)
             liveChannel.TryWriteBytes(patch.Address, patch.Before);
-        Changed?.Invoke();
+        patch.OnUndo?.Invoke();
+        NotifyChanged();
         return patch;
     }
 
@@ -124,6 +160,7 @@ public sealed class TransactionLedger
         }
         if (liveChannel is not null && patch.Address >= 0x10000)
             liveChannel.TryWriteBytes(patch.Address, patch.After);
+        patch.OnRedo?.Invoke();
         NotifyChanged();
         return patch;
     }
@@ -313,14 +350,17 @@ public static class MassEditEngine
                     break;
 
                 case MassEditActionKind.ExtendContractsTwoYears:
-                    DateOnly nextExp = p.ContractExpiry.AddYears(2);
+                    DateOnly oldExp = p.ContractExpiry;
+                    DateOnly nextExp = oldExp.AddYears(2);
                     if (abi is not null && ledger is not null && p.ContractAddress >= 0x10000 && abi.ContractExpiryDate > 0)
                     {
                         ledger.Record(
                             p.ContractAddress + abi.ContractExpiryDate,
-                            TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(p.ContractExpiry)),
+                            TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(oldExp)),
                             TransactionLedger.UInt32Bytes(SiBinaryCodec.EncodePackedDate(nextExp)),
-                            $"{p.DisplayName}: Contract -> {nextExp:dd/MM/yyyy}");
+                            $"{p.DisplayName}: Contract -> {nextExp:dd/MM/yyyy}",
+                            onUndo: () => p.ContractExpiry = oldExp,
+                            onRedo: () => p.ContractExpiry = nextExp);
                     }
                     p.ContractExpiry = nextExp;
                     modified++;

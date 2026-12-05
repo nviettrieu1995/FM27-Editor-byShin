@@ -60,6 +60,7 @@ public static class MediaAssetResolver
     static string _indexedSignature = "";
     static int _indexedConfigCount;
     static int _indexingFlag;
+    static volatile bool _reindexRequested;
 
     public static bool AutoDetectSystemRoots { get; set; } = true;
     public static string? CustomDirectory => _customDirectory;
@@ -82,6 +83,10 @@ public static class MediaAssetResolver
 
     public static void ClearCache()
     {
+        foreach (var kv in FaceCache.Values)
+            kv?.Dispose();
+        foreach (var kv in LogoCache.Values)
+            kv?.Dispose();
         FaceCache.Clear();
         LogoCache.Clear();
     }
@@ -206,13 +211,25 @@ public static class MediaAssetResolver
         if (roots.Count == 0) return;
         string sig = string.Join("|", roots);
         if (string.Equals(_indexedSignature, sig, StringComparison.OrdinalIgnoreCase)) return;
-        if (Interlocked.CompareExchange(ref _indexingFlag, 1, 0) != 0) return;
+        if (Interlocked.CompareExchange(ref _indexingFlag, 1, 0) != 0)
+        {
+            _reindexRequested = true;
+            return;
+        }
 
         Task.Run(() =>
         {
             try
             {
-                RunIndexCore(roots, sig);
+                do
+                {
+                    _reindexRequested = false;
+                    var curRoots = SearchRoots();
+                    string curSig = string.Join("|", curRoots);
+                    if (curRoots.Count > 0)
+                        RunIndexCore(curRoots, curSig);
+                }
+                while (_reindexRequested);
             }
             finally
             {

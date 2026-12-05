@@ -7,6 +7,8 @@ using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Desktop.Theme;
@@ -723,6 +725,7 @@ public static class OriginTheme
     /// <summary>
     /// Option A Soft Focus Spotlight: all columns start crisp at 100%; hovering or focusing inside a column
     /// gently dims sibling columns to 0.74 (no blur) while highlighting the active column border.
+    /// Keeps column active even when descendant ComboBox PopupRoot steals focus.
     /// </summary>
     public static void WireSoftFocusColumns(params Control[] columns)
     {
@@ -730,21 +733,24 @@ public static class OriginTheme
         int hoveredIdx = -1;
         int focusedIdx = -1;
         var baseBorders = columns.Select(c => c is Border b ? b.BorderBrush : null).ToArray();
-        var activeBrush = new SolidColorBrush(AccentCyan.Color, 0.48);
 
         foreach (var col in columns)
         {
             col.Transitions ??= [];
-            col.Transitions.Add(new DoubleTransition
+            if (!col.Transitions.OfType<DoubleTransition>().Any(t => t.Property == Visual.OpacityProperty))
             {
-                Property = Visual.OpacityProperty,
-                Duration = TimeSpan.FromMilliseconds(160),
-            });
+                col.Transitions.Add(new DoubleTransition
+                {
+                    Property = Visual.OpacityProperty,
+                    Duration = TimeSpan.FromMilliseconds(160),
+                });
+            }
         }
 
         void Update()
         {
             int active = focusedIdx >= 0 ? focusedIdx : hoveredIdx;
+            var activeBrush = new SolidColorBrush(AccentCyan.Color, 0.48);
             for (int i = 0; i < columns.Length; i++)
             {
                 var c = columns[i];
@@ -755,6 +761,9 @@ public static class OriginTheme
             }
         }
 
+        static bool HasDropdownOpen(Control c) =>
+            c.GetVisualDescendants().OfType<ComboBox>().Any(cb => cb.IsDropDownOpen);
+
         for (int i = 0; i < columns.Length; i++)
         {
             int idx = i;
@@ -764,12 +773,53 @@ public static class OriginTheme
             col.GotFocus += (_, _) => { focusedIdx = idx; Update(); };
             col.LostFocus += (_, _) =>
             {
-                if (focusedIdx == idx && !col.IsKeyboardFocusWithin)
+                if (focusedIdx == idx && !col.IsKeyboardFocusWithin && !HasDropdownOpen(col))
                 {
                     focusedIdx = -1;
                     Update();
                 }
             };
+            col.Loaded += (_, _) =>
+            {
+                foreach (var cb in col.GetVisualDescendants().OfType<ComboBox>())
+                {
+                    void OnOpen(object? s, EventArgs e) { focusedIdx = idx; Update(); }
+                    void OnClose(object? s, EventArgs e)
+                    {
+                        if (!col.IsKeyboardFocusWithin && hoveredIdx != idx)
+                            focusedIdx = -1;
+                        Update();
+                    }
+                    cb.DropDownOpened -= OnOpen;
+                    cb.DropDownOpened += OnOpen;
+                    cb.DropDownClosed -= OnClose;
+                    cb.DropDownClosed += OnClose;
+                }
+            };
         }
+    }
+
+    public static void BindDebouncedTextChanged(TextBox box, Action onChanged, int delayMs = 160)
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(40, delayMs)) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            onChanged();
+        };
+        box.TextChanged += (_, _) =>
+        {
+            timer.Stop();
+            timer.Start();
+        };
+        box.LostFocus += (_, _) =>
+        {
+            if (timer.IsEnabled)
+            {
+                timer.Stop();
+                onChanged();
+            }
+        };
+        box.DetachedFromVisualTree += (_, _) => timer.Stop();
     }
 }

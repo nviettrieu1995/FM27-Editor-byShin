@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
+using ShinryoOrigin.Core.Storage;
 using ShinryoOrigin.Desktop.Theme;
 
 namespace ShinryoOrigin.Desktop.Views;
@@ -15,6 +16,7 @@ public sealed class LiveToolsView : UserControl
     readonly WorkspaceState _state;
     readonly DispatcherTimer _freezeTimer;
     readonly Action _assetsIndexedHandler;
+    IDisposable? _locSub;
     readonly TextBox _dateAnchorBox = new() { Watermark = "2026-09-12", Width = 140, Height = 30 };
     readonly TextBox _scanLogBox = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxHeight = 140, FontSize = 12 };
     readonly ListBox _freezeList = new() { MinHeight = 140, MaxHeight = 200 };
@@ -33,7 +35,7 @@ public sealed class LiveToolsView : UserControl
     {
         _state = state;
         _freezeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _freezeTimer.Tick += (_, _) => EnforceFreezes();
+        _freezeTimer.Tick += (_, _) => EnforceFreezes(showToast: false);
 
         _assetsIndexedHandler = RefreshAll;
         BuildUi();
@@ -54,6 +56,8 @@ public sealed class LiveToolsView : UserControl
         _state.Ledger.Changed -= RefreshAll;
         _state.WorldReloaded -= RefreshAll;
         MediaAssetResolver.AssetsIndexed -= _assetsIndexedHandler;
+        _locSub?.Dispose();
+        _locSub = null;
     }
 
     public void SetDetectedModuleHint(uint peTimestamp, uint moduleSize, string sectionSummary)
@@ -66,7 +70,8 @@ public sealed class LiveToolsView : UserControl
 
     void BuildUi()
     {
-        Loc.Bind(() =>
+        _locSub?.Dispose();
+        _locSub = Loc.Bind(() =>
         {
             _autoFreezeCheck.Content = Loc.T("Auto-keep every 2s", "Tự động giữ mỗi 2 giây");
             _advancedExpander.Header = Loc.T(
@@ -101,7 +106,20 @@ public sealed class LiveToolsView : UserControl
         };
 
         var runScanBtn = new Button { Content = Loc.T("Scan New FM27 Patch", "Quét lại bản FM27 mới"), Height = 30, Classes = { "ghost" } };
-        runScanBtn.Click += (_, _) => RunCalibrationScan();
+        var saveCalibratedBtn = new Button { Content = Loc.T("Save Result", "Lưu kết quả"), Height = 30, IsEnabled = false };
+        runScanBtn.Click += async (_, _) =>
+        {
+            runScanBtn.IsEnabled = false;
+            try
+            {
+                await RunCalibrationScanAsync();
+                saveCalibratedBtn.IsEnabled = _lastReport is not null;
+            }
+            finally
+            {
+                runScanBtn.IsEnabled = true;
+            }
+        };
 
         var exportTemplateBtn = new Button { Content = Loc.T("Export Sample File…", "Xuất file mẫu…"), Height = 30 };
         exportTemplateBtn.Click += (_, _) =>
@@ -111,18 +129,14 @@ public sealed class LiveToolsView : UserControl
             _state.NotifyToast(Loc.T("Exported sample file.", "Đã xuất file mẫu."));
         };
 
-        var saveCalibratedBtn = new Button { Content = Loc.T("Save Result", "Lưu kết quả"), Height = 30, IsEnabled = false };
         saveCalibratedBtn.Click += (_, _) =>
         {
             if (_lastReport is null) return;
             string path = Fm27RuntimeScanner.UserProfilePath;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, _lastReport.GeneratedProfileJson);
+            OriginPaths.WriteTextAtomic(path, _lastReport.GeneratedProfileJson);
             _profileStatus.Text = Loc.T("Saved configuration for the current FM27 version.", "Đã lưu cấu hình nhận diện bản FM27 hiện tại.");
             _state.NotifyToast(Loc.T("Saved FM27 version configuration.", "Đã lưu cấu hình bản FM27 mới."));
         };
-
-        runScanBtn.Click += (_, _) => saveCalibratedBtn.IsEnabled = _lastReport is not null;
 
         _advancedExpander.Content = new StackPanel
         {
@@ -194,7 +208,7 @@ public sealed class LiveToolsView : UserControl
         freezeTeamBtn.Click += (_, _) => FreezeTargetClubFitness();
 
         var enforceNowBtn = new Button { Content = Loc.T("Apply Now", "Áp dụng ngay"), Height = 30 };
-        enforceNowBtn.Click += (_, _) => EnforceFreezes();
+        enforceNowBtn.Click += (_, _) => EnforceFreezes(showToast: true);
 
         var removeFreezeBtn = new Button { Content = Loc.T("Remove Selected", "Bỏ chọn"), Height = 30 };
         removeFreezeBtn.Click += (_, _) =>
@@ -357,22 +371,26 @@ public sealed class LiveToolsView : UserControl
         _kpiStrip.Children.Add(kGfx);
     }
 
-    void RunCalibrationScan()
+    async Task RunCalibrationScanAsync()
     {
         DateOnly? anchorDate = DateOnly.TryParse(_dateAnchorBox.Text?.Trim(), out var parsed) ? parsed : null;
         var anchors = new CalibrationAnchors(KnownGameDate: anchorDate);
+        _scanLogBox.Text = Loc.T("Scanning running FM27 memory…", "Đang quét cấu trúc bộ nhớ FM27…");
 
         if (_state.LiveSession is { } live)
         {
-            _lastReport = Fm27AutoCalibrator.CalibrateFromChannel(live.Memory, anchors);
+            _lastReport = await Task.Run(() => Fm27AutoCalibrator.CalibrateFromChannel(live.Memory, anchors));
             _scanLogBox.Text = FormatReport(_lastReport);
             return;
         }
 
         try
         {
-            using var chan = Win32MemoryChannel.Attach("game_plugin.dll");
-            _lastReport = Fm27AutoCalibrator.CalibrateFromChannel(chan, anchors);
+            _lastReport = await Task.Run(() =>
+            {
+                using var chan = Win32MemoryChannel.Attach("game_plugin.dll");
+                return Fm27AutoCalibrator.CalibrateFromChannel(chan, anchors);
+            });
             _scanLogBox.Text = FormatReport(_lastReport);
         }
         catch (Exception ex)
@@ -399,18 +417,26 @@ public sealed class LiveToolsView : UserControl
             p.Condition = 10000;
             p.MatchSharpness = 10000;
             p.Jadedness = 0;
-            ulong addr = p.Address >= 0x10000 && abi is not null ? p.Address + abi.PlayerCondition : (ulong)(0x100000 + p.Id);
-            _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, addr, TransactionLedger.Int16Bytes(10000), Loc.T("100% Fitness", "Thể lực 100%")));
+            ulong condAddr = p.Address >= 0x10000 && abi is not null ? p.Address + abi.PlayerCondition : (ulong)(0x100000 + p.Id);
+            _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, condAddr, TransactionLedger.Int16Bytes(10000), Loc.T("100% Fitness", "Thể lực 100%")));
+            if (p.Address >= 0x10000 && abi is not null)
+            {
+                if (abi.PlayerSharpness > 0)
+                    _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(10000), Loc.T("100% Sharpness", "Cảm giác bóng 100%")));
+                if (abi.PlayerJadedness > 0)
+                    _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(0), Loc.T("0 Jadedness", "Không mệt mỏi")));
+            }
         }
         _freezeStatus.Text = Loc.T($"Locked {squad.Length} players.", $"Đã giữ thể lực {squad.Length} cầu thủ.");
         _state.NotifyToast(Loc.T($"Locked {squad.Length} squad players at 100% fitness.", $"Đã giữ {squad.Length} cầu thủ CLB ở mức 100% thể lực."));
         RefreshAll();
     }
 
-    void EnforceFreezes()
+    void EnforceFreezes(bool showToast = false)
     {
         int n = _state.Freezes.Enforce(_state.LiveSession?.Memory);
-        _freezeStatus.Text = Loc.T($"Applied to {n} players ({DateTime.Now:HH:mm:ss}).", $"Đã giữ {n} cầu thủ lúc {DateTime.Now:HH:mm:ss}.");
-        _state.NotifyToast(Loc.T($"Kept {n} fitness locks active.", $"Đã giữ nguyên {n} mục thể lực 100%."));
+        _freezeStatus.Text = Loc.T($"Applied to {n} entries ({DateTime.Now:HH:mm:ss}).", $"Đã giữ {n} mục lúc {DateTime.Now:HH:mm:ss}.");
+        if (showToast)
+            _state.NotifyToast(Loc.T($"Kept {n} fitness locks active.", $"Đã giữ nguyên {n} mục thể lực 100%."));
     }
 }

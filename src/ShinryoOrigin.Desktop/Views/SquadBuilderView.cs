@@ -52,6 +52,7 @@ public sealed class SquadBuilderView : UserControl
     int _builderMode = 0;
 
     bool _suppress;
+    IDisposable? _locSub;
 
     public SquadBuilderView(WorkspaceState state, Action<PlayerEntity> openPlayer, Action navigateToTactics)
     {
@@ -69,6 +70,8 @@ public sealed class SquadBuilderView : UserControl
     {
         _state.WorldReloaded -= RefreshAll;
         _state.TacticsStateChanged -= RefreshAll;
+        _locSub?.Dispose();
+        _locSub = null;
     }
 
     void BuildUi()
@@ -87,7 +90,8 @@ public sealed class SquadBuilderView : UserControl
         _slotRoleCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RoleDefinition>((r, _) =>
             new TextBlock { Text = r?.DisplayName(Loc.IsVi) ?? "" });
 
-        Loc.Bind(() =>
+        _locSub?.Dispose();
+        _locSub = Loc.Bind(() =>
         {
             _poolMyClubCheck.Content = Loc.T("My club only", "Chỉ CLB đang chọn");
             _optRoleCheck.Content = Loc.T("Auto best role per slot", "Tối ưu role từng vị trí");
@@ -128,11 +132,11 @@ public sealed class SquadBuilderView : UserControl
             _poolOnlyClub = _poolMyClubCheck.IsChecked == true;
             RefreshCandidates();
         };
-        _candidateSearch.TextChanged += (_, _) =>
+        OriginTheme.BindDebouncedTextChanged(_candidateSearch, () =>
         {
             _searchNeedle = _candidateSearch.Text?.Trim() ?? "";
             RefreshCandidates();
-        };
+        });
         _maxAgeBox.ValueChanged += (_, _) => RefreshCandidates();
         _minCaBox.ValueChanged += (_, _) => RefreshCandidates();
         _clearPinsBtn.Click += (_, _) =>

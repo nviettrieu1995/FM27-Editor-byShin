@@ -17,6 +17,34 @@ public static class OriginPaths
 
     public static string Directory(params string[] parts) =>
         Path.Combine([DataDirectory, .. parts]);
+
+    public static void WriteTextAtomic(string path, string content, Encoding? encoding = null)
+    {
+        if (Path.GetDirectoryName(path) is { Length: > 0 } dir)
+            System.IO.Directory.CreateDirectory(dir);
+        string tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            System.IO.File.WriteAllText(tmp, content, encoding ?? Encoding.UTF8);
+            System.IO.File.Move(tmp, path, overwrite: true);
+        }
+        finally
+        {
+            try { if (System.IO.File.Exists(tmp)) System.IO.File.Delete(tmp); } catch { }
+        }
+    }
+
+    public static void BackupCorruptFile(string path)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(path)) return;
+            string bak = $"{path}.corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}.bak";
+            if (!System.IO.File.Exists(bak))
+                System.IO.File.Move(path, bak);
+        }
+        catch { }
+    }
 }
 
 public enum UiLanguage { Vietnamese, English }
@@ -24,6 +52,7 @@ public enum UiThemeMode { Dark, Light }
 
 public sealed class UserPreferences
 {
+    static readonly object PrefsGate = new();
     public UiLanguage Language { get; set; } = UiLanguage.Vietnamese;
     public UiThemeMode Theme { get; set; } = UiThemeMode.Dark;
     public string CurrencyCode { get; set; } = "EUR";
@@ -35,40 +64,45 @@ public sealed class UserPreferences
     {
         path ??= OriginPaths.File("preferences.json");
         var prefs = new UserPreferences();
-        try
+        lock (PrefsGate)
         {
-            if (!System.IO.File.Exists(path)) return prefs;
-            var obj = JsonNode.Parse(System.IO.File.ReadAllText(path))?.AsObject();
-            if (obj is null) return prefs;
-            if (Enum.TryParse<UiLanguage>(obj["language"]?.GetValue<string>(), out var lang)) prefs.Language = lang;
-            if (Enum.TryParse<UiThemeMode>(obj["theme"]?.GetValue<string>(), out var theme)) prefs.Theme = theme;
-            if (obj["currency"]?.GetValue<string>() is { Length: > 0 } cur) prefs.CurrencyCode = cur;
-            if (obj["datePattern"]?.GetValue<string>() is { Length: > 0 } dp) prefs.DatePattern = dp;
-            if (obj["graphicsDirectory"]?.GetValue<string>() is { } gd) prefs.GraphicsDirectory = gd;
-            if (obj["onboardingCompleted"] is { } ob) prefs.OnboardingCompleted = ob.GetValue<bool>();
+            try
+            {
+                if (!System.IO.File.Exists(path)) return prefs;
+                var obj = JsonNode.Parse(System.IO.File.ReadAllText(path))?.AsObject();
+                if (obj is null) return prefs;
+                if (Enum.TryParse<UiLanguage>(obj["language"]?.GetValue<string>(), out var lang)) prefs.Language = lang;
+                if (Enum.TryParse<UiThemeMode>(obj["theme"]?.GetValue<string>(), out var theme)) prefs.Theme = theme;
+                if (obj["currency"]?.GetValue<string>() is { Length: > 0 } cur) prefs.CurrencyCode = cur;
+                if (obj["datePattern"]?.GetValue<string>() is { Length: > 0 } dp) prefs.DatePattern = dp;
+                if (obj["graphicsDirectory"]?.GetValue<string>() is { } gd) prefs.GraphicsDirectory = gd;
+                if (obj["onboardingCompleted"] is { } ob) prefs.OnboardingCompleted = ob.GetValue<bool>();
+            }
+            catch { OriginPaths.BackupCorruptFile(path); }
         }
-        catch { /* fallback to defaults */ }
         return prefs;
     }
 
     public void Save(string? path = null)
     {
         path ??= OriginPaths.File("preferences.json");
-        try
+        lock (PrefsGate)
         {
-            if (Path.GetDirectoryName(path) is { Length: > 0 } dir) System.IO.Directory.CreateDirectory(dir);
-            var obj = new JsonObject
+            try
             {
-                ["language"] = Language.ToString(),
-                ["theme"] = Theme.ToString(),
-                ["currency"] = CurrencyCode,
-                ["datePattern"] = DatePattern,
-                ["graphicsDirectory"] = GraphicsDirectory,
-                ["onboardingCompleted"] = OnboardingCompleted,
-            };
-            System.IO.File.WriteAllText(path, obj.ToJsonString(), Encoding.UTF8);
+                var obj = new JsonObject
+                {
+                    ["language"] = Language.ToString(),
+                    ["theme"] = Theme.ToString(),
+                    ["currency"] = CurrencyCode,
+                    ["datePattern"] = DatePattern,
+                    ["graphicsDirectory"] = GraphicsDirectory,
+                    ["onboardingCompleted"] = OnboardingCompleted,
+                };
+                OriginPaths.WriteTextAtomic(path, obj.ToJsonString(), Encoding.UTF8);
+            }
+            catch { }
         }
-        catch { }
     }
 }
 
@@ -226,17 +260,13 @@ public sealed class TacticVault
         }
         catch
         {
+            OriginPaths.BackupCorruptFile(_filePath);
             return new JsonObject { ["tactics"] = new JsonArray() };
         }
     }
 
-    void WriteRoot(JsonObject root)
-    {
-        if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-        string tmp = _filePath + ".tmp";
-        File.WriteAllText(tmp, root.ToJsonString(), Encoding.UTF8);
-        File.Move(tmp, _filePath, overwrite: true);
-    }
+    void WriteRoot(JsonObject root) =>
+        OriginPaths.WriteTextAtomic(_filePath, root.ToJsonString(), Encoding.UTF8);
 
     static DateTimeOffset ParseDate(JsonNode? n) =>
         n?.GetValue<string>() is { } s && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto)
@@ -286,6 +316,7 @@ public sealed class ShortlistVault
             }
             catch
             {
+                OriginPaths.BackupCorruptFile(_filePath);
                 return [new ShortlistBucket("primary", "Shortlist Chính", [])];
             }
         }
@@ -366,15 +397,16 @@ public sealed class ShortlistVault
                 ["playerIds"] = ids,
             });
         }
-        File.WriteAllText(_filePath, new JsonObject { ["buckets"] = arr }.ToJsonString(), Encoding.UTF8);
+        OriginPaths.WriteTextAtomic(_filePath, new JsonObject { ["buckets"] = arr }.ToJsonString(), Encoding.UTF8);
     }
 
     public static string ExportPlayersCsv(IEnumerable<PlayerEntity> players, DateOnly gameDate)
     {
+        static string CsvEsc(string s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
         var sb = new StringBuilder();
         sb.AppendLine("ID,Name,Age,Nation,Club,Pos,CA,PA,ValueEUR,WageEUR");
         foreach (var p in players)
-            sb.AppendLine($"{p.Id},\"{p.DisplayName.Replace("\"", "\"\"")}\",{p.AgeAt(gameDate)},\"{p.NationalityName}\",\"{p.ClubName}\",{p.PrimaryPositionCode()},{p.Ca},{p.Pa},{p.AskingPriceEur},{p.WageWeeklyEur}");
+            sb.AppendLine($"{p.Id},{CsvEsc(p.DisplayName)},{p.AgeAt(gameDate)},{CsvEsc(p.NationalityName)},{CsvEsc(p.ClubName)},{p.PrimaryPositionCode()},{p.Ca},{p.Pa},{p.AskingPriceEur},{p.WageWeeklyEur}");
         return sb.ToString();
     }
 
@@ -404,17 +436,26 @@ public sealed class ShortlistVault
 
 public static class PlayerNotesVault
 {
+    static readonly object NotesGate = new();
+
     public static string Load(int playerId)
     {
         string path = OriginPaths.File("notes", $"{playerId}.txt");
-        return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : "";
+        lock (NotesGate)
+        {
+            try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : ""; }
+            catch { return ""; }
+        }
     }
 
     public static void Save(int playerId, string text)
     {
         string path = OriginPaths.File("notes", $"{playerId}.txt");
-        if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-        File.WriteAllText(path, text, Encoding.UTF8);
+        lock (NotesGate)
+        {
+            try { OriginPaths.WriteTextAtomic(path, text ?? "", Encoding.UTF8); }
+            catch { }
+        }
     }
 }
 
@@ -456,6 +497,7 @@ public sealed class ScoutFocusVault
             }
             catch
             {
+                OriginPaths.BackupCorruptFile(_filePath);
                 return [];
             }
         }
@@ -489,7 +531,6 @@ public sealed class ScoutFocusVault
 
     void WriteAll(IEnumerable<SavedScoutFocus> focuses)
     {
-        if (Path.GetDirectoryName(_filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         var arr = new JsonArray();
         foreach (var f in focuses)
         {
@@ -501,8 +542,6 @@ public sealed class ScoutFocusVault
                 ["createdAt"] = f.CreatedAt.ToString("O", CultureInfo.InvariantCulture),
             });
         }
-        string tmp = _filePath + ".tmp";
-        File.WriteAllText(tmp, new JsonObject { ["focuses"] = arr }.ToJsonString(), Encoding.UTF8);
-        File.Move(tmp, _filePath, overwrite: true);
+        OriginPaths.WriteTextAtomic(_filePath, new JsonObject { ["focuses"] = arr }.ToJsonString(), Encoding.UTF8);
     }
 }
