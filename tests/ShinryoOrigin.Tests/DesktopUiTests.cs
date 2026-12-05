@@ -585,6 +585,7 @@ public class DesktopUiTests
     [Fact]
     public void AttributeTierStylingAndGoalkeeperProfileRenderCleanly()
     {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
         HeadlessDispatcher.Run(() =>
         {
             Loc.SetLanguage(UiLanguage.Vietnamese);
@@ -600,11 +601,20 @@ public class DesktopUiTests
             Assert.NotEqual(((Avalonia.Media.SolidColorBrush)sAvg.Text).Color, ((Avalonia.Media.SolidColorBrush)sGood.Text).Color);
             Assert.NotEqual(((Avalonia.Media.SolidColorBrush)sGood.Text).Color, ((Avalonia.Media.SolidColorBrush)sElite.Text).Color);
 
-            // Lower injury proneness must map to Elite emerald, high injury proneness to Very Low red
+            // Only Elite stats (17–20, or <=4 inverted) get a highlighted badge; small/average/good remain clean plain numbers
+            Assert.Equal(Avalonia.Media.Brushes.Transparent, sLow.Fill);
+            Assert.Equal(Avalonia.Media.Brushes.Transparent, sWeak.Fill);
+            Assert.Equal(Avalonia.Media.Brushes.Transparent, sAvg.Fill);
+            Assert.Equal(Avalonia.Media.Brushes.Transparent, sGood.Fill);
+            Assert.NotEqual(Avalonia.Media.Brushes.Transparent, sElite.Fill);
+
+            // Lower injury proneness must map to Elite emerald badge, high injury proneness to Very Low red without badge
             var invGood = OriginTheme.AttrStyle(3, lowerIsBetter: true);
             var invBad = OriginTheme.AttrStyle(18, lowerIsBetter: true);
             Assert.Equal(((Avalonia.Media.SolidColorBrush)sElite.Text).Color, ((Avalonia.Media.SolidColorBrush)invGood.Text).Color);
+            Assert.NotEqual(Avalonia.Media.Brushes.Transparent, invGood.Fill);
             Assert.Equal(((Avalonia.Media.SolidColorBrush)sLow.Text).Color, ((Avalonia.Media.SolidColorBrush)invBad.Text).Color);
+            Assert.Equal(Avalonia.Media.Brushes.Transparent, invBad.Fill);
 
             var world = SandboxWorldGenerator.Create();
             using var state = new WorkspaceState(world);
@@ -618,6 +628,9 @@ public class DesktopUiTests
             Assert.Contains(texts, t => t == "Thủ môn");
             Assert.Contains(texts, t => t.Contains("CHỈ SỐ ẨN"));
             Assert.Contains(texts, t => t.Contains("Yếu quá"));
+
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(win, Path.Combine(previewDir, "29-gk-attr-clean.png"));
 
             win.Close();
             HeadlessDispatcher.Pump();

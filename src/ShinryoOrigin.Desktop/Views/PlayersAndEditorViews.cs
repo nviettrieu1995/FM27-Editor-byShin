@@ -552,9 +552,14 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (int.TryParse(numBox.Text?.Trim(), out int parsed))
                     CommitValue((byte)Math.Clamp(parsed, 1, 20));
                 else
-                    numBox.Text = (currentValGetter?.Invoke() ?? latestVal).ToString();
+                    ApplyVisual((byte)(currentValGetter?.Invoke() ?? latestVal));
             }
 
+            numBox.GotFocus += (_, _) =>
+            {
+                numBadge.Background = OriginTheme.SurfaceBg;
+                numBadge.BorderBrush = OriginTheme.AccentCyan;
+            };
             numBox.LostFocus += (_, _) => ParseAndCommitText();
             numBox.KeyDown += (_, e) =>
             {

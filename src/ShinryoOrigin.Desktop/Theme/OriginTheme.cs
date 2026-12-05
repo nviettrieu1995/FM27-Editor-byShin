@@ -443,24 +443,24 @@ public static class OriginTheme
         if (eff <= 5)
         {
             var c = Color.Parse(IsDark ? "#F87171" : "#DC2626");
-            return new(new SolidColorBrush(c), new SolidColorBrush(c, 0.12), new SolidColorBrush(c, 0.38), FontWeight.SemiBold);
+            return new(new SolidColorBrush(c), Brushes.Transparent, Brushes.Transparent, FontWeight.SemiBold);
         }
         if (eff <= 9)
         {
-            return new(TextMuted, SurfaceBg, BorderSubtle, FontWeight.Medium);
+            return new(TextMuted, Brushes.Transparent, Brushes.Transparent, FontWeight.Medium);
         }
         if (eff <= 13)
         {
             var c = Color.Parse(IsDark ? "#FBBF24" : "#B45309");
-            return new(new SolidColorBrush(c), new SolidColorBrush(c, 0.10), new SolidColorBrush(c, 0.35), FontWeight.SemiBold);
+            return new(new SolidColorBrush(c), Brushes.Transparent, Brushes.Transparent, FontWeight.SemiBold);
         }
         if (eff <= 16)
         {
             var c = AccentCyan.Color;
-            return new(new SolidColorBrush(c), new SolidColorBrush(c, 0.15), new SolidColorBrush(c, 0.45), FontWeight.Bold);
+            return new(new SolidColorBrush(c), Brushes.Transparent, Brushes.Transparent, FontWeight.Bold);
         }
         var em = AccentEmerald.Color;
-        return new(new SolidColorBrush(em), new SolidColorBrush(em, 0.24), new SolidColorBrush(em, 0.72), FontWeight.Black);
+        return new(new SolidColorBrush(em), new SolidColorBrush(em, 0.22), new SolidColorBrush(em, 0.68), FontWeight.Black);
     }
 
     public static IBrush AttrBrush(int val) => AttrStyle(val).Text;

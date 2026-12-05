@@ -779,10 +779,24 @@ public sealed class ClubsAndWorldView : UserControl
 
             void ParseText()
             {
-                if (int.TryParse(numBox.Text?.Trim(), out int p)) CommitVal((byte)Math.Clamp(p, 1, 20));
-                else numBox.Text = latestVal.ToString();
+                if (int.TryParse(numBox.Text?.Trim(), out int p))
+                {
+                    CommitVal((byte)Math.Clamp(p, 1, 20));
+                }
+                else
+                {
+                    numBox.Text = latestVal.ToString();
+                    var stRest = OriginTheme.AttrStyle(latestVal, false);
+                    numBadge.Background = stRest.Fill;
+                    numBadge.BorderBrush = stRest.Border;
+                }
             }
 
+            numBox.GotFocus += (_, _) =>
+            {
+                numBadge.Background = OriginTheme.SurfaceBg;
+                numBadge.BorderBrush = OriginTheme.AccentCyan;
+            };
             numBox.LostFocus += (_, _) => ParseText();
             numBox.KeyDown += (_, e) =>
             {
