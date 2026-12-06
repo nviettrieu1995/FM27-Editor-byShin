@@ -526,7 +526,9 @@ public class DesktopUiTests
             Loc.SetLanguage(UiLanguage.Vietnamese);
             OriginTheme.SetMode(UiThemeMode.Dark);
             var state = new WorkspaceState(SandboxWorldGenerator.Create());
+            state.Preferences.LanguageChosen = true;
             state.Preferences.OnboardingCompleted = false;
+            state.Preferences.PersistToDisk = false;
 
             var shell = new MainShellWindow(state, suppressAutoOnboarding: false, autoConnectLive: false);
             shell.Width = 1480;
@@ -1733,6 +1735,141 @@ public class DesktopUiTests
                     shell.Close();
                     HeadlessDispatcher.Pump();
                 }
+            }
+            finally
+            {
+                Loc.SetLanguage(prevLang);
+                OriginTheme.SetMode(prevTheme);
+            }
+        });
+    }
+
+    [Fact]
+    public void V396FirstTimeLanguageFlagPickerSelectsVietnameseOrEnglishCleanly()
+    {
+        var prevLang = Loc.IsVi ? UiLanguage.Vietnamese : UiLanguage.English;
+        var prevTheme = OriginTheme.IsDark ? UiThemeMode.Dark : UiThemeMode.Light;
+
+        // Part A: JSON persistence round-trip & backwards compatibility with pre-v3.9.6 files
+        string tempPrefs = Path.Combine(Path.GetTempPath(), $"shinryo-prefs-{Guid.NewGuid():N}.json");
+        try
+        {
+            var freshPrefs = UserPreferences.Load(tempPrefs);
+            Assert.False(freshPrefs.LanguageChosen);
+
+            File.WriteAllText(tempPrefs, "{\"language\":\"Vietnamese\",\"onboardingCompleted\":true}");
+            var legacyPrefs = UserPreferences.Load(tempPrefs);
+            Assert.True(legacyPrefs.OnboardingCompleted);
+            Assert.False(legacyPrefs.LanguageChosen);
+
+            legacyPrefs.Language = UiLanguage.English;
+            legacyPrefs.LanguageChosen = true;
+            legacyPrefs.Save(tempPrefs);
+
+            var reloaded = UserPreferences.Load(tempPrefs);
+            Assert.Equal(UiLanguage.English, reloaded.Language);
+            Assert.True(reloaded.LanguageChosen);
+        }
+        finally
+        {
+            if (File.Exists(tempPrefs)) File.Delete(tempPrefs);
+        }
+
+        HeadlessDispatcher.Run(() =>
+        {
+            try
+            {
+                Loc.SetLanguage(UiLanguage.Vietnamese);
+                OriginTheme.SetMode(UiThemeMode.Dark);
+
+                // Part B: Fresh first-launch user sees Vietnam & USA flag cards before onboarding spotlight
+                var stateEn = new WorkspaceState(SandboxWorldGenerator.Create());
+                stateEn.Preferences.LanguageChosen = false;
+                stateEn.Preferences.OnboardingCompleted = false;
+                stateEn.Preferences.PersistToDisk = false;
+
+                var shellEn = new MainShellWindow(stateEn, suppressAutoOnboarding: false, autoConnectLive: false)
+                {
+                    Width = 1480,
+                    Height = 920,
+                };
+                shellEn.Show();
+                ForceLayout(shellEn);
+
+                var viBtn = shellEn.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagViBtn");
+                var enBtn = shellEn.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagEnBtn");
+                Assert.NotNull(viBtn);
+                Assert.NotNull(enBtn);
+                Assert.Contains(shellEn.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Choose Your Language"));
+                Assert.DoesNotContain(shellEn.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("FIRST-TIME SETUP") || (t.Text ?? "").Contains("HƯỚNG DẪN LẦN ĐẦU"));
+
+                if (Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_CAPTURE_LANG_PICKER") == "1")
+                {
+                    string shotPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "docs", "screenshots", "00-language-picker.png"));
+                    SavePng(shellEn, shotPath);
+                }
+
+                // Selecting USA flag sets English and transitions into English FIRST-TIME SETUP
+                enBtn!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shellEn);
+
+                Assert.Equal(UiLanguage.English, stateEn.Preferences.Language);
+                Assert.True(stateEn.Preferences.LanguageChosen);
+                Assert.False(Loc.IsVi);
+                Assert.Null(shellEn.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagEnBtn"));
+                Assert.Contains(shellEn.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("FIRST-TIME SETUP"));
+
+                shellEn.Close();
+                HeadlessDispatcher.Pump();
+
+                // Part C: Previously onboarded user opening v3.9.6 picks Vietnam flag and enters Vietnamese workspace directly
+                var stateVi = new WorkspaceState(SandboxWorldGenerator.Create());
+                stateVi.Preferences.Language = UiLanguage.English;
+                stateVi.Preferences.LanguageChosen = false;
+                stateVi.Preferences.OnboardingCompleted = true;
+                stateVi.Preferences.PersistToDisk = false;
+
+                var shellVi = new MainShellWindow(stateVi, suppressAutoOnboarding: false, autoConnectLive: false)
+                {
+                    Width = 1480,
+                    Height = 920,
+                };
+                shellVi.Show();
+                ForceLayout(shellVi);
+
+                var pickVi = shellVi.GetVisualDescendants().OfType<Button>().First(b => b.Name == "LangFlagViBtn");
+                pickVi.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shellVi);
+
+                Assert.Equal(UiLanguage.Vietnamese, stateVi.Preferences.Language);
+                Assert.True(stateVi.Preferences.LanguageChosen);
+                Assert.True(Loc.IsVi);
+                Assert.Null(shellVi.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagViBtn"));
+                Assert.DoesNotContain(shellVi.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("HƯỚNG DẪN LẦN ĐẦU"));
+
+                shellVi.Close();
+                HeadlessDispatcher.Pump();
+
+                // Part D: Returning user (LanguageChosen = true) skips flag picker completely on launch
+                var stateReturn = new WorkspaceState(SandboxWorldGenerator.Create());
+                stateReturn.Preferences.Language = UiLanguage.English;
+                stateReturn.Preferences.LanguageChosen = true;
+                stateReturn.Preferences.OnboardingCompleted = true;
+                stateReturn.Preferences.PersistToDisk = false;
+
+                var shellReturn = new MainShellWindow(stateReturn, suppressAutoOnboarding: false, autoConnectLive: false)
+                {
+                    Width = 1480,
+                    Height = 920,
+                };
+                shellReturn.Show();
+                ForceLayout(shellReturn);
+
+                Assert.Null(shellReturn.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagViBtn"));
+                Assert.Null(shellReturn.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagEnBtn"));
+
+                shellReturn.Close();
+                HeadlessDispatcher.Pump();
             }
             finally
             {

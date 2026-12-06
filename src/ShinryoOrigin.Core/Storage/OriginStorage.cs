@@ -59,6 +59,8 @@ public sealed class UserPreferences
     public string DatePattern { get; set; } = "dd-MM-yyyy";
     public string GraphicsDirectory { get; set; } = "";
     public bool OnboardingCompleted { get; set; } = false;
+    public bool LanguageChosen { get; set; } = false;
+    public bool PersistToDisk { get; set; } = true;
 
     public static UserPreferences Load(string? path = null)
     {
@@ -77,6 +79,7 @@ public sealed class UserPreferences
                 if (obj["datePattern"]?.GetValue<string>() is { Length: > 0 } dp) prefs.DatePattern = dp;
                 if (obj["graphicsDirectory"]?.GetValue<string>() is { } gd) prefs.GraphicsDirectory = gd;
                 if (obj["onboardingCompleted"] is { } ob) prefs.OnboardingCompleted = ob.GetValue<bool>();
+                if (obj["languageChosen"] is { } lc) prefs.LanguageChosen = lc.GetValue<bool>();
             }
             catch { OriginPaths.BackupCorruptFile(path); }
         }
@@ -85,6 +88,7 @@ public sealed class UserPreferences
 
     public void Save(string? path = null)
     {
+        if (!PersistToDisk && path is null) return;
         path ??= OriginPaths.File("preferences.json");
         lock (PrefsGate)
         {
@@ -98,6 +102,7 @@ public sealed class UserPreferences
                     ["datePattern"] = DatePattern,
                     ["graphicsDirectory"] = GraphicsDirectory,
                     ["onboardingCompleted"] = OnboardingCompleted,
+                    ["languageChosen"] = LanguageChosen,
                 };
                 OriginPaths.WriteTextAtomic(path, obj.ToJsonString(), Encoding.UTF8);
             }

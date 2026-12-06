@@ -1,6 +1,6 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.9.5`
+# ShinryoFM27-Origin `v3.9.6`
 
 **Clean-Room Windows x64 Live Memory Editor, 3-Axis Tactical & Trait Advisor, Scouting Workbench, Data Hub & Interactive Bilingual Onboarding Suite for Football Manager 27**
 
@@ -8,7 +8,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0EA5E9.svg)](#quick-start--build)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#quick-start--build)
 [![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#step-by-step-visual-screen-guide)
-[![Tests](https://img.shields.io/badge/Tests-55%20Passing-22C55E.svg)](#quick-start--build)
+[![Tests](https://img.shields.io/badge/Tests-56%20Passing-22C55E.svg)](#quick-start--build)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -28,7 +28,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ## What Sets It Apart from Conventional FM Utilities
 
-| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.9.5** |
+| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.9.6** |
 | :--- | :--- | :--- |
 | **Attribute Editing** | Edit raw 1–20 boxes blindly with no CA impact visibility | **Pure-Editor Studio**: live **Recommended CA (RCA)** estimator, **98-Role Budget Rebalancer** (shifts surplus points into core role primaries without inflating CA), **Surgical Clone DNA**, inline **`+N`/`-N` Delta Ghosting**, per-tab dirty counters (`•N`), and **Right-Click Field Revert** |
 | **Positions & Preferred Feet** | Type 14 numbers manually; basic Left/Right flag | **1-Click `20 ↔ 1` Position Code Toggles** (click any badge like `ST`, `AMC`, `DR` to flip between `20` and `1`), interactive **2D Pitch Map**, and **1–20 Left/Right Foot familiarity sliders** with 4 instant presets (`20/20 Either`, `20/12 Left`, `12/20 Right`, `Swap L ↔ R`) |
@@ -38,14 +38,24 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 | **Matchday Prep & Freeze** | Manual heal per player; freezes break after save reload/day pass | **Matchday Ready Top 18 + Self-Rebinding Freeze**: 1-click prepares Starting XI + 7 bench stars at 100% fitness/morale; pressing `F5` automatically rebinds freeze addresses via `PersonSubobjectAddress` without losing open Player Tabs |
 | **Memory Discovery** | Depends on static third-party pointer tables breaking every patch | Clean-room **PE32+ / MSVC x64 RTTI & Vtable Auto-Calibrator** + **self-healing live GameDate resolver** via contract timeline clustering |
 | **Tactics & Data Hub** | Separate third-party tactic planners or in-game-only charts | **98 unique FM27 roles**, 12 formations + `.fmf` detector, **4-Phase / 23-Instruction Deep Analysis**, `.md` Tactical Dossier export, **3 Hexagonal Team Radars vs League Avg**, and **Attack-vs-Defence League Scatter** |
-| **Bilingual Onboarding** | Steep learning curve with hidden features | Built-in **3-Step Bilingual Interactive Guide** (`VI` / `EN` live toggle) with step-by-step walkthroughs, pro tips & 1-click navigation for every workspace screen |
+| **Bilingual Onboarding** | Steep learning curve with hidden features | **First-Launch Vietnam / USA Flag Picker** (`v3.9.6`) + Built-in **3-Step Bilingual Interactive Guide** (`VI` / `EN` live toggle) with step-by-step walkthroughs, pro tips & 1-click navigation for every workspace screen |
 | **Distribution & License** | Closed-source, ad-supported, or paid tier locks | **100% Free & MIT Open Source**, single self-contained portable `.exe`, isolated storage in `%LocalApplicationData%\ShinryoFM27-Origin\` |
 
 ---
 
 ## Step-by-Step Visual Screen Guide
 
-*(All interface screenshots below show the English UI of `v3.9.5`. Switch seamlessly between **EN** and **VI** anytime from the bottom-right footer or inside the Interactive Guide.)*
+*(All workspace screenshots below show the English UI of `v3.9.6`. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, or switch anytime between **EN** and **VI** from the bottom-right footer or inside the Interactive Guide.)*
+
+### 0. First-Launch Language Selection (Vietnam & USA Flags)
+![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
+
+**Step-by-Step Walkthrough:**
+1. The very first time you open **ShinryoFM27-Origin**, a crisp two-flag overlay prompts you to pick **Vietnam (`Tiếng Việt`)** or **United States (`English (US)`)**.
+2. Clicking either flag immediately locks the UI, onboarding guide, tactical roles, and tooltips to your chosen language and persists `languageChosen` for future launches.
+3. Need to switch later? Click **`VI` / `EN`** in the bottom-right status bar anytime without restarting.
+
+---
 
 ### 1. Players Browser, Smart Search & Batch Mass Edit
 ![Players Browser](docs/screenshots/01-players-browser.png)
@@ -206,9 +216,9 @@ dotnet test ShinryoOrigin.slnx -c Release
 
 ### Package Standalone Portable Release
 ```powershell
-.\scripts\build-release.ps1 -Version 3.9.5
+.\scripts\build-release.ps1 -Version 3.9.6
 ```
-Produces a self-contained single-file executable in `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (or `dist\ShinryoFM27-Origin-v3.9.5\`) plus `dist\ShinryoFM27-Origin-v3.9.5-win-x64.zip` and `SHA256SUMS.txt`.
+Produces a self-contained single-file executable in `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (or `dist\ShinryoFM27-Origin-v3.9.6\`) plus `dist\ShinryoFM27-Origin-v3.9.6-win-x64.zip` and `SHA256SUMS.txt`.
 
 ### Live Usage Safety Note
 - Supports **Sandbox Demo** mode immediately with zero setup.

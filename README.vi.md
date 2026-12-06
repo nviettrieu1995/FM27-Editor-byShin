@@ -1,14 +1,14 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.9.5`
+# ShinryoFM27-Origin `v3.9.6`
 
 **Bộ công cụ Chỉnh sửa RAM Trực tiếp (Live Editor), Tư vấn Chiến thuật & Traits 3 Trục, Tuyển trạch, Data Hub & Hướng dẫn Từng bước Song ngữ (VI / EN) cho Football Manager 27**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0EA5E9.svg)](#cài-đặt-build--chạy-thử)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#cài-đặt-build--chạy-thử)
-[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#hướng-dẫn-chi-tiết-từng-màn-hình-v395)
-[![Tests](https://img.shields.io/badge/Tests-55%20Passing-22C55E.svg)](#cài-đặt-build--chạy-thử)
+[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#hướng-dẫn-chi-tiết-từng-màn-hình-v396)
+[![Tests](https://img.shields.io/badge/Tests-56%20Passing-22C55E.svg)](#cài-đặt-build--chạy-thử)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -20,13 +20,13 @@
 
 Phần lớn các công cụ hỗ trợ Football Manager truyền thống thường tách rời từng mảng (muốn soi cầu thủ dùng một phần mềm, muốn chỉnh chỉ số mở phần mềm khác, muốn thử chiến thuật phải tự tính ngoài), sửa chỉ số kiểu nhập tay rời rạc không kiểm soát CA, thiếu hướng dẫn trực quan cho người mới và tiềm ẩn rủi ro ghi nhầm vùng nhớ khi game qua ngày.
 
-**ShinryoFM27-Origin v3.9.5** được xây dựng **mới hoàn toàn 100% từ đầu** theo giấy phép **MIT**, gom toàn bộ quy trình **Chỉnh sửa Live RAM đóng-an-toàn – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Regen/Wonderkid – kèm Hướng dẫn tương tác từng bước 10 màn hình ngay trong app** vào một file `.exe` duy nhất chạy trên Windows x64 (có sẵn chế độ **Sandbox Demo 20 CLB** để trải nghiệm cả khi chưa mở game).
+**ShinryoFM27-Origin v3.9.6** được xây dựng **mới hoàn toàn 100% từ đầu** theo giấy phép **MIT**, gom toàn bộ quy trình **Chỉnh sửa Live RAM đóng-an-toàn – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Regen/Wonderkid – Chọn ngôn ngữ bằng 2 lá cờ Việt Nam / Mỹ ngay lần mở đầu – kèm Hướng dẫn tương tác từng bước 10 màn hình ngay trong app** vào một file `.exe` duy nhất chạy trên Windows x64 (có sẵn chế độ **Sandbox Demo 20 CLB** để trải nghiệm cả khi chưa mở game).
 
 ---
 
 ## Những điểm khác biệt vượt trội so với các công cụ khác
 
-| Tiêu chí | Các công cụ chỉnh sửa / soi FM thông thường | **ShinryoFM27-Origin v3.9.5** |
+| Tiêu chí | Các công cụ chỉnh sửa / soi FM thông thường | **ShinryoFM27-Origin v3.9.6** |
 | :--- | :--- | :--- |
 | **Chỉnh chỉ số & Kiểm soát CA** | Nhập số từng ô thủ công, dễ làm lệch CA hoặc mất cân bằng vai trò | **Pure-Editor Studio**: có đồng hồ **CA gợi ý (RCA)** tính theo thời gian thực, **Dồn điểm chuẩn Role** (tối ưu đúng chỉ số chính của 1 trong 98 vai trò mà không đẩy lố CA), **Chép DNA thông minh**, hiển thị **Delta Ghosting (`+N`/`-N`)**, chấm số lượng thay đổi trên từng tab (`•N`) và **Chuột phải để khôi phục từng ô** |
 | **Vị trí & Chân Trái / Phải** | Gõ tay từng số cho 14 vị trí; chỉnh chân thuận sơ sài | **Bấm 1 chạm nút Mã vị trí (`ST`, `AMC`, `DR`…) để BẬT/TẮT tức thì `20 ↔ 1`**, bản đồ **Sân 2D tương tác**, và thanh **Chân Trái / Phải 1–20 riêng biệt** kèm 4 preset nhanh (`Thuận 2 chân 20/20`, `Chân trái 20/12`, `Chân phải 12/20`, `Đổi L ↔ R`) |
@@ -36,14 +36,24 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 | **Chuẩn bị Top 18 & Tự nối Freeze** | Hồi thể lực từng người; freeze hay hỏng sau khi qua ngày / F5 | **Sẵn sàng Top 18 + Đóng băng tự bắt lại địa chỉ**: 1 click hồi 100% Thể lực / Cảm giác bóng / Tinh thần cho 11 đá chính + 7 dự bị mạnh nhất; nhấn `F5` tự động nối lại địa chỉ freeze qua `PersonSubobjectAddress` và **không đá người dùng khỏi tab đang mở** |
 | **Tự dò bộ nhớ (Auto-Calibrator)** | Phụ thuộc bảng offset đóng gói cứng từ bên thứ ba | `Fm27RuntimeScanner` phân tích **PE32+ / MSVC x64 RTTI & Vtable** ngay lúc chạy + tự khôi phục `GameDate` theo cụm ngày hợp đồng, 0% bảng offset bên thứ ba |
 | **Tactics 98 Role + Data Hub + Regen** | Tách rời từng app hoặc thiếu biểu đồ tổng quan giải đấu | **98 vai trò FM27**, 12 sơ đồ + đọc `.fmf`, **4 Giai đoạn / 23 Chỉ đạo**, xuất `.md`, **3 Radar CLB vs Giải**, **Phân tán Công/Thủ toàn giải**, lọc **Tuyển trạch đa điều kiện**, sửa **CLB/Staff**, và **Lò Wonderkid** |
-| **Onboarding Từng bước Song ngữ** | Khó biết hết tính năng ẩn & phím tắt hữu ích | Tích hợp sẵn **Hướng dẫn Từng bước cho 10 Màn hình** ngay trong app (nút **Hướng dẫn** / `F1`), cho phép **đổi live VI ↔ EN**, kèm **Mẹo thao tác nhanh** và nút **Mở màn hình này →** |
+| **Onboarding Từng bước Song ngữ** | Khó biết hết tính năng ẩn & phím tắt hữu ích | **Màn hình chọn 2 lá cờ Việt Nam / Mỹ ở lần mở đầu tiên** (`v3.9.6`) + tích hợp sẵn **Hướng dẫn Từng bước cho 10 Màn hình** ngay trong app (nút **Hướng dẫn** / `F1`), cho phép **đổi live VI ↔ EN**, kèm **Mẹo thao tác nhanh** và nút **Mở màn hình này →** |
 | **Miễn phí 100%, Portable & MIT** | Khóa tính năng trả phí, gắn quảng cáo hoặc đóng mã nguồn | Chạy thẳng bằng 1 file `.exe` độc lập, dữ liệu lưu riêng tại `%LocalApplicationData%\ShinryoFM27-Origin\` |
 
 ---
 
-## Hướng dẫn Chi tiết Từng màn hình (`v3.9.5`)
+## Hướng dẫn Chi tiết Từng màn hình (`v3.9.6`)
 
-*(Toàn bộ ảnh giao diện dưới đây chụp trực tiếp từ bản **tiếng Anh** của `v3.9.5` để đồng bộ cho cộng đồng GitHub; bạn có thể chuyển tự do giữa **VI** và **EN** ngay ở góc dưới bên phải app hoặc trong cửa sổ Hướng dẫn.)*
+*(Toàn bộ ảnh giao diện dưới đây chụp trực tiếp từ bản **tiếng Anh** của `v3.9.6` để đồng bộ cho cộng đồng GitHub; ở lần mở tool đầu tiên bạn sẽ chọn **lá cờ Việt Nam (`Tiếng Việt`)** hoặc **lá cờ Mỹ (`English`)**, và vẫn có thể chuyển tự do **VI ↔ EN** ở góc dưới bên phải bất cứ lúc nào.)*
+
+### 0. Màn hình Chọn Ngôn ngữ Lần đầu (2 Lá cờ Việt Nam & Mỹ)
+![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Ngay khi mở **ShinryoFM27-Origin** lần đầu tiên, cửa sổ nổi bật hiện ra 2 lá cờ **Việt Nam (`Tiếng Việt`)** và **Hoa Kỳ (`English (US)`)** để bạn chọn nhanh trước khi vào app.
+2. Bấm vào một trong hai lá cờ sẽ áp dụng ngôn ngữ tương ứng cho toàn bộ giao diện, hướng dẫn lần đầu (Onboarding) và tên vai trò/tuyệt kỹ, đồng thời lưu trạng thái `languageChosen` cho các lần mở sau.
+3. Sau này nếu muốn đổi ngôn ngữ, chỉ cần bấm nút **`VI` / `EN`** ở thanh trạng thái góc dưới bên phải.
+
+---
 
 ### 1. Danh sách Cầu thủ, Lọc thông minh & Sửa hàng loạt
 ![Players Browser](docs/screenshots/01-players-browser.png)
@@ -194,7 +204,7 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 - Windows 10 / 11 (x64)
 - [.NET 10 SDK](https://dotnet.microsoft.com/) *(bản `.exe` phát hành sẵn là bản độc lập tự chứa runtime, người dùng cuối không cần cài thêm .NET)*
 
-### Chạy bộ kiểm thử Release (55 tests)
+### Chạy bộ kiểm thử Release (56 tests)
 ```powershell
 dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release
@@ -202,9 +212,9 @@ dotnet test ShinryoOrigin.slnx -c Release
 
 ### Đóng gói bản Portable phát hành
 ```powershell
-.\scripts\build-release.ps1 -Version 3.9.5
+.\scripts\build-release.ps1 -Version 3.9.6
 ```
-Xuất ra file chạy độc lập tại `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (hoặc `dist\ShinryoFM27-Origin-v3.9.5\`) kèm gói `dist\ShinryoFM27-Origin-v3.9.5-win-x64.zip` và `SHA256SUMS.txt`.
+Xuất ra file chạy độc lập tại `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (hoặc `dist\ShinryoFM27-Origin-v3.9.6\`) kèm gói `dist\ShinryoFM27-Origin-v3.9.6-win-x64.zip` và `SHA256SUMS.txt`.
 
 ---
 

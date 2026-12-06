@@ -69,6 +69,7 @@ public sealed class MainShellWindow : Window
     int? _activePlayerId;
     bool _isConnectingLive;
     bool _hasEnteredWorkspace;
+    bool _firstTimeLanguagePickerActive;
     bool _firstTimeOnboardingActive;
     bool _onboardingPausedForLiveTools;
     string? _lastConnectionError;
@@ -92,9 +93,10 @@ public sealed class MainShellWindow : Window
     public MainShellWindow(WorkspaceState state, bool suppressAutoOnboarding = false, bool autoConnectLive = true)
     {
         State = state;
+        _firstTimeLanguagePickerActive = !suppressAutoOnboarding && !State.Preferences.LanguageChosen;
         _firstTimeOnboardingActive = !suppressAutoOnboarding && !State.Preferences.OnboardingCompleted;
-        if (_firstTimeOnboardingActive) _activeSectionIdx = 0;
-        _hasEnteredWorkspace = State.World.Players.Count > 0 && !_firstTimeOnboardingActive;
+        if (_firstTimeOnboardingActive || _firstTimeLanguagePickerActive) _activeSectionIdx = 0;
+        _hasEnteredWorkspace = State.World.Players.Count > 0 && !_firstTimeOnboardingActive && !_firstTimeLanguagePickerActive;
         Loc.SetLanguage(state.Preferences.Language);
         OriginTheme.SetMode(state.Preferences.Theme);
         MediaAssetResolver.SetCustomDirectory(state.Preferences.GraphicsDirectory);
@@ -186,13 +188,14 @@ public sealed class MainShellWindow : Window
             }
             if (e.Key == Key.F1)
             {
-                _ = OpenHelpShortcutsAsync();
+                if (!_firstTimeLanguagePickerActive)
+                    _ = OpenHelpShortcutsAsync();
                 e.Handled = true;
                 return;
             }
             if (e.Key == Key.F5)
             {
-                if (!(_firstTimeOnboardingActive && !_onboardingPausedForLiveTools))
+                if (!(_firstTimeLanguagePickerActive || (_firstTimeOnboardingActive && !_onboardingPausedForLiveTools)))
                     _ = RequestReloadLiveFm27Async();
                 e.Handled = true;
                 return;
@@ -201,7 +204,7 @@ public sealed class MainShellWindow : Window
 
             bool insideTextInput = FocusManager?.GetFocusedElement() is Control fc
                 && (fc is TextBox || fc is NumericUpDown || fc.GetVisualAncestors().OfType<TextBox>().Any() || fc.GetVisualAncestors().OfType<NumericUpDown>().Any());
-            bool onboardingBlocking = _firstTimeOnboardingActive && !_onboardingPausedForLiveTools;
+            bool onboardingBlocking = _firstTimeLanguagePickerActive || (_firstTimeOnboardingActive && !_onboardingPausedForLiveTools);
 
             switch (e.Key)
             {
@@ -265,6 +268,11 @@ public sealed class MainShellWindow : Window
                 case Key.D4: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(3); e.Handled = true; break;
                 case Key.D5: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(4); e.Handled = true; break;
                 case Key.D6:
+                    if (_firstTimeLanguagePickerActive)
+                    {
+                        e.Handled = true;
+                        break;
+                    }
                     if (_firstTimeOnboardingActive)
                     {
                         _onboardingPausedForLiveTools = true;
@@ -306,7 +314,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.9.5", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.9.6", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -409,6 +417,7 @@ public sealed class MainShellWindow : Window
             var next = Loc.IsVi ? UiLanguage.English : UiLanguage.Vietnamese;
             Loc.SetLanguage(next);
             State.Preferences.Language = next;
+            State.Preferences.LanguageChosen = true;
             State.Preferences.Save();
             RebuildWorkspaceTabs();
             RefreshStatusBar();
@@ -1030,6 +1039,24 @@ public sealed class MainShellWindow : Window
             $"Đã liên kết thư mục Ảnh/Logo FM ({MediaAssetResolver.SummaryText(true)})."));
     }
 
+    void SelectInitialLanguage(UiLanguage chosen)
+    {
+        _firstTimeLanguagePickerActive = false;
+        State.Preferences.Language = chosen;
+        State.Preferences.LanguageChosen = true;
+        State.Preferences.Save();
+        Loc.SetLanguage(chosen);
+        if (!_firstTimeOnboardingActive && State.World.Players.Count > 0)
+            _hasEnteredWorkspace = true;
+
+        RebuildWorkspaceTabs();
+        RefreshSidebarFooter();
+        RefreshStatusBar();
+        RefreshOnboardingOverlay();
+        if (!_firstTimeOnboardingActive)
+            SelectSection(_activeSectionIdx);
+    }
+
     void CompleteFirstTimeOnboarding(bool enterPlayersIfLoaded)
     {
         State.Preferences.OnboardingCompleted = true;
@@ -1111,6 +1138,159 @@ public sealed class MainShellWindow : Window
 
     void RefreshOnboardingOverlay()
     {
+        if (_firstTimeLanguagePickerActive)
+        {
+            Button BuildFlagCard(
+                string name,
+                Control flag,
+                string title,
+                string subtitle,
+                string badgeText,
+                ISolidColorBrush accent,
+                UiLanguage lang)
+            {
+                var cardContent = new StackPanel
+                {
+                    Spacing = 12,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Children =
+                    {
+                        flag,
+                        new TextBlock
+                        {
+                            Text = title,
+                            FontSize = 17,
+                            FontWeight = FontWeight.Bold,
+                            Foreground = OriginTheme.TextPrimary,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                        },
+                        new TextBlock
+                        {
+                            Text = subtitle,
+                            FontSize = 12,
+                            Foreground = OriginTheme.TextSecondary,
+                            TextAlignment = TextAlignment.Center,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                        new Border
+                        {
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Child = OriginTheme.Pill(badgeText, accent, 10.5),
+                        },
+                    },
+                };
+
+                var btn = new Button
+                {
+                    Name = name,
+                    Content = cardContent,
+                    Background = OriginTheme.CardElevatedBg,
+                    BorderBrush = OriginTheme.BorderSubtle,
+                    BorderThickness = new Thickness(1.5),
+                    CornerRadius = new CornerRadius(14),
+                    Padding = new Thickness(18, 20),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                };
+                btn.PointerEntered += (_, _) => btn.BorderBrush = accent;
+                btn.PointerExited += (_, _) => btn.BorderBrush = OriginTheme.BorderSubtle;
+                btn.Click += (_, _) => SelectInitialLanguage(lang);
+                return btn;
+            }
+
+            var flagGrid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,*"),
+                ColumnSpacing = 18,
+                Children =
+                {
+                    BuildFlagCard(
+                        name: "LangFlagViBtn",
+                        flag: FlagBadgeControl.CreateVietnamFlag(180, 120),
+                        title: "Tiếng Việt",
+                        subtitle: "Việt Nam · Giao diện & hướng dẫn tiếng Việt",
+                        badgeText: "VIỆT NAM · VI",
+                        accent: OriginTheme.AccentAmber,
+                        lang: UiLanguage.Vietnamese),
+                    SetCol(BuildFlagCard(
+                        name: "LangFlagEnBtn",
+                        flag: FlagBadgeControl.CreateUsaFlag(180, 120),
+                        title: "English (US)",
+                        subtitle: "United States · Full English UI & guide",
+                        badgeText: "UNITED STATES · EN",
+                        accent: OriginTheme.AccentCyan,
+                        lang: UiLanguage.English), 1),
+                },
+            };
+
+            var pickerPanel = new Border
+            {
+                Background = OriginTheme.CanvasBg,
+                BorderBrush = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.50),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(16),
+                Padding = new Thickness(28, 26),
+                MaxWidth = 660,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(24),
+                BoxShadow = OriginTheme.CardShadow(),
+                Child = new StackPanel
+                {
+                    Spacing = 16,
+                    Children =
+                    {
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 8,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Children =
+                            {
+                                OriginTheme.Pill("WELCOME · CHÀO MỪNG", OriginTheme.AccentCyan, 10.5),
+                                OriginTheme.Pill("v3.9.6", OriginTheme.TextMuted, 10.5),
+                            },
+                        },
+                        new TextBlock
+                        {
+                            Text = "Choose Your Language  ·  Chọn ngôn ngữ",
+                            FontSize = 20,
+                            FontWeight = FontWeight.Bold,
+                            Foreground = OriginTheme.TextPrimary,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            TextAlignment = TextAlignment.Center,
+                        },
+                        new TextBlock
+                        {
+                            Text = "First-time setup — pick a flag to launch in Vietnamese or English.\nLựa chọn lần đầu mở ứng dụng — bấm vào lá cờ để chọn ngôn ngữ hiển thị.",
+                            FontSize = 12.5,
+                            Foreground = OriginTheme.TextSecondary,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            TextAlignment = TextAlignment.Center,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                        flagGrid,
+                        new TextBlock
+                        {
+                            Text = "You can switch languages anytime via the VI / EN toggle in the bottom-right footer.",
+                            FontSize = 11.5,
+                            Foreground = OriginTheme.TextMuted,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            TextAlignment = TextAlignment.Center,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    },
+                },
+            };
+
+            _onboardingOverlay.Background = new SolidColorBrush(OriginTheme.IsDark ? Color.FromArgb(224, 6, 8, 12) : Color.FromArgb(190, 15, 23, 42));
+            _onboardingOverlay.Child = pickerPanel;
+            _onboardingOverlay.IsVisible = true;
+            return;
+        }
+
         if (!_firstTimeOnboardingActive || _onboardingPausedForLiveTools)
         {
             _onboardingOverlay.IsVisible = false;
@@ -1752,7 +1932,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.5", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.6", new StackPanel
         {
             Spacing = 6,
             Children =
