@@ -304,4 +304,88 @@ public class AnalyticsTests
             if (File.Exists(tmpPath)) File.Delete(tmpPath);
         }
     }
+
+    [Fact]
+    public void TraitFitEngineAppliesAttributeGatesFootFamiliarityAllPresetsMentalityAndFitScoreSorting()
+    {
+        // 1. Real populated DR/FB(S) with strong Crossing/Passing/Vision/FirstTouch/Composure but weak LongThrows/LongShots
+        var fb = new PlayerEntity
+        {
+            Id = 501,
+            FirstName = "Zach",
+            LastName = "Test",
+        };
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) fb.SetAttr(a, 13);
+        fb.SetAttr(Attr.Crossing, 17);
+        fb.SetAttr(Attr.Passing, 16);
+        fb.SetAttr(Attr.Vision, 15);
+        fb.SetAttr(Attr.FirstTouch, 16);
+        fb.SetAttr(Attr.Composure, 15);
+        fb.SetAttr(Attr.Decisions, 16);
+        fb.SetAttr(Attr.Dribbling, 15);
+        fb.SetAttr(Attr.Pace, 16);
+        fb.SetAttr(Attr.LongThrows, 6);
+        fb.SetAttr(Attr.LongShots, 6);
+        fb.SetAttr(Attr.LeftFoot, 10);
+        fb.SetAttr(Attr.RightFoot, 19);
+
+        var fbs = RoleCatalog.Find("FB_S")!;
+        var recs = TraitFitEngine.EvaluateAllTraits(
+            fb, PositionSlot.DefenderRight, fbs, TacticalPresetKind.Gegenpress, TeamMentality.Positive);
+
+        var longThrow = recs.First(r => r.Trait == TraitFlag.PossessesLongFlatThrow);
+        Assert.Equal(TraitFitLevel.Neutral, longThrow.Fit);
+        Assert.True(longThrow.DemotedByAttributes);
+
+        var crossEarly = recs.First(r => r.Trait == TraitFlag.CrossesEarly);
+        Assert.Equal(TraitFitLevel.Synergistic, crossEarly.Fit);
+        Assert.InRange(crossEarly.FitScore, 80, 99);
+
+        var oneTwos = recs.First(r => r.Trait == TraitFlag.PlaysOneTwos);
+        Assert.Equal(TraitFitLevel.Synergistic, oneTwos.Fit);
+
+        var synScores = recs.Where(r => r.Fit == TraitFitLevel.Synergistic).Select(r => r.FitScore).ToArray();
+        Assert.NotEmpty(synScores);
+        for (int i = 1; i < synScores.Length; i++)
+            Assert.True(synScores[i - 1] >= synScores[i], $"Synergistic recommendations must be sorted descending by FitScore ({synScores[i - 1]} < {synScores[i]}).");
+
+        // 2. Foot-familiarity checks on AML Inverted Forward
+        var ifA = RoleCatalog.Find("IF_A")!;
+        var rightFootedAml = new PlayerEntity { Id = 502, FirstName = "Right", LastName = "Inverter" };
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) rightFootedAml.SetAttr(a, 15);
+        rightFootedAml.SetAttr(Attr.LeftFoot, 8);
+        rightFootedAml.SetAttr(Attr.RightFoot, 20);
+        var rfCutIn = TraitFitEngine.EvaluateAllTraits(rightFootedAml, PositionSlot.AttackingMidLeft, ifA, TacticalPresetKind.Gegenpress, TeamMentality.Attacking)
+            .First(r => r.Trait == TraitFlag.CutsInsideFromLeftWing);
+        Assert.Equal(TraitFitLevel.Synergistic, rfCutIn.Fit);
+        Assert.True(rfCutIn.FitScore >= 82);
+
+        var leftFootedAml = new PlayerEntity { Id = 503, FirstName = "Left", LastName = "Winger", Traits = TraitFlag.AvoidsUsingWeakerFoot };
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) leftFootedAml.SetAttr(a, 15);
+        leftFootedAml.SetAttr(Attr.LeftFoot, 20);
+        leftFootedAml.SetAttr(Attr.RightFoot, 8);
+        var lfCutIn = TraitFitEngine.EvaluateAllTraits(leftFootedAml, PositionSlot.AttackingMidLeft, ifA, TacticalPresetKind.Gegenpress, TeamMentality.Attacking)
+            .First(r => r.Trait == TraitFlag.CutsInsideFromLeftWing);
+        Assert.Equal(TraitFitLevel.Neutral, lfCutIn.Fit);
+        Assert.True(lfCutIn.DemotedByAttributes);
+
+        var twoFooted = new PlayerEntity { Id = 504, FirstName = "Dual", LastName = "Foot" };
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) twoFooted.SetAttr(a, 15);
+        twoFooted.SetAttr(Attr.LeftFoot, 20);
+        twoFooted.SetAttr(Attr.RightFoot, 20);
+        var avoidWeak = TraitFitEngine.EvaluateAllTraits(twoFooted, PositionSlot.AttackingMidLeft, ifA, TacticalPresetKind.Balanced)
+            .First(r => r.Trait == TraitFlag.AvoidsUsingWeakerFoot);
+        Assert.Equal(TraitFitLevel.Conflict, avoidWeak.Fit);
+
+        // 3. Preset & Mentality differentiation (TikiTaka vs WingPlay, ParkTheBus/VeryDefensive vs Gegenpress/Attacking)
+        var tiki = TraitFitEngine.EvaluateAllTraits(fb, PositionSlot.DefenderRight, fbs, TacticalPresetKind.TikiTaka, TeamMentality.Positive);
+        Assert.Equal(TraitFitLevel.Neutral, tiki.First(r => r.Trait == TraitFlag.CrossesEarly).Fit);
+        Assert.Equal(TraitFitLevel.Synergistic, tiki.First(r => r.Trait == TraitFlag.PlaysShortSimplePasses).Fit);
+
+        var wbS = RoleCatalog.Find("WB_S")!;
+        var parkRecs = TraitFitEngine.EvaluateAllTraits(fb, PositionSlot.WingBackRight, wbS, TacticalPresetKind.ParkTheBus, TeamMentality.VeryDefensive);
+        Assert.Equal(TraitFitLevel.Conflict, parkRecs.First(r => r.Trait == TraitFlag.GetsForwardWheneverPossible).Fit);
+        var gegRecs = TraitFitEngine.EvaluateAllTraits(fb, PositionSlot.WingBackRight, wbS, TacticalPresetKind.Gegenpress, TeamMentality.Attacking);
+        Assert.Equal(TraitFitLevel.Synergistic, gegRecs.First(r => r.Trait == TraitFlag.GetsForwardWheneverPossible).Fit);
+    }
 }

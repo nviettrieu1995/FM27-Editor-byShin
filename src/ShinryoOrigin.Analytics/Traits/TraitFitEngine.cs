@@ -22,7 +22,8 @@ public sealed record TraitEvaluation(
     string NameVi,
     TraitFitLevel Fit,
     string ReasonEn,
-    string ReasonVi);
+    string ReasonVi,
+    int FitScore = 50);
 
 public sealed record TraitRecommendation(
     TraitFlag Trait,
@@ -35,7 +36,11 @@ public sealed record TraitRecommendation(
     bool IsOwned,
     TraitFlag? ClashesWithOwned,
     string? AttrNoteEn = null,
-    string? AttrNoteVi = null);
+    string? AttrNoteVi = null,
+    int FitScore = 50,
+    bool DemotedByAttributes = false,
+    string? StyleNoteEn = null,
+    string? StyleNoteVi = null);
 
 public sealed record TraitAuditReport(
     IReadOnlyList<TraitEvaluation> Evaluations,
@@ -50,9 +55,13 @@ public sealed record TraitAuditReport(
             : $"{SynergisticCount} fit · {NeutralCount} neutral · {ConflictCount} conflict");
 }
 
-/// <summary>Analyzes all 63 Player Traits against tactical slot, specific role duty, preset, and attributes.</summary>
+/// <summary>Analyzes all 63 Player Traits against tactical slot, role duty, preset, mentality, and actual player attributes.</summary>
 public static class TraitFitEngine
 {
+    readonly record struct AttributeFitResult(int ScoreDelta, TraitFitLevel? OverrideFit, bool Demoted, string? NoteEn, string? NoteVi);
+
+    readonly record struct StyleFitResult(int ScoreDelta, TraitFitLevel? OverrideFit, string? NoteEn, string? NoteVi);
+
     public static TraitCategory CategoryOf(TraitFlag trait) => trait switch
     {
         TraitFlag.GetsIntoOppositionArea or TraitFlag.ArrivesLateInOppositionArea or TraitFlag.MovesIntoChannels
@@ -130,26 +139,31 @@ public static class TraitFitEngine
         PlayerEntity player,
         PositionSlot slot,
         RoleDefinition role,
-        TacticalPresetKind preset = TacticalPresetKind.Balanced)
+        TacticalPresetKind preset = TacticalPresetKind.Balanced,
+        TeamMentality mentality = TeamMentality.Balanced)
     {
         var owned = player.OwnedTraits();
         if (owned.Count == 0)
             return new TraitAuditReport([], 0, 0, 0);
 
+        bool hasAttrs = HasPopulatedAttributes(player);
         var evals = new List<TraitEvaluation>(owned.Count);
         int syn = 0, neu = 0, con = 0;
 
         foreach (var trait in owned)
         {
-            var (en, vi) = EnumCatalog.TraitName(trait);
-            var (fit, reasonEn, reasonVi) = Classify(trait, slot, role, preset);
-            if (fit == TraitFitLevel.Synergistic) syn++;
-            else if (fit == TraitFitLevel.Conflict) con++;
+            var r = EvaluateSingleTrait(player, trait, slot, role, preset, mentality, hasAttrs);
+            if (r.Fit == TraitFitLevel.Synergistic) syn++;
+            else if (r.Fit == TraitFitLevel.Conflict) con++;
             else neu++;
-            evals.Add(new TraitEvaluation(trait, en, vi, fit, reasonEn, reasonVi));
+            evals.Add(new TraitEvaluation(trait, r.NameEn, r.NameVi, r.Fit, r.ReasonEn, r.ReasonVi, r.FitScore));
         }
 
-        evals.Sort((a, b) => OrderPriority(a.Fit).CompareTo(OrderPriority(b.Fit)));
+        evals.Sort((a, b) =>
+        {
+            int c = OrderPriority(a.Fit).CompareTo(OrderPriority(b.Fit));
+            return c != 0 ? c : b.FitScore.CompareTo(a.FitScore);
+        });
         return new TraitAuditReport(evals, syn, neu, con);
     }
 
@@ -157,35 +171,120 @@ public static class TraitFitEngine
         PlayerEntity player,
         PositionSlot slot,
         RoleDefinition role,
-        TacticalPresetKind preset = TacticalPresetKind.Balanced)
+        TacticalPresetKind preset = TacticalPresetKind.Balanced,
+        TeamMentality mentality = TeamMentality.Balanced)
     {
+        bool hasAttrs = HasPopulatedAttributes(player);
         var recs = new List<TraitRecommendation>(EnumCatalog.AllTraits.Count);
         foreach (TraitFlag trait in EnumCatalog.AllTraits)
         {
-            var (en, vi) = EnumCatalog.TraitName(trait);
-            var (fit, reasonEn, reasonVi) = Classify(trait, slot, role, preset);
-            bool isOwned = (player.Traits & trait) == trait;
-            TraitFlag? clash = null;
-            foreach (TraitFlag partner in MutuallyExclusivePartners(trait))
-            {
-                if ((player.Traits & partner) == partner)
-                {
-                    clash = partner;
-                    break;
-                }
-            }
-            var (attrEn, attrVi) = EvaluateAttributeReadiness(player, trait);
-            recs.Add(new TraitRecommendation(trait, en, vi, CategoryOf(trait), fit, reasonEn, reasonVi, isOwned, clash, attrEn, attrVi));
+            recs.Add(EvaluateSingleTrait(player, trait, slot, role, preset, mentality, hasAttrs));
         }
 
         recs.Sort((a, b) =>
         {
             int c = FitSortOrder(a.Fit).CompareTo(FitSortOrder(b.Fit));
             if (c != 0) return c;
+            int s = b.FitScore.CompareTo(a.FitScore);
+            if (s != 0) return s;
             if (a.IsOwned != b.IsOwned) return b.IsOwned.CompareTo(a.IsOwned);
             return string.Compare(a.NameEn, b.NameEn, StringComparison.Ordinal);
         });
         return recs;
+    }
+
+    static TraitRecommendation EvaluateSingleTrait(
+        PlayerEntity player,
+        TraitFlag trait,
+        PositionSlot slot,
+        RoleDefinition role,
+        TacticalPresetKind preset,
+        TeamMentality mentality,
+        bool hasAttrs)
+    {
+        var (en, vi) = EnumCatalog.TraitName(trait);
+        var (baseFit, reasonEn, reasonVi) = Classify(trait, slot, role, preset);
+
+        bool isOwned = (player.Traits & trait) == trait;
+        TraitFlag? clash = null;
+        foreach (TraitFlag partner in MutuallyExclusivePartners(trait))
+        {
+            if ((player.Traits & partner) == partner)
+            {
+                clash = partner;
+                break;
+            }
+        }
+
+        var attrRes = hasAttrs
+            ? EvaluateAttributeFit(player, trait, slot, baseFit)
+            : default;
+
+        var styleRes = EvaluateTacticalStyle(trait, slot, role, preset, mentality, baseFit);
+
+        TraitFitLevel fit = baseFit;
+        bool demoted = false;
+
+        // Style modifier adjusts fit before attribute gates (never promotes inherent slot conflicts like GK/wrong-flank)
+        if (styleRes.OverrideFit is { } styleOverride)
+        {
+            if (styleOverride == TraitFitLevel.Conflict)
+                fit = TraitFitLevel.Conflict;
+            else if (styleOverride == TraitFitLevel.Neutral && fit == TraitFitLevel.Synergistic)
+                fit = TraitFitLevel.Neutral;
+            else if (styleOverride == TraitFitLevel.Synergistic && fit == TraitFitLevel.Neutral)
+                fit = TraitFitLevel.Synergistic;
+        }
+
+        // Player attribute gate overrides (weak core attributes block/demote incompatible recommendations)
+        if (attrRes.OverrideFit is { } attrOverride)
+        {
+            if (attrOverride == TraitFitLevel.Conflict)
+            {
+                fit = TraitFitLevel.Conflict;
+                demoted = attrRes.Demoted;
+            }
+            else if (attrOverride == TraitFitLevel.Neutral && fit == TraitFitLevel.Synergistic)
+            {
+                fit = TraitFitLevel.Neutral;
+                demoted = attrRes.Demoted;
+            }
+        }
+
+        int baseScore = fit switch
+        {
+            TraitFitLevel.Synergistic => 74,
+            TraitFitLevel.Neutral => 46,
+            _ => 16,
+        };
+        int fitScore = Math.Clamp(baseScore + attrRes.ScoreDelta + styleRes.ScoreDelta + (demoted ? -8 : 0), 0, 99);
+
+        return new TraitRecommendation(
+            trait,
+            en,
+            vi,
+            CategoryOf(trait),
+            fit,
+            reasonEn,
+            reasonVi,
+            isOwned,
+            clash,
+            attrRes.NoteEn,
+            attrRes.NoteVi,
+            fitScore,
+            demoted,
+            styleRes.NoteEn,
+            styleRes.NoteVi);
+    }
+
+    static bool HasPopulatedAttributes(PlayerEntity player)
+    {
+        for (int i = 0; i < player.Attributes.Length; i++)
+        {
+            if (player.Attributes[i] > 0)
+                return true;
+        }
+        return false;
     }
 
     static int OrderPriority(TraitFitLevel f) => f switch
@@ -202,51 +301,745 @@ public static class TraitFitEngine
         _ => 2,
     };
 
-    static (string? En, string? Vi) EvaluateAttributeReadiness(PlayerEntity player, TraitFlag trait)
+    static AttributeFitResult EvaluateAttributeFit(
+        PlayerEntity player,
+        TraitFlag trait,
+        PositionSlot slot,
+        TraitFitLevel baseFit)
     {
-        bool Ready(params Attr[] attrs) => attrs.All(a => player.GetAttr(a) >= 14);
-        bool Weak(params Attr[] attrs) => attrs.All(a => player.GetAttr(a) < 10);
-
-        return trait switch
+        double Avg(params Attr[] attrs)
         {
-            TraitFlag.PlacesShots => Ready(Attr.Finishing, Attr.Composure)
-                ? ("Supported by high Finishing/Composure", "Chỉ số Dứt điểm & Bình tĩnh cao rất hợp")
-                : Weak(Attr.Finishing, Attr.Composure) ? ("Low Finishing/Composure", "Dứt điểm & Bình tĩnh còn thấp") : (null, null),
-            TraitFlag.TriesKillerBallsOften => Ready(Attr.Vision, Attr.Passing)
-                ? ("Elite Vision & Passing backing", "Tầm nhìn & Chuyền bóng rất tốt để chọc khe")
-                : Weak(Attr.Vision, Attr.Passing) ? ("Low Vision/Passing", "Tầm nhìn & Chuyền bóng còn hạn chế") : (null, null),
-            TraitFlag.ShootsFromDistance or TraitFlag.HitsFreeKicksWithPower => Ready(Attr.LongShots, Attr.Technique)
-                ? ("Strong Long Shots & Technique", "Sút xa & Kỹ thuật tốt")
-                : player.GetAttr(Attr.LongShots) <= 9 ? ("Low Long Shots attribute", "Chỉ số Sút xa còn thấp") : (null, null),
-            TraitFlag.KnocksBallPastOpponent => Ready(Attr.Pace, Attr.Acceleration)
-                ? ("Explosive Pace/Accel synergy", "Tốc độ & Tăng tốc cao rất hợp đẩy bóng")
-                : Weak(Attr.Pace, Attr.Acceleration) ? ("Needs higher Pace/Accel", "Thiếu Tốc độ & Tăng tốc") : (null, null),
-            TraitFlag.PossessesLongFlatThrow => player.GetAttr(Attr.LongThrows) >= 14
-                ? ("Backed by high Long Throws", "Ném biên dài cao phát huy tối đa")
-                : player.GetAttr(Attr.LongThrows) <= 9 ? ("Low Long Throws attribute", "Chỉ số Ném biên dài thấp") : (null, null),
-            TraitFlag.LikesToBeatOffsideTrap => Ready(Attr.OffTheBall, Attr.Anticipation, Attr.Pace)
-                ? ("Elite Off the Ball, Anticipation & Pace", "Chạy chỗ, Phán đoán & Tốc độ cực hợp phá bẫy")
-                : Weak(Attr.OffTheBall, Attr.Anticipation) ? ("Needs higher Off the Ball/Anticipation", "Chạy chỗ & Phán đoán còn thấp") : (null, null),
-            TraitFlag.CrossesEarly => player.GetAttr(Attr.Crossing) >= 14
-                ? ("Strong Crossing quality", "Chỉ số Tạt bóng tốt để tạt sớm")
-                : player.GetAttr(Attr.Crossing) <= 9 ? ("Low Crossing attribute", "Chỉ số Tạt bóng còn thấp") : (null, null),
-            TraitFlag.UsesLongThrowToStartCounterAttacks => player.GetAttr(Attr.Throwing) >= 14
-                ? ("High GK Throwing backs counter launches", "Ném bóng TM cao, phát động phản công rất chuẩn")
-                : player.GetAttr(Attr.Throwing) <= 9 ? ("Low GK Throwing attribute", "Chỉ số Ném bóng TM còn thấp") : (null, null),
-            TraitFlag.PlaysBallWithFeet => Ready(Attr.FirstTouch, Attr.Passing, Attr.Kicking)
-                ? ("Calm First Touch, Passing & Kicking", "Bước một, Chuyền & Phát bóng tốt")
-                : Weak(Attr.FirstTouch, Attr.Passing) ? ("Risky footwork attributes", "Bước một & Chuyền bóng còn hạn chế") : (null, null),
-            TraitFlag.DemandsToTakeFreeKicks => player.GetAttr(Attr.FreeKicks) >= 14
-                ? ("Backed by strong Free Kick Taking", "Đá phạt tốt, xứng đáng nhận sút phạt")
-                : player.GetAttr(Attr.FreeKicks) <= 9 ? ("Low Free Kick accuracy", "Chỉ số Đá phạt thấp") : (null, null),
-            TraitFlag.DemandsToTakePenalties => player.GetAttr(Attr.PenaltyTaking) >= 14
-                ? ("Backed by high Penalty Taking", "Phạt đền cao, đáng tin cậy trên chấm 11m")
-                : player.GetAttr(Attr.PenaltyTaking) <= 9 ? ("Low Penalty Taking", "Chỉ số Phạt đền còn thấp") : (null, null),
-            TraitFlag.TriesTricks => Ready(Attr.Flair, Attr.Dribbling)
-                ? ("High Flair & Dribbling supports tricks", "Ngẫu hứng & Rê bóng cao tạo đột biến")
-                : Weak(Attr.Flair, Attr.Dribbling) ? ("Needs higher Flair/Dribbling", "Ngẫu hứng & Rê bóng còn thấp") : (null, null),
-            _ => (null, null),
-        };
+            int sum = 0;
+            foreach (var a in attrs) sum += player.GetAttr(a);
+            return (double)sum / attrs.Length;
+        }
+        int Delta(double avg, double baseline = 12.5) =>
+            (int)Math.Clamp(Math.Round((avg - baseline) * 3.0), -18, 18);
+
+        int lf = player.GetAttr(Attr.LeftFoot);
+        int rf = player.GetAttr(Attr.RightFoot);
+        bool hasFootData = lf > 0 || rf > 0;
+        bool isLeftFlank = slot is PositionSlot.DefenderLeft or PositionSlot.WingBackLeft or PositionSlot.MidfielderLeft or PositionSlot.AttackingMidLeft;
+        bool isRightFlank = slot is PositionSlot.DefenderRight or PositionSlot.WingBackRight or PositionSlot.MidfielderRight or PositionSlot.AttackingMidRight;
+
+        // Hard GK vs Outfield conflict keeps focus on slot mismatch
+        if (slot == PositionSlot.Goalkeeper && baseFit == TraitFitLevel.Conflict)
+            return default;
+
+        switch (trait)
+        {
+            case TraitFlag.PossessesLongFlatThrow:
+            {
+                int lt = player.GetAttr(Attr.LongThrows);
+                int d = Delta(lt, 13.0);
+                if (lt < 13)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Long Throws {lt}/20 (needs ≥13)", $"Ném biên dài chỉ {lt}/20 (cần ≥13)");
+                if (lt >= 15)
+                    return new(d + 4, null, false, $"Backed by Long Throws {lt}/20", $"Ném biên dài {lt}/20 phát huy tối đa");
+                return new(d, null, false, $"Long Throws {lt}/20", $"Ném biên dài {lt}/20");
+            }
+
+            case TraitFlag.CrossesEarly:
+            {
+                int cr = player.GetAttr(Attr.Crossing);
+                int tech = player.GetAttr(Attr.Technique);
+                int flankFoot = isLeftFlank ? lf : isRightFlank ? rf : Math.Max(lf, rf);
+                int d = Delta((cr * 2.0 + tech) / 3.0, 12.5) + (hasFootData && flankFoot >= 15 ? 4 : 0);
+                if (cr < 11)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Crossing {cr}/20 too low for early crosses", $"Tạt bóng {cr}/20 còn thấp để tạt sớm");
+                if (cr >= 14)
+                    return new(d, null, false, $"Strong Crossing {cr}/20", $"Chỉ số Tạt bóng {cr}/20 rất tốt để tạt sớm");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.TriesLongRangePasses:
+            case TraitFlag.SwitchesBallToOtherFlank:
+            {
+                int pas = player.GetAttr(Attr.Passing);
+                int vis = player.GetAttr(Attr.Vision);
+                double avg = Avg(Attr.Passing, Attr.Vision, Attr.Technique);
+                int d = Delta(avg, 12.5);
+                if (pas < 11 || vis < 10 || avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Passing {pas}/Vision {vis} too low for long switches", $"Chuyền {pas}/Tầm nhìn {vis} còn yếu để phất dài");
+                if (pas >= 14 && vis >= 14)
+                    return new(d, null, false, $"Elite Passing {pas} & Vision {vis}", $"Chuyền {pas} & Tầm nhìn {vis} rất chuẩn xác");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.TriesKillerBallsOften:
+            {
+                int vis = player.GetAttr(Attr.Vision);
+                int pas = player.GetAttr(Attr.Passing);
+                double avg = Avg(Attr.Vision, Attr.Passing, Attr.Decisions);
+                int d = Delta(avg, 12.5);
+                if (vis < 11 || avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Vision {vis}/Passing {pas} limits through balls", $"Tầm nhìn {vis}/Chuyền {pas} chưa đủ sắc để chọc khe");
+                if (vis >= 14 && pas >= 14)
+                    return new(d, null, false, $"Elite Vision {vis} & Passing {pas}", $"Tầm nhìn {vis} & Chuyền {pas} cực hợp chọc khe");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.PlaysOneTwos:
+            {
+                double avg = Avg(Attr.Passing, Attr.FirstTouch, Attr.OffTheBall, Attr.Decisions);
+                int d = Delta(avg, 12.0);
+                if (avg < 11.0)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Low Passing/First Touch/Off the Ball for one-twos", "Chuyền/Bước một/Chạy chỗ chưa đủ mượt để bật nhả");
+                if (avg >= 14.5)
+                    return new(d, null, false, "Crisp combination attributes", "Chuyền, Bước một & Chạy chỗ cao bật nhả rất mượt");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.PlaysWayOutOfTrouble:
+            {
+                int comp = player.GetAttr(Attr.Composure);
+                int dec = player.GetAttr(Attr.Decisions);
+                double avg = Avg(Attr.Composure, Attr.FirstTouch, Attr.Decisions, Attr.Technique);
+                int d = Delta(avg, 12.5);
+                if (comp <= 8 || dec <= 8)
+                    return new(d - 6, TraitFitLevel.Conflict, true,
+                        $"Low Composure {comp}/Decisions {dec} risks turnovers", $"Bình tĩnh {comp}/Quyết định {dec} thấp — dễ mất bóng nguy hiểm");
+                if (avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs higher Composure & First Touch under press", "Cần Bình tĩnh & Bước một cao hơn để thoát pressing");
+                if (avg >= 14.5)
+                    return new(d, null, false, $"Calm Composure {comp} under press", $"Bình tĩnh {comp} & Kỹ thuật cao thoát pressing rất tốt");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.DictatesTempo:
+            {
+                double avg = Avg(Attr.Decisions, Attr.Composure, Attr.Passing, Attr.Vision);
+                int d = Delta(avg, 12.5);
+                if (avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs higher Decisions & Composure to dictate tempo", "Quyết định & Bình tĩnh chưa đủ để cầm nhịp");
+                if (avg >= 14.5)
+                    return new(d, null, false, "Elite mental & passing control", "Tư duy & Chuyền bóng đẳng cấp để điều phối nhịp");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.PlaysShortSimplePasses:
+            {
+                double avg = Avg(Attr.Passing, Attr.Decisions, Attr.FirstTouch);
+                return new(Delta(avg, 12.0), null, false,
+                    avg >= 14 ? "Clean short passing & Decisions" : null,
+                    avg >= 14 ? "Chuyền & Quyết định tốt giữ nhịp an toàn" : null);
+            }
+
+            case TraitFlag.UsesOutsideOfBoot:
+            {
+                int tech = player.GetAttr(Attr.Technique);
+                int flair = player.GetAttr(Attr.Flair);
+                int footBonus = hasFootData && Math.Min(lf, rf) <= 11 && tech >= 13 ? 5 : 0;
+                int d = Delta((tech + flair) / 2.0, 12.5) + footBonus;
+                if (tech < 12 && flair < 12)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Technique {tech}/Flair {flair} low for outside-of-boot", $"Kỹ thuật {tech}/Ngẫu hứng {flair} chưa đủ vẩy má ngoài");
+                if (footBonus > 0)
+                    return new(d, null, false, $"Technique {tech}/20 compensates for weak foot", $"Kỹ thuật {tech}/20 bù đắp tốt cho chân không thuận");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.RunsWithBallDownLeft:
+            case TraitFlag.RunsWithBallDownRight:
+            case TraitFlag.RunsWithBallThroughCentre:
+            case TraitFlag.RunsWithBallOften:
+            case TraitFlag.LikesToBeatOpponentRepeatedly:
+            {
+                int drib = player.GetAttr(Attr.Dribbling);
+                double avg = Avg(Attr.Dribbling, Attr.Pace, Attr.Acceleration, Attr.Agility);
+                int d = Delta(avg, 12.5);
+                if (drib < 11 || avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Dribbling {drib}/Pace avg {avg:0.0} too low for frequent carrying", $"Rê bóng {drib}/Tốc độ chưa đủ tốt để dốc bóng nhiều");
+                if (avg >= 14.5)
+                    return new(d, null, false, $"High Dribbling {drib} & Carrying burst", $"Rê bóng {drib} & tốc độ cao rất hợp cầm bóng đột phá");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.KnocksBallPastOpponent:
+            {
+                int pace = player.GetAttr(Attr.Pace);
+                int acc = player.GetAttr(Attr.Acceleration);
+                double avg = (pace + acc) / 2.0;
+                int d = Delta(avg, 13.0);
+                if (pace < 13 && acc < 13)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Pace {pace}/Accel {acc} below speed threshold", $"Tốc độ {pace}/Tăng tốc {acc} chưa đủ bứt phá đẩy bóng");
+                if (avg >= 14.5)
+                    return new(d, null, false, "Explosive Pace/Accel synergy", "Tốc độ & Tăng tốc cao rất hợp đẩy bóng");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.BringsBallOutOfDefence:
+            {
+                int drib = player.GetAttr(Attr.Dribbling);
+                double avg = Avg(Attr.Dribbling, Attr.Composure, Attr.Passing);
+                int d = Delta(avg, 12.0);
+                if (drib < 10 || avg < 11.0)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs higher Dribbling/Composure to carry out of defence", "Rê bóng & Bình tĩnh còn thấp để dẫn bóng tuyến dưới");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.GetsForwardWheneverPossible:
+            {
+                int stam = player.GetAttr(Attr.Stamina);
+                int pace = player.GetAttr(Attr.Pace);
+                double avg = Avg(Attr.Stamina, Attr.WorkRate, Attr.OffTheBall, Attr.Pace);
+                int d = Delta(avg, 12.5);
+                if (stam < 10 && pace < 10)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Low Stamina {stam}/Pace {pace} for relentless overlaps", $"Thể lực {stam}/Tốc độ {pace} thấp, khó dâng cao liên tục");
+                if (avg >= 14.5)
+                    return new(d, null, false, $"Engine Stamina {stam} & Off the Ball support overlaps", $"Thể lực {stam} & Chạy chỗ tốt hỗ trợ dâng cao hiệu quả");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.GetsIntoOppositionArea:
+            case TraitFlag.ArrivesLateInOppositionArea:
+            {
+                int otb = player.GetAttr(Attr.OffTheBall);
+                double avg = Avg(Attr.OffTheBall, Attr.Anticipation, Attr.Finishing);
+                int d = Delta(avg, 12.0);
+                if (otb < 11)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Off the Ball {otb}/20 low for box runs", $"Di chuyển không bóng {otb}/20 thấp cho xâm nhập vòng cấm");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.MovesIntoChannels:
+            {
+                double avg = Avg(Attr.OffTheBall, Attr.Pace, Attr.Acceleration, Attr.WorkRate);
+                int d = Delta(avg, 12.0);
+                if (avg < 11.0)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs higher Off the Ball/Pace to stretch channels", "Chạy chỗ & Tốc độ còn hạn chế để dạt nách");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.LikesToBeatOffsideTrap:
+            {
+                int otb = player.GetAttr(Attr.OffTheBall);
+                double avg = Avg(Attr.OffTheBall, Attr.Anticipation, Attr.Pace);
+                int d = Delta(avg, 12.5);
+                if (otb < 11 || avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs higher Off the Ball, Anticipation & Pace", "Chạy chỗ, Phán đoán & Tốc độ còn thấp để phá bẫy việt vị");
+                if (avg >= 14.0)
+                    return new(d, null, false, "Elite Off the Ball, Anticipation & Pace", "Chạy chỗ, Phán đoán & Tốc độ cực hợp phá bẫy");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.PlaysWithBackToGoal:
+            {
+                int str = player.GetAttr(Attr.Strength);
+                int bal = player.GetAttr(Attr.Balance);
+                double avg = Avg(Attr.Strength, Attr.Balance, Attr.FirstTouch);
+                int d = Delta(avg, 12.5);
+                if (str < 12 && bal < 12)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Strength {str}/Balance {bal} too light for hold-up play", $"Sức mạnh {str}/Thăng bằng {bal} yếu để tì đè làm tường");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.PlacesShots:
+            {
+                int fin = player.GetAttr(Attr.Finishing);
+                double avg = Avg(Attr.Finishing, Attr.Composure, Attr.Technique);
+                int d = Delta(avg, 12.5);
+                if (fin < 11 || avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Finishing & Composure too low for placed shots", "Dứt điểm & Bình tĩnh còn thấp để đặt lòng hiểm");
+                if (avg >= 14.0)
+                    return new(d, null, false, "Supported by high Finishing/Composure", "Chỉ số Dứt điểm & Bình tĩnh cao rất hợp");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.ShootsWithPower:
+            {
+                int fin = player.GetAttr(Attr.Finishing);
+                int ls = player.GetAttr(Attr.LongShots);
+                double avg = Avg(Attr.Finishing, Attr.LongShots, Attr.Strength);
+                int d = Delta(avg, 12.0);
+                if (fin < 10 && ls < 11)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Low Finishing/Long Shots for power shots", "Dứt điểm & Sút xa còn thấp");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.CurlsBall:
+            {
+                int tech = player.GetAttr(Attr.Technique);
+                double avg = Avg(Attr.Technique, Attr.Flair, Attr.Crossing, Attr.Finishing);
+                int d = Delta(avg, 12.0);
+                if (tech < 12)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Technique {tech}/20 low for curling ball", $"Kỹ thuật {tech}/20 còn hạn chế để cứa bóng xoáy");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.TriesFirstTimeShots:
+            {
+                double avg = Avg(Attr.Finishing, Attr.Anticipation, Attr.FirstTouch, Attr.Composure);
+                int d = Delta(avg, 12.5);
+                if (avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs sharper First Touch & Finishing for 1-touch shots", "Bước một & Dứt điểm chưa đủ bén để sút 1 chạm");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.LikesToRoundKeeper:
+            case TraitFlag.LikesToLobKeeper:
+            {
+                double avg = Avg(Attr.Composure, Attr.Technique, Attr.Finishing);
+                int d = Delta(avg, 12.5);
+                if (avg < 11.5)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs higher Composure & Technique for 1v1 keeper finishes", "Bình tĩnh & Kỹ thuật chưa đủ cao để qua/lốp thủ môn");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.AttemptsOverheadKicks:
+            {
+                int agi = player.GetAttr(Attr.Agility);
+                int flair = player.GetAttr(Attr.Flair);
+                int d = Delta((agi + flair) / 2.0, 12.5);
+                if (agi < 12 || flair < 12)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Low Agility/Flair for acrobatic finishes", "Thân thiện/Ngẫu hứng còn thấp để móc bóng");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.ShootsFromDistance:
+            {
+                int ls = player.GetAttr(Attr.LongShots);
+                int tech = player.GetAttr(Attr.Technique);
+                int d = Delta((ls * 2.0 + tech) / 3.0, 12.5);
+                if (ls <= 8)
+                    return new(d - 6, TraitFitLevel.Conflict, true,
+                        $"Long Shots {ls}/20 wastes possessions", $"Sút xa chỉ {ls}/20 — dễ phí bóng khi bắn xa");
+                if (ls < 12)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Long Shots {ls}/20 below ideal threshold", $"Chỉ số Sút xa {ls}/20 chưa đủ uy lực");
+                if (ls >= 14 && tech >= 13)
+                    return new(d, null, false, $"Strong Long Shots {ls} & Technique {tech}", $"Sút xa {ls} & Kỹ thuật {tech} rất tốt");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.TriesTricks:
+            {
+                int flair = player.GetAttr(Attr.Flair);
+                int drib = player.GetAttr(Attr.Dribbling);
+                int d = Delta((flair + drib) / 2.0, 12.5);
+                if (flair <= 8 || drib <= 8)
+                    return new(d - 6, TraitFitLevel.Conflict, true,
+                        $"Flair {flair}/Dribbling {drib} too weak for tricks", $"Ngẫu hứng {flair}/Rê bóng {drib} yếu — dễ mất bóng khi làm màu");
+                if (flair < 12 || drib < 12)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Needs higher Flair & Dribbling", "Ngẫu hứng & Rê bóng còn thấp");
+                if (flair >= 14 && drib >= 14)
+                    return new(d, null, false, $"High Flair {flair} & Dribbling {drib}", $"Ngẫu hứng {flair} & Rê bóng {drib} tạo đột biến");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.DivesIntoTackles:
+            {
+                int tack = player.GetAttr(Attr.Tackling);
+                int dec = player.GetAttr(Attr.Decisions);
+                double avg = Avg(Attr.Tackling, Attr.Decisions, Attr.Anticipation);
+                int d = Delta(avg, 12.5);
+                if (tack <= 9 || dec <= 9)
+                    return new(d - 6, TraitFitLevel.Conflict, true,
+                        $"Tackling {tack}/Decisions {dec} risks cards & fouls", $"Tắc bóng {tack}/Quyết định {dec} thấp — xoạc liều dễ ăn thẻ");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.DoesNotDiveIntoTackles:
+            {
+                double avg = Avg(Attr.Positioning, Attr.Tackling, Attr.Concentration);
+                return new(Delta(avg, 12.0), null, false,
+                    avg >= 14 ? $"Smart Positioning {player.GetAttr(Attr.Positioning)} & Tackling backing" : null,
+                    avg >= 14 ? $"Chọn vị trí {player.GetAttr(Attr.Positioning)} & Tắc bóng tốt để giữ cự ly" : null);
+            }
+
+            case TraitFlag.MarksOpponentTightly:
+            {
+                int mark = player.GetAttr(Attr.Marking);
+                double avg = Avg(Attr.Marking, Attr.Positioning, Attr.Concentration);
+                int d = Delta(avg, 12.0);
+                if (mark < 11)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Marking {mark}/20 low for tight marking", $"Kèm người chỉ {mark}/20, khó đeo bám chặt");
+                if (avg >= 14)
+                    return new(d, null, false, $"Sharp Marking {mark} & Positioning", $"Kèm người {mark} & Chọn vị trí rất chắc");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.LikesBallPlayedIntoFeet:
+            {
+                int ft = player.GetAttr(Attr.FirstTouch);
+                double avg = Avg(Attr.FirstTouch, Attr.Technique, Attr.Balance);
+                int d = Delta(avg, 12.0);
+                if (ft < 11)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"First Touch {ft}/20 too loose for tight feet service", $"Bước một {ft}/20 chưa đủ gọn để đỡ bóng sệt");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.UsesLongThrowToStartCounterAttacks:
+            {
+                int thr = player.GetAttr(Attr.Throwing);
+                int d = Delta(thr, 12.5);
+                if (thr < 11)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Low GK Throwing {thr}/20", $"Ném bóng TM chỉ {thr}/20");
+                if (thr >= 14)
+                    return new(d, null, false, $"High GK Throwing {thr}/20 backs counters", $"Ném bóng TM {thr}/20, phát động phản công rất chuẩn");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.PlaysBallWithFeet:
+            {
+                int ft = player.GetAttr(Attr.FirstTouch);
+                int pas = player.GetAttr(Attr.Passing);
+                double avg = Avg(Attr.FirstTouch, Attr.Passing, Attr.Kicking, Attr.Composure);
+                int d = Delta(avg, 11.5);
+                if (ft < 10 && pas < 10)
+                    return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        "Risky First Touch & Passing for sweeping/buildup", "Bước một & Chuyền bóng còn hạn chế");
+                if (avg >= 13.5)
+                    return new(d, null, false, "Calm First Touch, Passing & Kicking", "Bước một, Chuyền & Phát bóng tốt");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.DemandsToTakeFreeKicks:
+            {
+                int fk = player.GetAttr(Attr.FreeKicks);
+                int d = Delta(fk, 13.0);
+                if (fk <= 9)
+                    return new(d - 6, TraitFitLevel.Conflict, true,
+                        $"Low Free Kick Taking ({fk}/20)", $"Chỉ số Đá phạt thấp ({fk}/20)");
+                if (fk >= 14)
+                    return new(d + 4, null, false, $"Strong Free Kick Taking ({fk}/20)", $"Đá phạt tốt ({fk}/20), xứng đáng nhận sút phạt");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.HitsFreeKicksWithPower:
+            case TraitFlag.TriesLongRangeFreeKicks:
+            {
+                int fk = player.GetAttr(Attr.FreeKicks);
+                int ls = player.GetAttr(Attr.LongShots);
+                double avg = (fk + ls) / 2.0;
+                int d = Delta(avg, 13.0);
+                if (fk <= 9 || ls <= 9)
+                    return new(d, TraitFitLevel.Conflict, false,
+                        $"Low Free Kicks ({fk})/Long Shots ({ls})", $"Đá phạt ({fk})/Sút xa ({ls}) còn thấp");
+                if (avg >= 14)
+                    return new(d, null, false, $"Strong Free Kicks ({fk}) & Long Shots ({ls})", $"Đá phạt ({fk}) & Sút xa ({ls}) uy lực");
+                return new(d, null, false, null, null);
+            }
+
+            case TraitFlag.DemandsToTakePenalties:
+            {
+                int pen = player.GetAttr(Attr.PenaltyTaking);
+                int comp = player.GetAttr(Attr.Composure);
+                double avg = (pen * 2.0 + comp) / 3.0;
+                int d = Delta(avg, 13.0);
+                if (pen <= 9)
+                    return new(d - 6, TraitFitLevel.Conflict, true,
+                        $"Low Penalty Taking ({pen}/20)", $"Chỉ số Phạt đền còn thấp ({pen}/20)");
+                if (pen >= 14)
+                    return new(d + 4, null, false, $"Reliable Penalty Taking ({pen}/20)", $"Phạt đền cao ({pen}/20), đáng tin trên chấm 11m");
+                return new(d, null, false, null, null);
+            }
+
+            // Foot-familiarity aware traits
+            case TraitFlag.CutsInsideFromLeftWing when hasFootData:
+            {
+                if (rf >= 15 && rf > lf)
+                    return new(10, null, false,
+                        $"Strong Right foot ({rf}/20) ideal for left-wing cut-ins",
+                        $"Chân phải {rf}/20 rất hợp cắt từ cánh trái vào trong");
+                if (lf >= 15 && rf <= 10)
+                    return new(-10, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Weak Right foot ({rf}/20) limits left cut-ins",
+                        $"Chân phải yếu ({rf}/20), cắt vào trong từ cánh trái kém hiệu quả");
+                return default;
+            }
+
+            case TraitFlag.CutsInsideFromRightWing when hasFootData:
+            {
+                if (lf >= 15 && lf > rf)
+                    return new(10, null, false,
+                        $"Strong Left foot ({lf}/20) ideal for right-wing cut-ins",
+                        $"Chân trái {lf}/20 rất hợp cắt từ cánh phải vào trong");
+                if (rf >= 15 && lf <= 10)
+                    return new(-10, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Weak Left foot ({lf}/20) limits right cut-ins",
+                        $"Chân trái yếu ({lf}/20), cắt vào trong từ cánh phải kém hiệu quả");
+                return default;
+            }
+
+            case TraitFlag.CutsInsideFromBothWings when hasFootData:
+            {
+                int minFoot = Math.Min(lf, rf);
+                if (minFoot >= 13)
+                    return new(10, null, false,
+                        $"Two-footed ({lf}/{rf}) enables cuts from either wing",
+                        $"Thuận 2 chân ({lf}/{rf}) rất lợi hại khi bó từ hai cánh");
+                if (minFoot <= 8)
+                    return new(-10, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"One-footed ({lf}/{rf}) limits cutting inside from both flanks",
+                        $"Chân phụ yếu ({lf}/{rf}), khó cắt vào hiệu quả từ cả hai cánh");
+                return default;
+            }
+
+            case TraitFlag.HugsLine when hasFootData:
+            {
+                int flankFoot = isLeftFlank ? lf : isRightFlank ? rf : 0;
+                if (flankFoot >= 15)
+                    return new(5, null, false,
+                        $"Natural flank foot ({flankFoot}/20) suits staying wide",
+                        $"Thuận chân cùng cánh ({flankFoot}/20) rất hợp bám biên");
+                if (flankFoot > 0 && flankFoot <= 10)
+                    return new(-5, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Same-side foot weak ({flankFoot}/20) for touchline crosses",
+                        $"Chân cùng cánh yếu ({flankFoot}/20) khi bám biên tạt bóng");
+                return default;
+            }
+
+            case TraitFlag.AvoidsUsingWeakerFoot when hasFootData:
+            {
+                int minFoot = Math.Min(lf, rf);
+                if (minFoot >= 15)
+                    return new(-14, TraitFitLevel.Conflict, true,
+                        $"Already two-footed ({lf}/{rf}) — never restrict weaker foot",
+                        $"Đã thuận cả 2 chân ({lf}/{rf}) — không nên hạn chế chân phụ");
+                return default;
+            }
+
+            case TraitFlag.AttemptsToDevelopWeakerFoot when hasFootData:
+            {
+                int minFoot = Math.Min(lf, rf);
+                if (minFoot >= 16)
+                    return new(-8, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
+                        $"Weaker foot already strong ({lf}/{rf})",
+                        $"Chân không thuận đã rất tốt ({lf}/{rf})");
+                if (minFoot <= 10)
+                    return new(10, null, false,
+                        $"Weak foot ({minFoot}/20) benefits strongly from training",
+                        $"Chân phụ chỉ {minFoot}/20 — rất nên rèn thêm");
+                return default;
+            }
+
+            case TraitFlag.MovesBallToRightFootBeforeDribbleAttempt when hasFootData:
+                if (rf + 3 < lf)
+                    return new(-10, TraitFitLevel.Conflict, true,
+                        $"Left-footed ({lf} vs {rf}) — shifting right wastes momentum",
+                        $"Thuận chân trái ({lf} vs {rf}) — đảo sang chân phải bị sượng nhịp");
+                return default;
+
+            case TraitFlag.MovesBallToLeftFootBeforeDribbleAttempt when hasFootData:
+                if (lf + 3 < rf)
+                    return new(-10, TraitFitLevel.Conflict, true,
+                        $"Right-footed ({rf} vs {lf}) — shifting left wastes momentum",
+                        $"Thuận chân phải ({rf} vs {lf}) — đảo sang chân trái bị sượng nhịp");
+                return default;
+
+            default:
+                return default;
+        }
+    }
+
+    static StyleFitResult EvaluateTacticalStyle(
+        TraitFlag trait,
+        PositionSlot slot,
+        RoleDefinition role,
+        TacticalPresetKind preset,
+        TeamMentality mentality,
+        TraitFitLevel baseFit)
+    {
+        if (slot == PositionSlot.Goalkeeper)
+            return default;
+
+        bool isDefendRole = role.Duty is RoleDuty.Defend or RoleDuty.Cover or RoleDuty.Stopper;
+        bool isAttackingRole = role.Duty == RoleDuty.Attack;
+        bool isBacklineOrDm = slot is PositionSlot.DefenderCentral or PositionSlot.DefenderLeft or PositionSlot.DefenderRight
+            or PositionSlot.WingBackLeft or PositionSlot.WingBackRight or PositionSlot.DefensiveMidfielder;
+        bool isWide = slot is PositionSlot.DefenderLeft or PositionSlot.DefenderRight or PositionSlot.WingBackLeft
+            or PositionSlot.WingBackRight or PositionSlot.MidfielderLeft or PositionSlot.MidfielderRight
+            or PositionSlot.AttackingMidLeft or PositionSlot.AttackingMidRight;
+
+        int delta = 0;
+        TraitFitLevel? ov = null;
+        string? noteEn = null;
+        string? noteVi = null;
+
+        switch (preset)
+        {
+            case TacticalPresetKind.TikiTaka:
+                if (trait is TraitFlag.PlaysShortSimplePasses or TraitFlag.PlaysOneTwos or TraitFlag.PlaysWayOutOfTrouble or TraitFlag.LikesBallPlayedIntoFeet)
+                    (delta, noteEn, noteVi) = (10, "Core Tiki-Taka short-combination DNA", "Chuẩn DNA phối hợp ngắn Tiki-Taka");
+                else if (trait is TraitFlag.DictatesTempo or TraitFlag.RefrainsFromTakingLongShots)
+                    (delta, noteEn, noteVi) = (6, "Sustains patient Tiki-Taka circulation", "Giữ nhịp luân chuyển bóng kiên nhẫn cho Tiki-Taka");
+                else if (trait == TraitFlag.CrossesEarly)
+                    (delta, ov, noteEn, noteVi) = (-10, TraitFitLevel.Neutral, "Tiki-Taka prefers short cutbacks over early crosses", "Tiki-Taka ưu tiên ban bật ngắn hơn tạt sớm");
+                else if (trait == TraitFlag.TriesLongRangePasses && role.Code is not ("DLP" or "BPD" or "REG"))
+                    (delta, ov, noteEn, noteVi) = (-8, TraitFitLevel.Neutral, "Long balls bypass Tiki-Taka triangles", "Phất dài bỏ qua tam giác phối hợp Tiki-Taka");
+                else if (trait == TraitFlag.ShootsFromDistance)
+                    (delta, ov, noteEn, noteVi) = (-6, TraitFitLevel.Neutral, "Tiki-Taka works the ball inside the box", "Tiki-Taka ưu tiên đan lát vào vòng cấm");
+                else if (trait == TraitFlag.RunsWithBallOften)
+                    delta -= 6;
+                break;
+
+            case TacticalPresetKind.ControlPossession:
+                if (trait is TraitFlag.PlaysShortSimplePasses or TraitFlag.PlaysOneTwos or TraitFlag.PlaysWayOutOfTrouble or TraitFlag.DictatesTempo or TraitFlag.LikesBallPlayedIntoFeet)
+                    (delta, noteEn, noteVi) = (8, "Supports high-retention Control Possession", "Hỗ trợ giữ bóng & kiểm soát thế trận rất tốt");
+                else if (trait == TraitFlag.CrossesEarly)
+                    delta -= 4;
+                else if (trait == TraitFlag.DwellsOnBall)
+                    delta -= 4;
+                break;
+
+            case TacticalPresetKind.VerticalTikiTaka:
+                if (trait is TraitFlag.PlaysOneTwos or TraitFlag.TriesKillerBallsOften or TraitFlag.PlaysWayOutOfTrouble or TraitFlag.MovesIntoChannels or TraitFlag.RunsWithBallThroughCentre)
+                    (delta, noteEn, noteVi) = (9, "Drives sharp vertical triangles", "Tăng tốc độ ban bật xuyên tuyến Tiki-Taka dọc");
+                else if (trait is TraitFlag.LikesToBeatOffsideTrap && slot == PositionSlot.Striker)
+                    delta += 6;
+                else if (trait is TraitFlag.StopsPlay or TraitFlag.DwellsOnBall or TraitFlag.PlaysNoThroughBalls)
+                    (delta, ov, noteEn, noteVi) = (-10, TraitFitLevel.Conflict, "Breaks vertical penetration tempo", "Làm chậm nhịp xuyên tuyến của Tiki-Taka dọc");
+                break;
+
+            case TacticalPresetKind.Gegenpress:
+                if (trait is TraitFlag.PlaysOneTwos or TraitFlag.PlaysWayOutOfTrouble or TraitFlag.MovesIntoChannels or TraitFlag.MarksOpponentTightly)
+                    (delta, noteEn, noteVi) = (8, "Ideal for Gegenpress high tempo & pressing traps", "Rất hợp nhịp pressing rát & chuyển trạng thái nhanh");
+                else if (trait is TraitFlag.GetsForwardWheneverPossible && !isDefendRole)
+                    (delta, noteEn, noteVi) = (6, "Supports aggressive Gegenpress wave", "Bổ trợ tốt cho nhịp dâng cao Gegenpress");
+                else if (trait is TraitFlag.LikesToBeatOffsideTrap or TraitFlag.DivesIntoTackles)
+                    delta += 5;
+                else if (trait == TraitFlag.CrossesEarly && isWide)
+                    (delta, noteEn, noteVi) = (5, "Punishes unsettled defences immediately", "Tạt sớm tận dụng lúc hàng thủ đối phương chưa ổn định");
+                else if (trait is TraitFlag.StopsPlay or TraitFlag.DwellsOnBall)
+                    (delta, ov, noteEn, noteVi) = (-10, TraitFitLevel.Conflict, "Kills Gegenpress counter-press tempo", "Làm gãy nhịp phản công nhanh Gegenpress");
+                else if (trait == TraitFlag.StaysBackAtAllTimes && !isDefendRole && slot != PositionSlot.DefenderCentral)
+                    delta -= 6;
+                break;
+
+            case TacticalPresetKind.WingPlay:
+                if (trait is TraitFlag.CrossesEarly or TraitFlag.HugsLine or TraitFlag.SwitchesBallToOtherFlank
+                    or TraitFlag.RunsWithBallDownLeft or TraitFlag.RunsWithBallDownRight)
+                    (delta, noteEn, noteVi) = (10, "Core Wing Play width & early service", "Cực hợp lối đá Chơi biên kéo rộng & tạt bóng");
+                else if (trait == TraitFlag.PossessesLongFlatThrow && isWide)
+                    delta += 6;
+                else if (trait is TraitFlag.GetsIntoOppositionArea or TraitFlag.ArrivesLateInOppositionArea)
+                    (delta, noteEn, noteVi) = (6, "Attacks crosses inside the penalty box", "Tích cực vào vòng cấm đón tạt từ hai biên");
+                else if (trait == TraitFlag.GetsForwardWheneverPossible && isWide && !isDefendRole)
+                    delta += 5;
+                else if (trait is TraitFlag.CutsInsideFromLeftWing or TraitFlag.CutsInsideFromRightWing && role.Code is "FB" or "WB" or "W" or "WM")
+                    delta -= 6;
+                break;
+
+            case TacticalPresetKind.RouteOne:
+                if (trait is TraitFlag.TriesLongRangePasses or TraitFlag.SwitchesBallToOtherFlank or TraitFlag.CrossesEarly)
+                    (delta, noteEn, noteVi) = (10, "Essential direct long distribution for Route One", "Rất hợp lối đá Route One phất bóng trực diện");
+                else if (trait == TraitFlag.PlaysWithBackToGoal && slot == PositionSlot.Striker)
+                    (delta, noteEn, noteVi) = (8, "Wins & holds long direct balls upfield", "Đỡ và làm tường cực tốt cho bóng dài Route One");
+                else if (trait == TraitFlag.LikesToBeatOffsideTrap && slot == PositionSlot.Striker)
+                    delta += 6;
+                else if (trait is TraitFlag.PlaysShortSimplePasses or TraitFlag.StopsPlay or TraitFlag.DwellsOnBall)
+                    (delta, ov, noteEn, noteVi) = (-10, TraitFitLevel.Conflict, "Clashes with Route One direct verticality", "Xung đột nhịp phất dài trực diện Route One");
+                break;
+
+            case TacticalPresetKind.DirectCounterAttack:
+                if (trait is TraitFlag.TriesLongRangePasses or TraitFlag.TriesKillerBallsOften or TraitFlag.KnocksBallPastOpponent
+                    or TraitFlag.LikesToBeatOffsideTrap or TraitFlag.CrossesEarly or TraitFlag.SwitchesBallToOtherFlank)
+                    (delta, noteEn, noteVi) = (9, "Explosive Direct Counter outlet", "Rất hợp phản công trực diện tốc độ cao");
+                else if (trait is TraitFlag.StopsPlay or TraitFlag.DwellsOnBall)
+                    (delta, ov, noteEn, noteVi) = (-10, TraitFitLevel.Conflict, "Delays rapid direct counter breaks", "Làm mất nhịp phản công trực diện");
+                break;
+
+            case TacticalPresetKind.FluidCounterAttack:
+                if (trait is TraitFlag.PlaysOneTwos or TraitFlag.TriesKillerBallsOften or TraitFlag.PlaysWayOutOfTrouble
+                    or TraitFlag.LikesToBeatOffsideTrap or TraitFlag.MovesIntoChannels or TraitFlag.RunsWithBallThroughCentre)
+                    (delta, noteEn, noteVi) = (8, "Powers Fluid Counter-Attacking interplay", "Tăng tính cơ động cho phản công linh hoạt");
+                else if (trait is TraitFlag.StopsPlay or TraitFlag.DwellsOnBall)
+                    (delta, ov, noteEn, noteVi) = (-10, TraitFitLevel.Conflict, "Slows fluid transition speed", "Làm chậm chuyển trạng thái phản công");
+                break;
+
+            case TacticalPresetKind.Catenaccio:
+                if (trait is TraitFlag.StaysBackAtAllTimes && isBacklineOrDm)
+                    (delta, noteEn, noteVi) = (10, "Locks Catenaccio defensive structure", "Giữ chặt khối phòng ngự kỷ luật Catenaccio");
+                else if (trait is TraitFlag.DoesNotDiveIntoTackles or TraitFlag.MarksOpponentTightly or TraitFlag.PlaysNoThroughBalls or TraitFlag.RefrainsFromTakingLongShots)
+                    (delta, noteEn, noteVi) = (6, "Reinforces low-risk Catenaccio discipline", "Gia cố tính kỷ luật & an toàn kiểu Catenaccio");
+                else if (trait == TraitFlag.TriesLongRangePasses && !isDefendRole)
+                    delta += 4;
+                else if (trait == TraitFlag.GetsForwardWheneverPossible && isBacklineOrDm)
+                    (delta, ov, noteEn, noteVi) = (-10, isDefendRole || role.Duty == RoleDuty.Support ? TraitFitLevel.Conflict : TraitFitLevel.Neutral,
+                        "Catenaccio forbids defenders abandoning the low block", "Catenaccio hạn chế hậu vệ/trụ bỏ vị trí dâng cao");
+                break;
+
+            case TacticalPresetKind.ParkTheBus:
+                if (trait is TraitFlag.StaysBackAtAllTimes && isBacklineOrDm)
+                    (delta, noteEn, noteVi) = (12, "Essential Park-the-Bus low-block discipline", "Bắt buộc giữ vị trí thấp khi đổ xe buýt");
+                else if (trait is TraitFlag.DoesNotDiveIntoTackles or TraitFlag.MarksOpponentTightly or TraitFlag.PlaysNoThroughBalls or TraitFlag.RefrainsFromTakingLongShots)
+                    (delta, noteEn, noteVi) = (8, "Protects zero-risk Park the Bus compactness", "Ưu tiên an toàn tuyệt đối khi phòng ngự số đông");
+                else if (trait == TraitFlag.GetsForwardWheneverPossible && slot != PositionSlot.Striker && slot != PositionSlot.AttackingMidCentral)
+                    (delta, ov, noteEn, noteVi) = (-12, TraitFitLevel.Conflict, "Park the Bus demands holding defensive shape", "Đổ xe buýt không cho phép bỏ tuyến dâng cao");
+                else if (trait == TraitFlag.BringsBallOutOfDefence || (trait == TraitFlag.ArrivesLateInOppositionArea && isBacklineOrDm))
+                    (delta, ov, noteEn, noteVi) = (-10, TraitFitLevel.Neutral, "Too adventurous for deep Park the Bus setup", "Quá mạo hiểm khi đội đang chủ trương tử thủ");
+                break;
+        }
+
+        // Team Mentality bias
+        switch (mentality)
+        {
+            case TeamMentality.Attacking:
+            case TeamMentality.VeryAttacking:
+            {
+                int bonus = mentality == TeamMentality.VeryAttacking ? 7 : 5;
+                if (trait is TraitFlag.GetsForwardWheneverPossible or TraitFlag.GetsIntoOppositionArea or TraitFlag.ArrivesLateInOppositionArea
+                    or TraitFlag.TriesKillerBallsOften or TraitFlag.LikesToBeatOffsideTrap or TraitFlag.MovesIntoChannels or TraitFlag.TriesFirstTimeShots)
+                    delta += bonus;
+                else if (trait is TraitFlag.StaysBackAtAllTimes or TraitFlag.PlaysNoThroughBalls or TraitFlag.StopsPlay or TraitFlag.DwellsOnBall)
+                    delta -= bonus;
+                break;
+            }
+            case TeamMentality.Positive:
+            {
+                if (trait is TraitFlag.GetsForwardWheneverPossible or TraitFlag.PlaysOneTwos or TraitFlag.MovesIntoChannels or TraitFlag.TriesKillerBallsOften)
+                    delta += 3;
+                break;
+            }
+            case TeamMentality.Cautious:
+            case TeamMentality.Defensive:
+            case TeamMentality.VeryDefensive:
+            {
+                int bonus = mentality == TeamMentality.VeryDefensive ? 7 : mentality == TeamMentality.Defensive ? 5 : 3;
+                if (trait is TraitFlag.StaysBackAtAllTimes or TraitFlag.DoesNotDiveIntoTackles or TraitFlag.MarksOpponentTightly
+                    or TraitFlag.PlaysNoThroughBalls or TraitFlag.RefrainsFromTakingLongShots)
+                    delta += bonus;
+                else if (trait == TraitFlag.GetsForwardWheneverPossible && isBacklineOrDm)
+                {
+                    delta -= bonus;
+                    if (mentality is TeamMentality.Defensive or TeamMentality.VeryDefensive && !isAttackingRole && baseFit == TraitFitLevel.Synergistic)
+                        ov ??= TraitFitLevel.Neutral;
+                }
+                else if (trait == TraitFlag.DivesIntoTackles && isBacklineOrDm && role.Code != "BWM")
+                {
+                    delta -= 4;
+                }
+                break;
+            }
+        }
+
+        return new(delta, ov, noteEn, noteVi);
     }
 
     static (TraitFitLevel Fit, string En, string Vi) Classify(
@@ -314,7 +1107,7 @@ public static class TraitFitEngine
                 return (TraitFitLevel.Neutral, "Measured defending.", "Kèm người an toàn, ít phạm lỗi.");
 
             case TraitFlag.MarksOpponentTightly:
-                if (isCb || role.Code is "DM" or "BWM" or "A" or "FB" || (isPressSt && role.Duty != RoleDuty.Attack))
+                if (isCb || role.Code is "DM" or "BWM" or "A" || (role.Code == "FB" && role.Duty != RoleDuty.Attack) || (isPressSt && role.Duty != RoleDuty.Attack))
                     return (TraitFitLevel.Synergistic, "Strengthens close marking in defensive blocks.", "Tăng khả năng đeo bám chặt trong hệ thống phòng ngự.");
                 if (isSpearheadSt || role.Code is "F9" or "T" or "AP" or "RMD")
                     return (TraitFitLevel.Conflict, "Wastes attacker energy tracking markers instead of finding space.", "Làm tiền đạo / số 10 mất sức bám người thay vì tìm khoảng trống.");
@@ -330,12 +1123,12 @@ public static class TraitFitEngine
             case TraitFlag.PlaysShortSimplePasses:
                 if (isPossessionPreset || role.Code is "BPD" or "A" or "HB" or "CM" or "DM")
                     return (TraitFitLevel.Synergistic, "Protects ball retention in short-passing buildup.", "Rất hợp triển khai ngắn kiểm soát bóng chắc chắn.");
-                if (isPlaymaker || role.Code is "F9" or "DLF" && role.Duty == RoleDuty.Support || preset == TacticalPresetKind.RouteOne)
+                if (isPlaymaker || (role.Code is "F9" or "DLF" && role.Duty == RoleDuty.Support) || preset == TacticalPresetKind.RouteOne)
                     return (TraitFitLevel.Conflict, "Restricts creative killer balls expected from this playmaking role.", "Kìm hãm những đường chọc khe sáng tạo cần có của vai trò này.");
                 return (TraitFitLevel.Neutral, "Safe ball circulation.", "Chuyền bóng an toàn.");
 
             case TraitFlag.TriesKillerBallsOften:
-                if (isPlaymaker || isLinkSt || isCompleteSt && role.Duty == RoleDuty.Support || role.Code is "MEZ" or "CM" or "W" or "IW")
+                if (isPlaymaker || isLinkSt || (isCompleteSt && role.Duty == RoleDuty.Support) || role.Code is "MEZ" or "CM" or "W" or "IW")
                     return (TraitFitLevel.Synergistic, "Unlocks defences with high-value through balls for runners.", "Phát huy tối đa nhãn quan chọc khe xé toang hàng thủ.");
                 if (role.Code is "NCB" or "A" or "HB" or "P" || isTargetSt)
                     return (TraitFitLevel.Conflict, "Too risky for anchors or finishers expected to hold/shoot.", "Quá mạo hiểm với mỏ neo phòng ngự hoặc tiền đạo cắm thuần dứt điểm.");
@@ -372,12 +1165,12 @@ public static class TraitFitEngine
             case TraitFlag.GetsForwardWheneverPossible:
                 if (isAttackingRole || role.Code is "WB" or "CWB" or "BBM" or "MEZ" or "VOL" or "BCM" || isSpearheadSt || isPressSt)
                     return (TraitFitLevel.Synergistic, "Drives relentless forward runs into dangerous attacking zones.", "Rất hợp vai trò dâng cao công kích khoảng trống.");
-                if (isDefendRole && (isCb || role.Code is "A" or "HB" or "IFB" or "NFB" or "DLP" or "REG"))
+                if (isDefendRole && (isCb || role.Code is "A" or "HB" or "IFB" or "NFB" or "DLP" or "REG" or "FB"))
                     return (TraitFitLevel.Conflict, "Leaves defensive zone exposed on transitions.", "Xung đột vai trò giữ vị trí—dâng cao dễ hở sườn khi mất bóng.");
                 return (TraitFitLevel.Neutral, "Aggressive forward positioning.", "Tích cực tham gia tấn công.");
 
             case TraitFlag.StaysBackAtAllTimes:
-                if (isDefendRole && (isCb || isWide || isDmOrCm) || role.Code is "A" or "HB" or "IFB" or "NFB")
+                if ((isDefendRole && (isCb || isWide || isDmOrCm)) || role.Code is "A" or "HB" or "IFB" or "NFB")
                     return (TraitFitLevel.Synergistic, "Locks down rest defence against counter-attacks.", "Giữ chốt an toàn tuyệt đối chống phản công.");
                 if (isSt || isAmc || isAttackingRole || role.Code is "CWB" or "WB" or "BBM" or "MEZ")
                     return (TraitFitLevel.Conflict, "Severe clash—blocks forward runs and box/overlap support.", "Xung đột nặng—không chịu dâng cao hỗ trợ tấn công / vòng cấm.");
@@ -405,14 +1198,14 @@ public static class TraitFitEngine
                 return (TraitFitLevel.Neutral, "Dynamic lateral movement.", "Di chuyển dạt nách tìm khoảng trống.");
 
             case TraitFlag.RunsWithBallDownLeft:
-                if (isLeftFlank && role.Code is "W" or "WB" or "CWB" or "FB" or "WM" or "DW" or "IW")
+                if (isLeftFlank && ((role.Code is "W" or "WB" or "CWB" or "WM" or "DW" or "IW") || (role.Code == "FB" && role.Duty != RoleDuty.Defend)))
                     return (TraitFitLevel.Synergistic, "Natural left-flank carrying threat.", "Cực hợp cầu thủ bám biên / hậu vệ biên trái dốc bóng.");
                 if (isRightFlank || isCb || isDmOrCm)
                     return (TraitFitLevel.Conflict, "Wrong flank/zone—conflicts with right-side or central duties.", "Sai hành lang / vị trí—không phù hợp cánh phải hoặc trục trung tâm.");
                 return (TraitFitLevel.Neutral, "Left-channel carrying tendency.", "Xu hướng dốc bóng lệch sang trái.");
 
             case TraitFlag.RunsWithBallDownRight:
-                if (isRightFlank && role.Code is "W" or "WB" or "CWB" or "FB" or "WM" or "DW" or "IW")
+                if (isRightFlank && ((role.Code is "W" or "WB" or "CWB" or "WM" or "DW" or "IW") || (role.Code == "FB" && role.Duty != RoleDuty.Defend)))
                     return (TraitFitLevel.Synergistic, "Natural right-flank carrying threat.", "Cực hợp cầu thủ bám biên / hậu vệ biên phải dốc bóng.");
                 if (isLeftFlank || isCb || isDmOrCm)
                     return (TraitFitLevel.Conflict, "Wrong flank/zone—conflicts with left-side or central duties.", "Sai hành lang / vị trí—không phù hợp cánh trái hoặc trục trung tâm.");
@@ -468,7 +1261,7 @@ public static class TraitFitEngine
                 return (TraitFitLevel.Neutral, "High shot power.", "Dứt điểm thiên về lực sút mạnh.");
 
             case TraitFlag.CurlsBall:
-                if (isSt && !isTargetSt || role.Code is "IF" or "IW" or "AP" or "WP" or "AM" or "T" or "MEZ" or "WB" or "CWB")
+                if ((isSt && !isTargetSt) || role.Code is "IF" or "IW" or "AP" or "WP" or "AM" or "T" or "MEZ" or "WB" or "CWB")
                     return (TraitFitLevel.Synergistic, "Enhances whipped crosses, curved through balls, and far-post finesses.", "Tăng độ xoáy cho cả cứa lòng lẫn tạt bóng vòng cung.");
                 return (TraitFitLevel.Neutral, "Added curve on passes and shots.", "Tăng độ xoáy khi chuyền và sút.");
 
@@ -479,8 +1272,9 @@ public static class TraitFitEngine
                     return (TraitFitLevel.Conflict, "Wastes possession with rushed long-range snaps.", "Dễ mất bóng vì sút vội từ tuyến dưới.");
                 return (TraitFitLevel.Neutral, "Quick first-time finishing instinct.", "Sẵn sàng sút ngay khi bóng tới chân.");
 
-            case TraitFlag.LikesToRoundKeeper or TraitFlag.LikesToLobKeeper:
-                if (isSt && !isTargetSt || role.Code is "IF" or "SS" or "T" or "RMD")
+            case TraitFlag.LikesToRoundKeeper:
+            case TraitFlag.LikesToLobKeeper:
+                if ((isSt && !isTargetSt) || role.Code is "IF" or "SS" or "T" or "RMD")
                     return (TraitFitLevel.Synergistic, "Sharp 1v1 composure against rushing goalkeepers.", "Cực bén trong các pha đối mặt 1v1 thủ môn.");
                 if (isCb || role.Code is "A" or "HB")
                     return (TraitFitLevel.Neutral, "Rarely gets 1v1 with keeper.", "Hiếm khi đối mặt thủ môn.");
@@ -501,7 +1295,7 @@ public static class TraitFitEngine
                 return (TraitFitLevel.Neutral, "Tests keepers from range.", "Sẵn sàng sút xa khi có khoảng trống.");
 
             case TraitFlag.LooksForPassRatherThanAttemptingToScore:
-                if (role.Code is "DLF" && role.Duty == RoleDuty.Support || role.Code is "F9" or "AP" or "EG" or "WP" or "DLP" or "REG")
+                if ((role.Code is "DLF" && role.Duty == RoleDuty.Support) || role.Code is "F9" or "AP" or "EG" or "WP" or "DLP" or "REG")
                     return (TraitFitLevel.Synergistic, "Creates higher-xG tap-ins by feeding runners instead of forced shots.", "Ưu tiên dọn cỗ cho đồng đội dứt điểm ở góc thoáng hơn.");
                 if (isSpearheadSt || role.Code is "SS" or "RMD" || (isTargetSt && role.Duty == RoleDuty.Attack) || (isPressSt && role.Duty == RoleDuty.Attack))
                     return (TraitFitLevel.Conflict, "Hesitates on golden chances—kills primary goalscorer ruthlessness.", "Xung đột nặng với tiền đạo săn bàn—hay chần chừ chuyền thay vì kết liễu.");
@@ -560,7 +1354,8 @@ public static class TraitFitEngine
                     return (TraitFitLevel.Neutral, "Strikers rarely dictate long switches.", "Tiền đạo cắm ít khi tung đường chuyển dài.");
                 return (TraitFitLevel.Neutral, "Long distribution.", "Chủ động phất dài đổi cánh.");
 
-            case TraitFlag.HitsFreeKicksWithPower or TraitFlag.TriesLongRangeFreeKicks:
+            case TraitFlag.HitsFreeKicksWithPower:
+            case TraitFlag.TriesLongRangeFreeKicks:
                 if (isSt || isAmc || isDmOrCm || isWide)
                     return (TraitFitLevel.Neutral, "Set-piece option—effectiveness depends on Free Kicks & Long Shots.", "Phương án đá phạt—hiệu quả tùy chỉ số Đá phạt & Sút xa.");
                 return (TraitFitLevel.Neutral, "Long-range dead-ball habit.", "Thường chọn sút thẳng ở cự ly đá phạt.");

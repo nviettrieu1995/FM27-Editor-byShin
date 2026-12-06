@@ -914,7 +914,7 @@ public sealed class TacticsRatingView : UserControl
             var p = pick.Starter;
             string traitsSummary = p is null
                 ? "-"
-                : TraitFitEngine.EvaluateForSlot(p, pick.Slot.Position, pick.Role, mySum.Preset).SummaryText(vi);
+                : TraitFitEngine.EvaluateForSlot(p, pick.Slot.Position, pick.Role, mySum.Preset, mySum.Mentality).SummaryText(vi);
 
             Control playerBtnOrName = p is not null && _openPlayer is not null
                 ? new Button
@@ -1183,7 +1183,7 @@ public sealed class TacticsRatingView : UserControl
             foreach (var rf in bestRoleFit)
                 rolesList.Children.Add(MetricBar.Row($"{rf.Role.DisplayName(vi)}", rf.Score, $"{rf.Score:0.0} ({rf.Grade})", 100, OriginTheme.ScoreBrush(rf.Score), 235));
 
-            var traitsAudit = TraitFitEngine.EvaluateForSlot(p, primarySlot, topRole, mySum.Preset);
+            var traitsAudit = TraitFitEngine.EvaluateForSlot(p, primarySlot, topRole, mySum.Preset, mySum.Mentality);
             var traitsList = new StackPanel { Spacing = 6 };
             traitsList.Children.Add(new TextBlock { Text = $"{topRole.DisplayName(vi)} · {traitsAudit.SummaryText(vi)}", FontSize = 12, Foreground = OriginTheme.AccentCyan });
             foreach (var ev in traitsAudit.Evaluations)

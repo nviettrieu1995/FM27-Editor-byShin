@@ -8,6 +8,17 @@ using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Desktop;
 
+public enum TacticAssignmentStatus { Starter, Backup, FormationSlotMatch }
+
+public sealed record ActiveTacticAssignment(
+    int SlotIndex,
+    FormationSlot Slot,
+    RoleDefinition Role,
+    TacticAssignmentStatus Status,
+    string FormationName,
+    TacticalPresetKind Preset,
+    TeamMentality Mentality);
+
 /// <summary>Central application state shared across live world, tabs, Squad Builder, and Tactics Rating.</summary>
 public sealed class WorkspaceState : IDisposable
 {
@@ -335,6 +346,58 @@ public sealed class WorkspaceState : IDisposable
         _preSimPinnedPlayer = null;
         if (!silent && hadSim)
             NotifyTacticsChanged();
+    }
+
+    /// <summary>Resolves the player's actual slot &amp; role in the active team tactics (Starter, Backup, or best formation match).</summary>
+    public ActiveTacticAssignment? ResolveActiveTacticAssignment(PlayerEntity player)
+    {
+        var club = TargetClub;
+        var formation = FormationCatalog.FindOrDefault(SelectedFormationName);
+        if (club is null || formation.Slots.Count == 0)
+            return null;
+
+        var squad = EffectiveSquadOf(club);
+        if (squad.Count == 0)
+            return null;
+
+        var sum = TacticsEngine.EvaluateSquad(
+            squad, formation, SelectedPreset, SelectedMentality, OptimizeRolesPerSlot, CustomSlotRoles, PinnedStarters);
+
+        for (int i = 0; i < sum.Picks.Count; i++)
+        {
+            var pk = sum.Picks[i];
+            if (pk.Starter?.Id == player.Id)
+                return new ActiveTacticAssignment(i, pk.Slot, pk.Role, TacticAssignmentStatus.Starter, formation.Name, SelectedPreset, SelectedMentality);
+        }
+
+        for (int i = 0; i < sum.Picks.Count; i++)
+        {
+            var pk = sum.Picks[i];
+            if (pk.Backup?.Id == player.Id)
+                return new ActiveTacticAssignment(i, pk.Slot, pk.Role, TacticAssignmentStatus.Backup, formation.Name, SelectedPreset, SelectedMentality);
+        }
+
+        int bestIdx = -1;
+        double bestScore = double.NegativeInfinity;
+        for (int i = 0; i < sum.Picks.Count; i++)
+        {
+            var pk = sum.Picks[i];
+            if (player.GetPos(pk.Slot.Position) < 14) continue;
+            double sc = RoleEvaluator.ScoreForSlot(player, pk.Slot.Position, pk.Role);
+            if (sc > bestScore)
+            {
+                bestScore = sc;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx >= 0)
+        {
+            var pk = sum.Picks[bestIdx];
+            return new ActiveTacticAssignment(bestIdx, pk.Slot, pk.Role, TacticAssignmentStatus.FormationSlotMatch, formation.Name, SelectedPreset, SelectedMentality);
+        }
+
+        return null;
     }
 
     public (int Modified, int Frozen) ApplyMatchdayReadyTop18(bool alsoFreeze = false)

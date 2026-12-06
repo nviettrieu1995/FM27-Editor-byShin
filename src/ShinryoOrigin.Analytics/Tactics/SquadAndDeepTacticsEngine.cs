@@ -400,7 +400,7 @@ public static class TacticsEngine
         }
 
         var traitAudits = xi
-            .Select(pick => (TraitFitEngine.EvaluateForSlot(pick.Starter!, pick.Slot.Position, pick.Role, summary.Preset), pick.Starter!, pick))
+            .Select(pick => (TraitFitEngine.EvaluateForSlot(pick.Starter!, pick.Slot.Position, pick.Role, summary.Preset, summary.Mentality), pick.Starter!, pick))
             .ToArray();
 
         foreach (var (audit, player, assign) in traitAudits)

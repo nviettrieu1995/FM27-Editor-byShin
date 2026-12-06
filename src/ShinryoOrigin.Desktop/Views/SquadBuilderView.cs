@@ -566,7 +566,7 @@ public sealed class SquadBuilderView : UserControl
             if (activePick.Starter is not null)
             {
                 var audit = ShinryoOrigin.Analytics.Traits.TraitFitEngine.EvaluateForSlot(
-                    activePick.Starter, activePick.Slot.Position, activePick.Role, _state.SelectedPreset);
+                    activePick.Starter, activePick.Slot.Position, activePick.Role, _state.SelectedPreset, _state.SelectedMentality);
                 foreach (var ev in audit.Evaluations.Take(5))
                 {
                     var color = ev.Fit switch

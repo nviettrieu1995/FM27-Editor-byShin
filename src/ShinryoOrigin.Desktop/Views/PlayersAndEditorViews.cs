@@ -438,6 +438,9 @@ public sealed class PlayerProfileEditorView : UserControl
     PositionSlot? _traitTargetSlot;
     string? _traitTargetRoleKey;
     TacticalPresetKind? _traitTargetPreset;
+    TeamMentality? _traitTargetMentality;
+    bool _traitContextCustomized;
+    Action? _syncAndRefreshTraits;
     string _traitFitFilter = "all";
     int _traitCategoryIndex;
     string _traitSearchText = "";
@@ -449,6 +452,13 @@ public sealed class PlayerProfileEditorView : UserControl
         _player = player;
         _onTestInXi = onTestInXi;
         BuildUi();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (!_rebuilding)
+            _syncAndRefreshTraits?.Invoke();
     }
 
     public void RefreshFromEntity() => BuildUi();
@@ -973,19 +983,46 @@ public sealed class PlayerProfileEditorView : UserControl
             });
         }
 
-        // Role-Aware Trait Advisor & Filter Workbench (63 FM27 Traits)
-        PositionSlot defaultTraitSlot = Enum.GetValues<PositionSlot>()
+        // Role-Aware Trait Advisor & Filter Workbench (63 FM27 Traits) — Synced with Player Attributes, Tactics Preset/Mentality & Active XI Slot
+        PositionSlot bestNaturalSlot = Enum.GetValues<PositionSlot>()
             .OrderByDescending(sl => _player.GetPos(sl))
             .FirstOrDefault();
-        PositionSlot activeTraitSlot = _traitTargetSlot ?? defaultTraitSlot;
+
+        (PositionSlot Slot, RoleDefinition Role, TacticalPresetKind Preset, TeamMentality Mentality, ActiveTacticAssignment? Assignment) ResolveDefaultTraitContext()
+        {
+            var assign = _state.ResolveActiveTacticAssignment(_player);
+            if (assign is not null)
+                return (assign.Slot.Position, assign.Role, assign.Preset, assign.Mentality, assign);
+
+            return (
+                bestNaturalSlot,
+                RoleEvaluator.BestRoleForSlot(_player, bestNaturalSlot),
+                _state.SelectedPreset,
+                _state.SelectedMentality,
+                null);
+        }
+
+        var defaultCtx = ResolveDefaultTraitContext();
+        PositionSlot defaultTraitSlot = defaultCtx.Slot;
+        if (!_traitContextCustomized || _traitTargetSlot is null)
+        {
+            _traitTargetSlot = defaultCtx.Slot;
+            _traitTargetRoleKey = defaultCtx.Role.UniqueKey;
+            _traitTargetPreset = defaultCtx.Preset;
+            _traitTargetMentality = defaultCtx.Mentality;
+        }
+
+        PositionSlot activeTraitSlot = _traitTargetSlot ?? defaultCtx.Slot;
         var slotRoles = RoleCatalog.ForSlot(activeTraitSlot).ToList();
         RoleDefinition activeTraitRole = (!string.IsNullOrEmpty(_traitTargetRoleKey)
             ? slotRoles.FirstOrDefault(r => r.UniqueKey == _traitTargetRoleKey)
             : null) ?? RoleEvaluator.BestRoleForSlot(_player, activeTraitSlot);
         _traitTargetSlot = activeTraitSlot;
         _traitTargetRoleKey = activeTraitRole.UniqueKey;
-        TacticalPresetKind activeTraitPreset = _traitTargetPreset ?? _state.SelectedPreset;
+        TacticalPresetKind activeTraitPreset = _traitTargetPreset ?? defaultCtx.Preset;
         _traitTargetPreset = activeTraitPreset;
+        TeamMentality activeTraitMentality = _traitTargetMentality ?? defaultCtx.Mentality;
+        _traitTargetMentality = activeTraitMentality;
 
         var posOptions = Enum.GetValues<PositionSlot>()
             .OrderByDescending(sl => _player.GetPos(sl))
@@ -995,7 +1032,7 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             ItemsSource = posOptions,
             SelectedItem = activeTraitSlot,
-            Width = 175,
+            Width = 165,
             Height = 32,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PositionSlot>((sl, _) =>
             {
@@ -1012,7 +1049,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
         var traitRoleCombo = new ComboBox
         {
-            Width = 305,
+            Width = 275,
             Height = 32,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RoleDefinition>((r, _) =>
             {
@@ -1034,11 +1071,24 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             ItemsSource = presetItems,
             SelectedItem = presetItems.FirstOrDefault(x => x.Kind == activeTraitPreset),
-            Width = 185,
+            Width = 168,
             Height = 32,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<(TacticalPresetKind Kind, string En, string Vi)>((x, _) =>
                 new TextBlock { Text = vi ? x.Vi : x.En, FontSize = 12 }),
         };
+
+        var mentalityItems = TacticalPresets.AllMentalities.ToArray();
+        var traitMentalityCombo = new ComboBox
+        {
+            ItemsSource = mentalityItems,
+            SelectedItem = activeTraitMentality,
+            Width = 175,
+            Height = 32,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<TeamMentality>((m, _) =>
+                new TextBlock { Text = TacticalPresets.MentalityName(m, vi), FontSize = 12 }),
+        };
+
+        var traitSyncBannerHost = new ContentControl();
 
         var categoryOptions = new (int Idx, TraitCategory? Cat, string En, string Vi)[]
         {
@@ -1132,7 +1182,15 @@ public sealed class PlayerProfileEditorView : UserControl
                 RenderTraitWorkbench();
             };
 
-            var topRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { cb } };
+            var topRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 5, Children = { cb } };
+            IBrush scoreBrush = rec.FitScore >= 82 ? OriginTheme.AccentEmerald
+                : rec.FitScore >= 68 ? OriginTheme.AccentCyan
+                : rec.FitScore >= 45 ? OriginTheme.TextMuted
+                : OriginTheme.AccentRed;
+            var scorePill = OriginTheme.Pill(Loc.T($"{rec.FitScore}", $"{rec.FitScore}đ"), scoreBrush, 10);
+            Grid.SetColumn(scorePill, 1);
+            topRow.Children.Add(scorePill);
+
             if (showFitBadge)
             {
                 IBrush fitBrush = rec.Fit switch
@@ -1147,14 +1205,18 @@ public sealed class PlayerProfileEditorView : UserControl
                     TraitFitLevel.Conflict => Loc.T("Conflict", "Không hợp"),
                     _ => Loc.T("Neutral", "Trung tính"),
                 };
-                var fitPill = OriginTheme.Pill(fitText, fitBrush, 10.5);
-                Grid.SetColumn(fitPill, 1);
+                var fitPill = OriginTheme.Pill(fitText, fitBrush, 10);
+                Grid.SetColumn(fitPill, 2);
                 topRow.Children.Add(fitPill);
             }
 
             string detailTxt = vi ? rec.ReasonVi : rec.ReasonEn;
+            string? styleHint = vi ? rec.StyleNoteVi : rec.StyleNoteEn;
+            if (!string.IsNullOrEmpty(styleHint))
+                detailTxt += $" · {styleHint}";
+
             string? attrHint = vi ? rec.AttrNoteVi : rec.AttrNoteEn;
-            if (!string.IsNullOrEmpty(attrHint))
+            if (!string.IsNullOrEmpty(attrHint) && !rec.DemotedByAttributes)
                 detailTxt += $" · {attrHint}";
 
             var cardStack = new StackPanel
@@ -1172,6 +1234,18 @@ public sealed class PlayerProfileEditorView : UserControl
                     },
                 },
             };
+
+            if (rec.DemotedByAttributes && !string.IsNullOrEmpty(attrHint))
+            {
+                cardStack.Children.Add(new TextBlock
+                {
+                    Text = Loc.T($"↓ Attribute gate: {attrHint}", $"↓ Hạ hạng theo chỉ số: {attrHint}"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OriginTheme.AccentAmber,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
 
             if (rec.ClashesWithOwned is TraitFlag partner)
             {
@@ -1226,12 +1300,60 @@ public sealed class PlayerProfileEditorView : UserControl
 
         void RenderTraitWorkbench()
         {
-            PositionSlot curSlot = _traitTargetSlot ?? defaultTraitSlot;
+            var latestCtx = ResolveDefaultTraitContext();
+            PositionSlot curSlot = _traitTargetSlot ?? latestCtx.Slot;
             var curRoles = RoleCatalog.ForSlot(curSlot);
             RoleDefinition curRole = curRoles.FirstOrDefault(r => r.UniqueKey == _traitTargetRoleKey) ?? RoleEvaluator.BestRoleForSlot(_player, curSlot);
-            TacticalPresetKind curPreset = _traitTargetPreset ?? _state.SelectedPreset;
+            TacticalPresetKind curPreset = _traitTargetPreset ?? latestCtx.Preset;
+            TeamMentality curMentality = _traitTargetMentality ?? latestCtx.Mentality;
 
-            currentRecs = TraitFitEngine.EvaluateAllTraits(_player, curSlot, curRole, curPreset);
+            void RenderSyncBanner()
+            {
+                var bannerRow = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
+                if (_traitContextCustomized)
+                {
+                    bannerRow.Children.Add(OriginTheme.Pill(
+                        Loc.T("Manual Filter Override", "Đang chọn lọc thủ công"),
+                        OriginTheme.AccentAmber, 11));
+                    var resetSyncBtn = new Button
+                    {
+                        Content = Loc.T("↺ Sync Active Tactics", "↺ Đồng bộ lại Tactics"),
+                        Classes = { "chip" },
+                        Height = 25,
+                    };
+                    resetSyncBtn.Click += (_, _) =>
+                    {
+                        _traitContextCustomized = false;
+                        _syncAndRefreshTraits?.Invoke();
+                    };
+                    bannerRow.Children.Add(resetSyncBtn);
+                }
+                else if (latestCtx.Assignment is { } assign)
+                {
+                    string roleStatus = assign.Status switch
+                    {
+                        TacticAssignmentStatus.Starter => Loc.T("Starter XI", "Đá chính XI"),
+                        TacticAssignmentStatus.Backup => Loc.T("Backup", "Dự bị"),
+                        _ => Loc.T("Formation Slot", "Khớp sơ đồ"),
+                    };
+                    IBrush pillBrush = assign.Status == TacticAssignmentStatus.Starter
+                        ? OriginTheme.AccentEmerald
+                        : OriginTheme.AccentCyan;
+                    bannerRow.Children.Add(OriginTheme.Pill(
+                        $"⚡ {Loc.T("Synced Tactics", "Theo Tactics")} ({assign.FormationName}) · {roleStatus}: {assign.Slot.Label} · {assign.Role.ShortLabel} · {TacticalPresets.NameOf(assign.Preset, vi)} · {TacticalPresets.MentalityName(assign.Mentality, vi)}",
+                        pillBrush, 11));
+                }
+                else
+                {
+                    bannerRow.Children.Add(OriginTheme.Pill(
+                        Loc.T($"Best Natural Role ({TacticalPresets.NameOf(curPreset, vi)} · {TacticalPresets.MentalityName(curMentality, vi)})", $"Theo vị trí sở trường ({TacticalPresets.NameOf(curPreset, vi)} · {TacticalPresets.MentalityName(curMentality, vi)})"),
+                        OriginTheme.TextSecondary, 11));
+                }
+                traitSyncBannerHost.Content = bannerRow;
+            }
+            RenderSyncBanner();
+
+            currentRecs = TraitFitEngine.EvaluateAllTraits(_player, curSlot, curRole, curPreset, curMentality);
             int totalFit = currentRecs.Count(r => r.Fit == TraitFitLevel.Synergistic);
             int totalCon = currentRecs.Count(r => r.Fit == TraitFitLevel.Conflict);
             int totalOwned = currentRecs.Count(r => r.IsOwned);
@@ -1453,6 +1575,7 @@ public sealed class PlayerProfileEditorView : UserControl
         traitPosCombo.SelectionChanged += (_, _) =>
         {
             if (updatingTraitSelectors || traitPosCombo.SelectedItem is not PositionSlot sl) return;
+            _traitContextCustomized = true;
             _traitTargetSlot = sl;
             _traitTargetRoleKey = null;
             RebuildRoleDropdown(sl);
@@ -1461,13 +1584,22 @@ public sealed class PlayerProfileEditorView : UserControl
         traitRoleCombo.SelectionChanged += (_, _) =>
         {
             if (updatingTraitSelectors || traitRoleCombo.SelectedItem is not RoleDefinition r) return;
+            _traitContextCustomized = true;
             _traitTargetRoleKey = r.UniqueKey;
             RenderTraitWorkbench();
         };
         traitPresetCombo.SelectionChanged += (_, _) =>
         {
             if (updatingTraitSelectors || traitPresetCombo.SelectedItem is not ValueTuple<TacticalPresetKind, string, string> sel) return;
+            _traitContextCustomized = true;
             _traitTargetPreset = sel.Item1;
+            RenderTraitWorkbench();
+        };
+        traitMentalityCombo.SelectionChanged += (_, _) =>
+        {
+            if (updatingTraitSelectors || traitMentalityCombo.SelectedItem is not TeamMentality ment) return;
+            _traitContextCustomized = true;
+            _traitTargetMentality = ment;
             RenderTraitWorkbench();
         };
         traitCatCombo.SelectionChanged += (_, _) =>
@@ -1530,6 +1662,34 @@ public sealed class PlayerProfileEditorView : UserControl
             _state.NotifyToast(Loc.T("Cleared all traits.", "Đã bỏ chọn toàn bộ tuyệt kỹ."));
         };
 
+        _syncAndRefreshTraits = () =>
+        {
+            if (_rebuilding) return;
+            if (!_traitContextCustomized)
+            {
+                var ctx = ResolveDefaultTraitContext();
+                updatingTraitSelectors = true;
+                try
+                {
+                    _traitTargetSlot = ctx.Slot;
+                    _traitTargetRoleKey = ctx.Role.UniqueKey;
+                    _traitTargetPreset = ctx.Preset;
+                    _traitTargetMentality = ctx.Mentality;
+                    traitPosCombo.SelectedItem = ctx.Slot;
+                    var roles = RoleCatalog.ForSlot(ctx.Slot).ToArray();
+                    traitRoleCombo.ItemsSource = roles;
+                    traitRoleCombo.SelectedItem = roles.FirstOrDefault(r => r.UniqueKey == ctx.Role.UniqueKey) ?? ctx.Role;
+                    traitPresetCombo.SelectedItem = presetItems.FirstOrDefault(x => x.Kind == ctx.Preset);
+                    traitMentalityCombo.SelectedItem = ctx.Mentality;
+                }
+                finally
+                {
+                    updatingTraitSelectors = false;
+                }
+            }
+            RenderTraitWorkbench();
+        };
+
         RebuildRoleDropdown(activeTraitSlot);
         RenderTraitWorkbench();
 
@@ -1542,6 +1702,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 LabeledBox(Loc.T("Target Position", "Vị trí lọc"), traitPosCombo),
                 LabeledBox(Loc.T("Specific Role (98 FM27 Roles)", "Vai trò cụ thể"), traitRoleCombo),
                 LabeledBox(Loc.T("Tactical Style", "Lối đá"), traitPresetCombo),
+                LabeledBox(Loc.T("Mentality", "Tâm lý"), traitMentalityCombo),
             },
         };
 
@@ -3189,6 +3350,7 @@ public sealed class PlayerProfileEditorView : UserControl
             Spacing = 12,
             Children =
             {
+                traitSyncBannerHost,
                 traitTopRow,
                 traitFilterRow,
                 ownedStripHost,
@@ -3377,6 +3539,8 @@ public sealed class PlayerProfileEditorView : UserControl
         tabs.SelectionChanged += (_, _) =>
         {
             if (tabs.SelectedIndex >= 0) _selectedTabIndex = tabs.SelectedIndex;
+            if (tabs.SelectedIndex == 3 && !_rebuilding)
+                _syncAndRefreshTraits?.Invoke();
         };
 
         IBrush playerAccent = OriginTheme.ScoreBrush(_player.Ca / 2.0);

@@ -1480,6 +1480,69 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void V393TraitsWorkbenchAutoSyncsActiveTacticsAttributesAndMentality()
+    {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
+
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            using var ws = new WorkspaceState(SandboxWorldGenerator.Create());
+            ws.SelectedFormationName = "4-2-3-1";
+            ws.SelectedPreset = TacticalPresetKind.Gegenpress;
+            ws.SelectedMentality = TeamMentality.Positive;
+
+            var formation = FormationCatalog.FindOrDefault("4-2-3-1");
+            int drIdx = Enumerable.Range(0, formation.Slots.Count).First(i => formation.Slots[i].Position == PositionSlot.DefenderRight);
+            var fbS = RoleCatalog.Find("FB_S")!;
+            ws.CustomSlotRoles[drIdx] = fbS;
+
+            var drPlayer = ws.SquadOf(ws.TargetClub!).First(p => p.GetPos(PositionSlot.Goalkeeper) < 15);
+            drPlayer.Positions[(int)PositionSlot.DefenderRight] = 20;
+            drPlayer.Positions[(int)PositionSlot.WingBackRight] = 17;
+            drPlayer.SetAttr(Attr.Crossing, 17);
+            drPlayer.SetAttr(Attr.Passing, 16);
+            drPlayer.SetAttr(Attr.Vision, 15);
+            drPlayer.SetAttr(Attr.LongThrows, 5);
+            ws.PinnedStarters[drIdx] = drPlayer;
+
+            var assign = ws.ResolveActiveTacticAssignment(drPlayer);
+            Assert.NotNull(assign);
+            Assert.Equal(TacticAssignmentStatus.Starter, assign!.Status);
+            Assert.Equal(PositionSlot.DefenderRight, assign.Slot.Position);
+            Assert.Equal("FB_S", assign.Role.UniqueKey);
+            Assert.Equal(TacticalPresetKind.Gegenpress, assign.Preset);
+            Assert.Equal(TeamMentality.Positive, assign.Mentality);
+
+            var shell = new MainShellWindow(ws, suppressAutoOnboarding: true, autoConnectLive: false)
+            {
+                Width = 1480,
+                Height = 920,
+            };
+            shell.Show();
+            shell.OpenPlayerProfile(drPlayer);
+            ForceLayout(shell);
+
+            var editor = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().First();
+            var tabCtrl = editor.GetVisualDescendants().OfType<TabControl>().First();
+            tabCtrl.SelectedIndex = 3; // Tuyệt kỹ / Traits (63)
+            ForceLayout(shell);
+
+            var allTexts = editor.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+            Assert.Contains(allTexts, t => t.Contains("Theo Tactics (4-2-3-1)") && t.Contains("FB (S)"));
+            Assert.Contains(allTexts, t => t.Contains("Tâm lý"));
+            Assert.Contains(allTexts, t => t.EndsWith("đ", StringComparison.Ordinal) && t.Length <= 4);
+
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "32-v393-traits-3axis.png"));
+
+            shell.Close();
+            HeadlessDispatcher.Pump();
+        });
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();
