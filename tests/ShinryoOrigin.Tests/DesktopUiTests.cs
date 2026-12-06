@@ -1351,6 +1351,135 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void PreferredFeetEditingSupportsPresetsLiveRamScale5AndSingleStepUndo()
+    {
+        string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
+
+        // 1. Live synthetic RAM scale=5 verification for Attr.LeftFoot / Attr.RightFoot
+        const string FootAbiJson = """
+            {
+              "schemaVersion": 1,
+              "win64Abi": {
+                "gameDateOffset": "0x40",
+                "player": {
+                  "attributeScale": 5, "id": "0x0C", "firstName": "0x20", "lastName": "0x28", "commonName": "0x30",
+                  "dateOfBirth": "0x38", "height": "0x3C", "ca": "0x40", "pa": "0x42", "homeRep": "0x44", "curRep": "0x46",
+                  "worldRep": "0x48", "condition": "0x4A", "sharpness": "0x4C", "jadedness": "0x4E", "morale": "0x50",
+                  "askingPrice": "0x54", "preferredMoves": "0x58", "nationPtr": "0x60", "contractPtr": "0x68", "teamPtr": "0x70",
+                  "attributes": { "LeftFoot": "0x177", "RightFoot": "0x178" },
+                  "positions": { "Striker": "0xA0" },
+                  "personality": { "Professionalism": "0xB0" }
+                },
+                "contract": { "owner": "0x8", "team": "0x10", "teamClub": "0x18", "wage": "0x20", "expiryDate": "0x24", "squadNumber": "0x28" },
+                "team": { "reputation": "0x10" },
+                "club": {
+                  "id": "0x8", "name": "0x10", "shortName": "0x18", "nationPtr": "0x20", "yearFounded": "0x28",
+                  "training": "0x2A", "youthFacilities": "0x2B", "youthCoaching": "0x2C", "youthRecruitment": "0x2D",
+                  "morale": "0x2E", "corporateFacilities": "0x2F", "averageAttendance": "0x30", "financePtr": "0x38",
+                  "balance": "0x8", "transferBudget": "0xC", "wageBudget": "0x10", "wageUsed": "0x14"
+                },
+                "nation": { "id": "0x8", "name": "0x10", "shortName": "0x18" },
+                "competition": { "id": "0x8", "name": "0x10", "shortName": "0x18", "reputation": "0x20" },
+                "stadium": { "id": "0x8", "name": "0x10", "capacity": "0x18" },
+                "staff": { "id": "0x8", "firstName": "0x10", "lastName": "0x18", "commonName": "0x20", "ca": "0x28", "pa": "0x2A", "dateOfBirth": "0x2C" }
+              },
+              "builds": [{ "build": "foot-test", "store": "Steam", "moduleName": "game_plugin.dll", "peTimestamp": "0x1", "imageSize": "0x10000" }]
+            }
+            """;
+        var footCatalog = Fm27BuildCatalog.Parse(FootAbiJson);
+        using var ram = new SyntheticMemoryChannel(0x7FF7_0000_0000UL, 0x10000, 1);
+        ulong pAddr = 0x5000_0000UL;
+        ram.AllocateRegion(pAddr, 0x1000);
+        ram.WriteInt32(pAddr + 0x0C, 555);
+        ram.WriteByte(pAddr + 0x177, 50); // 10 * 5
+        ram.WriteByte(pAddr + 0x178, 90); // 18 * 5
+        var livePlayer = new PlayerEntity { Address = pAddr, Id = 555, FirstName = "Foot", LastName = "Test" };
+        livePlayer.SetAttr(Attr.LeftFoot, 10);
+        livePlayer.SetAttr(Attr.RightFoot, 18);
+
+        using var sess = new Fm27LiveSession(ram, footCatalog, footCatalog.LatestSteamOrDefault()!);
+        var liveLedger = new TransactionLedger();
+        Assert.True(sess.WritePlayerField(livePlayer, liveLedger, Attr.LeftFoot, 20));
+        Assert.True(sess.WritePlayerField(livePlayer, liveLedger, Attr.RightFoot, 14));
+        Assert.Equal(2, liveLedger.CommitAll(ram));
+        Assert.Equal((byte)100, ram.ReadByte(pAddr + 0x177));
+        Assert.Equal((byte)70, ram.ReadByte(pAddr + 0x178));
+        Assert.NotNull(liveLedger.Undo(ram));
+        Assert.Equal((byte)90, ram.ReadByte(pAddr + 0x178));
+        Assert.Equal(18, livePlayer.GetAttr(Attr.RightFoot));
+        Assert.NotNull(liveLedger.Undo(ram));
+        Assert.Equal((byte)50, ram.ReadByte(pAddr + 0x177));
+        Assert.Equal(10, livePlayer.GetAttr(Attr.LeftFoot));
+        Assert.NotNull(liveLedger.Redo(ram));
+        Assert.Equal((byte)100, ram.ReadByte(pAddr + 0x177));
+
+        // 2. Headless UI interaction on "Positions & Feet" tab + single-step atomic Undo
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            using var ws = new WorkspaceState(SandboxWorldGenerator.Create());
+            var shell = new MainShellWindow(ws, suppressAutoOnboarding: true, autoConnectLive: false)
+            {
+                Width = 1480,
+                Height = 920,
+            };
+            shell.Show();
+
+            var player = ws.SquadOf(ws.TargetClub!).First(p => p.GetPos(PositionSlot.Goalkeeper) < 15);
+            player.SetAttr(Attr.LeftFoot, 11);
+            player.SetAttr(Attr.RightFoot, 19);
+
+            shell.OpenPlayerProfile(player);
+            ForceLayout(shell);
+
+            var editor = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().First();
+            var tabCtrl = editor.GetVisualDescendants().OfType<TabControl>().First();
+            tabCtrl.SelectedIndex = 1; // Vị trí & Chân thuận
+            ForceLayout(shell);
+
+            Assert.Contains(editor.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Chân trái"));
+            Assert.Contains(editor.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Chân phải"));
+
+            var undoBtn = shell.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "").StartsWith("Hoàn tác", StringComparison.Ordinal));
+
+            var bothBtn = editor.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "") is "Thuận 2 chân (20/20)" or "Both Feet (20/20)");
+            bothBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(20, player.GetAttr(Attr.LeftFoot));
+            Assert.Equal(20, player.GetAttr(Attr.RightFoot));
+            Assert.Contains(editor.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("+9"));
+
+            if (!string.IsNullOrEmpty(previewDir))
+                SavePng(shell, Path.Combine(previewDir, "31-v392-positions-feet.png"));
+
+            // Single Undo restores BOTH feet atomically!
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(11, player.GetAttr(Attr.LeftFoot));
+            Assert.Equal(19, player.GetAttr(Attr.RightFoot));
+
+            // Swap L <-> R preset -> single Undo restores!
+            var swapBtn = editor.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "") is "Đổi L ↔ R" or "Swap L ↔ R");
+            swapBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(19, player.GetAttr(Attr.LeftFoot));
+            Assert.Equal(11, player.GetAttr(Attr.RightFoot));
+
+            undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            Assert.Equal(11, player.GetAttr(Attr.LeftFoot));
+            Assert.Equal(19, player.GetAttr(Attr.RightFoot));
+
+            shell.Close();
+            HeadlessDispatcher.Pump();
+        });
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

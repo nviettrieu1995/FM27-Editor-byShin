@@ -544,6 +544,26 @@ public sealed class PlayerProfileEditorView : UserControl
         bool syncingAttr = false;
         Action? refreshPersonalityUi = null;
         Action? refreshStudioIndicators = null;
+        Action? refreshFootIndicators = null;
+        var heroFootHost = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+
+        static string FootStrengthLabel(int v, bool isVi) => v switch
+        {
+            >= 18 => isVi ? "Rất mạnh" : "Very Strong",
+            >= 15 => isVi ? "Mạnh" : "Strong",
+            >= 12 => isVi ? "Khá" : "Reasonable",
+            >= 9 => isVi ? "Trung bình" : "Fairly Weak",
+            >= 5 => isVi ? "Yếu" : "Weak",
+            _ => isVi ? "Rất yếu" : "Very Weak",
+        };
+
+        static string FootSummaryLabel(int l, int r, bool isVi)
+        {
+            if (l >= 18 && r >= 18) return isVi ? $"Thuận 2 chân ({l}/{r})" : $"Either ({l}/{r})";
+            if (l >= r + 3) return isVi ? $"Chân trái ({l}/{r})" : $"Left ({l}/{r})";
+            if (r >= l + 3) return isVi ? $"Chân phải ({l}/{r})" : $"Right ({l}/{r})";
+            return isVi ? $"Cân bằng ({l}/{r})" : $"Balanced ({l}/{r})";
+        }
 
         IReadOnlyList<MemoryPatch> GetPendingPatchesForAttr(Attr a)
         {
@@ -1787,9 +1807,9 @@ public sealed class PlayerProfileEditorView : UserControl
 
             return new Border
             {
-                Height = 32,
+                Height = 29,
                 CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(6, 2),
+                Padding = new Thickness(6, 1),
                 Background = rowIdx % 2 == 1
                     ? new SolidColorBrush(OriginTheme.IsDark ? Colors.White : Color.Parse("#0F172A"), OriginTheme.IsDark ? 0.025 : 0.03)
                     : Brushes.Transparent,
@@ -1801,7 +1821,7 @@ public sealed class PlayerProfileEditorView : UserControl
         {
             var sp = new StackPanel
             {
-                Spacing = 4,
+                Spacing = 2,
                 Children =
                 {
                     new TextBlock
@@ -1826,7 +1846,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 BorderBrush = OriginTheme.BorderSubtle,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(10, 10),
+                Padding = new Thickness(9, 8),
                 Child = sp,
             };
         }
@@ -1877,7 +1897,7 @@ public sealed class PlayerProfileEditorView : UserControl
             ColumnDefinitions = new ColumnDefinitions("*,*"),
             RowDefinitions = new RowDefinitions("Auto,Auto"),
             ColumnSpacing = 12,
-            RowSpacing = 12,
+            RowSpacing = 8,
         };
         var attackCard = BuildZoneCard("Attacking Line", "Hàng công", OriginTheme.AccentEmerald,
             [PositionSlot.Striker, PositionSlot.AttackingMidLeft, PositionSlot.AttackingMidCentral, PositionSlot.AttackingMidRight]);
@@ -1922,13 +1942,302 @@ public sealed class PlayerProfileEditorView : UserControl
             },
         };
 
-        var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
-        posSplit.Children.Add(OriginTheme.Card(Loc.T("2D Position Familiarity Pitch", "Bản đồ 14 vị trí trên sân"), posMap));
-        var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity (1–20)", "Chỉnh độ quen 14 vị trí (1–20)"), new StackPanel
+        // Preferred Feet (Left / Right 1-20) section inside Positions & Feet tab
+        var footSummaryPillHost = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+        var footSyncCallbacks = new Dictionary<Attr, Action<byte>>();
+
+        void UpdateAllFootSummaries()
         {
-            Spacing = 12,
+            int lf = Math.Clamp(_player.GetAttr(Attr.LeftFoot), 1, 20);
+            int rf = Math.Clamp(_player.GetAttr(Attr.RightFoot), 1, 20);
+            IBrush fb = lf >= 18 && rf >= 18 ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan;
+            string lbl = FootSummaryLabel(lf, rf, vi);
+            footSummaryPillHost.Content = OriginTheme.Pill(lbl, fb, 11);
+            heroFootHost.Content = OriginTheme.Pill(lbl, fb, 11);
+        }
+        refreshFootIndicators = UpdateAllFootSummaries;
+        UpdateAllFootSummaries();
+
+        Control BuildFootRow(Attr footAttr, string code, string footTitle)
+        {
+            int cur = Math.Clamp(_player.GetAttr(footAttr), 1, 20);
+            var st = PosFamStyle(cur);
+
+            var codeBtn = new Button
+            {
+                Content = code,
+                Height = 23,
+                MinHeight = 23,
+                Width = 34,
+                Padding = new Thickness(2, 1),
+                CornerRadius = new CornerRadius(5),
+                FontSize = 11,
+                FontWeight = FontWeight.Bold,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Foreground = st.Text,
+                Background = st.Fill,
+                BorderBrush = st.Border,
+                BorderThickness = new Thickness(1),
+            };
+            ToolTip.SetTip(codeBtn, Loc.T("Click to toggle 20 ↔ 10", "Bấm để bật/tắt nhanh 20 ↔ 10"));
+
+            var nameTxt = new TextBlock
+            {
+                Text = $"{footTitle} · {FootStrengthLabel(cur, vi)}",
+                FontSize = OriginTheme.TypeSm,
+                FontWeight = cur >= 15 ? FontWeight.SemiBold : FontWeight.Normal,
+                Foreground = cur >= 15 ? OriginTheme.TextPrimary : OriginTheme.TextSecondary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+
+            var deltaTxt = new TextBlock { FontSize = 10, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+            var deltaPill = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(4, 0),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsVisible = false,
+                Child = deltaTxt,
+            };
+            void RefreshDelta()
+            {
+                int delta = ComputePendingAttrDelta(footAttr);
+                if (delta == 0) { deltaPill.IsVisible = false; return; }
+                IBrush col = delta > 0 ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber;
+                var c = ((SolidColorBrush)col).Color;
+                deltaTxt.Text = delta > 0 ? $"+{delta}" : delta.ToString();
+                deltaTxt.Foreground = col;
+                deltaPill.Background = new SolidColorBrush(c, 0.14);
+                deltaPill.BorderBrush = new SolidColorBrush(c, 0.45);
+                deltaPill.IsVisible = true;
+            }
+            RefreshDelta();
+
+            var labelHost = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { nameTxt },
+            };
+            Grid.SetColumn(deltaPill, 1);
+            labelHost.Children.Add(deltaPill);
+
+            var barHost = new ContentControl
+            {
+                Width = 46,
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = new MetricBar(cur, 20, st.Text) { Width = 46, Height = 4 },
+            };
+
+            var numBox = new TextBox
+            {
+                Text = cur.ToString(),
+                Classes = { "attr-num" },
+                FontSize = OriginTheme.TypeBody,
+                FontWeight = st.Weight,
+                Foreground = st.Text,
+                TextAlignment = TextAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                MaxLength = 2,
+                Width = 42,
+                Height = 22,
+                MinHeight = 22,
+            };
+            var numBadge = new Border
+            {
+                Width = 46,
+                Height = 24,
+                CornerRadius = new CornerRadius(5),
+                Background = st.Fill,
+                BorderBrush = st.Border,
+                BorderThickness = new Thickness(1),
+                Child = numBox,
+            };
+
+            void ApplyVisual(byte v)
+            {
+                int val = Math.Clamp((int)v, 1, 20);
+                var nst = PosFamStyle(val);
+                codeBtn.Foreground = nst.Text;
+                codeBtn.Background = nst.Fill;
+                codeBtn.BorderBrush = nst.Border;
+                nameTxt.Text = $"{footTitle} · {FootStrengthLabel(val, vi)}";
+                nameTxt.FontWeight = val >= 15 ? FontWeight.SemiBold : FontWeight.Normal;
+                nameTxt.Foreground = val >= 15 ? OriginTheme.TextPrimary : OriginTheme.TextSecondary;
+                barHost.Content = new MetricBar(val, 20, nst.Text) { Width = 46, Height = 4 };
+                numBox.Text = val.ToString();
+                numBox.Foreground = nst.Text;
+                numBox.FontWeight = nst.Weight;
+                numBadge.Background = nst.Fill;
+                numBadge.BorderBrush = nst.Border;
+                RefreshDelta();
+            }
+            footSyncCallbacks[footAttr] = ApplyVisual;
+
+            void CommitFoot(byte v)
+            {
+                byte clamped = Math.Clamp(v, (byte)1, (byte)20);
+                AttributeStudioEngine.WriteAttr(_player, footAttr, clamped, _state.LiveSession, _state.Ledger);
+                ApplyVisual(clamped);
+                refreshFootIndicators?.Invoke();
+                _state.NotifyTacticsChanged();
+                _state.NotifyLedgerMutated();
+                refreshStudioIndicators?.Invoke();
+            }
+
+            codeBtn.Click += (_, _) =>
+            {
+                byte next = _player.GetAttr(footAttr) >= 18 ? (byte)10 : (byte)20;
+                CommitFoot(next);
+            };
+
+            void ParseAndCommit()
+            {
+                if (_rebuilding || !numBox.IsAttachedToVisualTree()) return;
+                if (int.TryParse(numBox.Text?.Trim(), out int parsed))
+                    CommitFoot((byte)Math.Clamp(parsed, 1, 20));
+                else
+                    ApplyVisual((byte)_player.GetAttr(footAttr));
+            }
+
+            numBox.LostFocus += (_, _) => ParseAndCommit();
+            numBox.KeyDown += (_, e) =>
+            {
+                int curVal = Math.Clamp(_player.GetAttr(footAttr), 1, 20);
+                if (e.Key == Key.Enter)
+                {
+                    ParseAndCommit();
+                    TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Up) { CommitFoot((byte)Math.Min(20, curVal + 1)); e.Handled = true; }
+                else if (e.Key == Key.Down) { CommitFoot((byte)Math.Max(1, curVal - 1)); e.Handled = true; }
+            };
+
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("36,*,48,46"),
+                ColumnSpacing = 8,
+                Children = { codeBtn },
+            };
+            Grid.SetColumn(labelHost, 1); row.Children.Add(labelHost);
+            Grid.SetColumn(barHost, 2); row.Children.Add(barHost);
+            Grid.SetColumn(numBadge, 3); row.Children.Add(numBadge);
+
+            var border = new Border
+            {
+                Background = OriginTheme.SurfaceBg,
+                BorderBrush = OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(8, 6),
+                Child = row,
+            };
+            var revertItem = new MenuItem { Header = Loc.T("Revert Field", "Khôi phục ô này") };
+            revertItem.Click += (_, _) =>
+            {
+                var patches = GetPendingPatchesForAttr(footAttr);
+                for (int pi = patches.Count - 1; pi >= 0; pi--)
+                    _state.Ledger.DiscardPending(patches[pi]);
+                _state.NotifyLedgerMutated();
+                _state.NotifyTacticsChanged();
+                BuildUi();
+            };
+            var ctx = new ContextMenu { Items = { revertItem } };
+            ctx.Opening += (_, _) => revertItem.IsEnabled = ComputePendingAttrDelta(footAttr) != 0;
+            border.ContextMenu = ctx;
+            return border;
+        }
+
+        void ApplyFootPreset(byte leftVal, byte rightVal, string toastEn, string toastVi)
+        {
+            _state.Ledger.BeginBatch();
+            try
+            {
+                AttributeStudioEngine.WriteAttr(_player, Attr.LeftFoot, leftVal, _state.LiveSession, _state.Ledger);
+                AttributeStudioEngine.WriteAttr(_player, Attr.RightFoot, rightVal, _state.LiveSession, _state.Ledger);
+            }
+            finally
+            {
+                _state.Ledger.EndBatch();
+            }
+            if (footSyncCallbacks.TryGetValue(Attr.LeftFoot, out var syncL)) syncL((byte)_player.GetAttr(Attr.LeftFoot));
+            if (footSyncCallbacks.TryGetValue(Attr.RightFoot, out var syncR)) syncR((byte)_player.GetAttr(Attr.RightFoot));
+            refreshFootIndicators?.Invoke();
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
+            refreshStudioIndicators?.Invoke();
+            _state.NotifyToast(Loc.T(toastEn, toastVi));
+        }
+
+        var bothFeetBtn = new Button { Content = Loc.T("Both Feet (20/20)", "Thuận 2 chân (20/20)"), Classes = { "chip" }, Height = 25 };
+        bothFeetBtn.Click += (_, _) => ApplyFootPreset(20, 20, "Set both feet to 20/20 (Either).", "Đã đặt cả hai chân lên mức 20/20.");
+
+        var leftPrefBtn = new Button { Content = Loc.T("Left (20/12)", "Chân trái (20/12)"), Classes = { "chip" }, Height = 25 };
+        leftPrefBtn.Click += (_, _) => ApplyFootPreset(20, 12, "Set preferred foot to Left (20/12).", "Đã đặt thuận chân trái (20/12).");
+
+        var rightPrefBtn = new Button { Content = Loc.T("Right (12/20)", "Chân phải (12/20)"), Classes = { "chip" }, Height = 25 };
+        rightPrefBtn.Click += (_, _) => ApplyFootPreset(12, 20, "Set preferred foot to Right (12/20).", "Đã đặt thuận chân phải (12/20).");
+
+        var swapFeetBtn = new Button { Content = Loc.T("Swap L ↔ R", "Đổi L ↔ R"), Classes = { "chip" }, Height = 25 };
+        swapFeetBtn.Click += (_, _) =>
+        {
+            byte curL = (byte)Math.Clamp(_player.GetAttr(Attr.LeftFoot), 1, 20);
+            byte curR = (byte)Math.Clamp(_player.GetAttr(Attr.RightFoot), 1, 20);
+            ApplyFootPreset(curR, curL, $"Swapped Left ({curL}) ↔ Right ({curR}).", $"Đã hoán đổi Chân trái ({curL}) ↔ Chân phải ({curR}).");
+        };
+
+        var feetHeader = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
+            ColumnSpacing = 8,
             Children =
             {
+                new TextBlock
+                {
+                    Text = Loc.T("PREFERRED FEET (1–20)", "ĐỘ THUẬN CHÂN TRÁI / PHẢI (1–20)"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeight.Bold,
+                    LetterSpacing = 0.6,
+                    Foreground = OriginTheme.AccentCyan,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+        };
+        Grid.SetColumn(footSummaryPillHost, 1);
+        feetHeader.Children.Add(footSummaryPillHost);
+        var feetPresetWrap = new WrapPanel
+        {
+            ItemSpacing = 6,
+            LineSpacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { bothFeetBtn, leftPrefBtn, rightPrefBtn, swapFeetBtn },
+        };
+        Grid.SetColumn(feetPresetWrap, 2);
+        feetHeader.Children.Add(feetPresetWrap);
+
+        var feetRowGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
+        feetRowGrid.Children.Add(BuildFootRow(Attr.LeftFoot, "L", Loc.T("Left Foot", "Chân trái")));
+        var rightFootCtrl = BuildFootRow(Attr.RightFoot, "R", Loc.T("Right Foot", "Chân phải"));
+        Grid.SetColumn(rightFootCtrl, 1);
+        feetRowGrid.Children.Add(rightFootCtrl);
+
+        var posSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Margin = new Thickness(0, 8, 0, 0) };
+        posSplit.Children.Add(OriginTheme.Card(Loc.T("2D Position Familiarity Pitch", "Bản đồ 14 vị trí trên sân"), posMap));
+        var posRightCard = OriginTheme.Card(Loc.T("Edit Positional Familiarity & Preferred Feet (1–20)", "Chỉnh độ quen 14 vị trí & Độ thuận chân (1–20)"), new StackPanel
+        {
+            Spacing = 9,
+            Children =
+            {
+                feetHeader,
+                feetRowGrid,
+                OriginTheme.SectionDivider(),
                 posPresetBar,
                 zoneGrid,
             },
@@ -3032,6 +3341,8 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (p.Summary.Contains("Trait", StringComparison.OrdinalIgnoreCase))
                     traitDirty++;
                 else if (p.Summary.Contains("Pos Preset", StringComparison.OrdinalIgnoreCase)
+                    || p.Summary.Contains($": {Attr.LeftFoot} ", StringComparison.Ordinal)
+                    || p.Summary.Contains($": {Attr.RightFoot} ", StringComparison.Ordinal)
                     || Enum.GetValues<PositionSlot>().Any(sl => p.Summary.Contains($": {sl} ", StringComparison.Ordinal)))
                     posDirty++;
                 else if (p.Summary.Contains("Wage", StringComparison.OrdinalIgnoreCase)
@@ -3049,7 +3360,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
             string Dot(int n) => n > 0 ? $" •{n}" : "";
             attrTab.Header = Loc.T("Attributes & Abilities", "Chỉ số & CA/PA") + Dot(attrDirty);
-            posTab.Header = Loc.T("Positions (14)", "Vị trí (14)") + Dot(posDirty);
+            posTab.Header = Loc.T("Positions & Feet", "Vị trí & Chân thuận") + Dot(posDirty);
             bioTab.Header = Loc.T("Bio & Personality", "Hợp đồng & Tính cách") + Dot(bioDirty);
             traitsTab.Header = Loc.T($"Player Traits ({EnumCatalog.AllTraits.Count})", $"Tuyệt kỹ / Traits ({EnumCatalog.AllTraits.Count})") + Dot(traitDirty);
         }
@@ -3114,6 +3425,7 @@ public sealed class PlayerProfileEditorView : UserControl
                             },
                         },
                         OriginTheme.Pill($"{_player.AgeAt(_state.World.GameDate)} {(vi ? "tuổi" : "y")} · {_player.NationalityName}", OriginTheme.TextSecondary, 11),
+                        heroFootHost,
                         OriginTheme.Pill(heroContractSummary, OriginTheme.AccentAmber, 11),
                     },
                 },
