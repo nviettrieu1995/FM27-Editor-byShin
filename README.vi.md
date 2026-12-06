@@ -211,3 +211,20 @@ Xuất ra file chạy độc lập tại `dist\ShinryoFM27-Origin\ShinryoFM27-Or
 ## Giấy phép
 
 Phát hành theo giấy phép [MIT License](LICENSE).
+
+---
+
+## Ủng hộ / Buy Me a Coffee
+
+Nếu **ShinryoFM27-Origin** giúp bạn tiết kiệm nhiều giờ soi cầu thủ, thử nghiệm chiến thuật hay chỉnh sửa FM27, bạn có thể mời mình một ly cà phê!
+
+<div align="center">
+
+<a href="https://paypal.me/TrieuNguyen2695">
+  <img src="docs/assets/paypal-buy-me-a-coffee.png" alt="PayPal Buy me a coffee (@TrieuNguyen2695)" width="240" />
+</a>
+
+**[PayPal · @TrieuNguyen2695](https://paypal.me/TrieuNguyen2695)**  
+_Cảm ơn sự ủng hộ của bạn!_
+
+</div>

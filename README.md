@@ -219,3 +219,20 @@ Produces a self-contained single-file executable in `dist\ShinryoFM27-Origin\Shi
 ## License
 
 Released under the [MIT License](LICENSE).
+
+---
+
+## Support / Buy Me a Coffee
+
+If **ShinryoFM27-Origin** saves you hours of scouting, tactic testing, or live save editing, consider buying me a coffee!
+
+<div align="center">
+
+<a href="https://paypal.me/TrieuNguyen2695">
+  <img src="docs/assets/paypal-buy-me-a-coffee.png" alt="PayPal Buy me a coffee (@TrieuNguyen2695)" width="240" />
+</a>
+
+**[PayPal · @TrieuNguyen2695](https://paypal.me/TrieuNguyen2695)**  
+_Thank you for your support!_
+
+</div>
