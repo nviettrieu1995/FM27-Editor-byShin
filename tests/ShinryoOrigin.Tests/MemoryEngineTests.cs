@@ -4,6 +4,7 @@ using ShinryoOrigin.Core.Memory;
 
 namespace ShinryoOrigin.Tests;
 
+[Collection("DesktopGlobalState")]
 public class MemoryEngineTests
 {
     const string SyntheticProfileJson = """

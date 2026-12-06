@@ -3,15 +3,27 @@ using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Tests;
 
+[Collection("DesktopGlobalState")]
 public class StorageTests
 {
     [Fact]
     public void OriginPathsTargetIsolatedDirectory()
     {
-        string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShinryoFM27-Origin");
-        Assert.Equal(expected, OriginPaths.DataDirectory);
-        Assert.Equal(Path.Combine(expected, "tactic-vault.json"), OriginPaths.File("tactic-vault.json"));
-        Assert.Equal(Path.Combine(expected, "logs"), OriginPaths.Directory("logs"));
+        string? prev = OriginPaths.OverrideDataDirectory;
+        try
+        {
+            OriginPaths.OverrideDataDirectory = null;
+            string expected = OperatingSystem.IsMacOS()
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "ShinryoFM27-Origin")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShinryoFM27-Origin");
+            Assert.Equal(expected, OriginPaths.DataDirectory);
+            Assert.Equal(Path.Combine(expected, "tactic-vault.json"), OriginPaths.File("tactic-vault.json"));
+            Assert.Equal(Path.Combine(expected, "logs"), OriginPaths.Directory("logs"));
+        }
+        finally
+        {
+            OriginPaths.OverrideDataDirectory = prev;
+        }
     }
 
     [Fact]

@@ -6,11 +6,21 @@ using ShinryoOrigin.Core.Domain;
 
 namespace ShinryoOrigin.Core.Storage;
 
-/// <summary>Isolated per-user storage directory under %LocalApplicationData%\ShinryoFM27-Origin\.</summary>
+/// <summary>Isolated per-user storage directory (AppData on Windows, Application Support on macOS).</summary>
 public static class OriginPaths
 {
+    internal static string? OverrideDataDirectory { get; set; }
+
     public static string DataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShinryoFM27-Origin");
+        !string.IsNullOrWhiteSpace(OverrideDataDirectory)
+            ? OverrideDataDirectory!
+            : OperatingSystem.IsMacOS()
+                ? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Library",
+                    "Application Support",
+                    "ShinryoFM27-Origin")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShinryoFM27-Origin");
 
     public static string File(params string[] parts) =>
         Path.Combine([DataDirectory, .. parts]);

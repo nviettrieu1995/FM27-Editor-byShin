@@ -36,6 +36,7 @@ static class HeadlessDispatcher
             {
                 AppBuilder.Configure<OriginApp>()
                     .UseSkia()
+                    .WithInterFont()
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                     .SetupWithoutStarting();
                 ready.Set();
@@ -75,6 +76,28 @@ static class HeadlessDispatcher
     }
 }
 
+[CollectionDefinition("DesktopGlobalState")]
+public sealed class DesktopGlobalStateCollection : ICollectionFixture<DesktopGlobalStateFixture> { }
+
+public sealed class DesktopGlobalStateFixture : IDisposable
+{
+    readonly string _tempRoot = Path.Combine(Path.GetTempPath(), $"shinryo-test-vault-{Guid.NewGuid():N}");
+    readonly string? _prevOverride = OriginPaths.OverrideDataDirectory;
+
+    public DesktopGlobalStateFixture()
+    {
+        Directory.CreateDirectory(_tempRoot);
+        OriginPaths.OverrideDataDirectory = _tempRoot;
+    }
+
+    public void Dispose()
+    {
+        OriginPaths.OverrideDataDirectory = _prevOverride;
+        try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true); } catch { }
+    }
+}
+
+[Collection("DesktopGlobalState")]
 public class DesktopUiTests
 {
     [Fact]
@@ -84,6 +107,8 @@ public class DesktopUiTests
 
         HeadlessDispatcher.Run(() =>
         {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            OriginTheme.SetMode(UiThemeMode.Dark);
             var shell = new MainShellWindow(new WorkspaceState(SandboxWorldGenerator.Create()), suppressAutoOnboarding: true, autoConnectLive: false);
             shell.Width = 1480;
             shell.Height = 920;
@@ -366,28 +391,32 @@ public class DesktopUiTests
         string? previewDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_PREVIEW_DIR");
         HeadlessDispatcher.Run(() =>
         {
-            var lightState = new WorkspaceState(SandboxWorldGenerator.Create());
-            lightState.Preferences.Language = UiLanguage.English;
-            lightState.Preferences.Theme = UiThemeMode.Light;
+            try
+            {
+                var lightState = new WorkspaceState(SandboxWorldGenerator.Create());
+                lightState.Preferences.Language = UiLanguage.English;
+                lightState.Preferences.Theme = UiThemeMode.Light;
 
-            var shell = new MainShellWindow(lightState, suppressAutoOnboarding: true, autoConnectLive: false);
-            Assert.False(Loc.IsVi);
-            Assert.False(OriginTheme.IsDark);
-            Assert.Equal(Avalonia.Media.Color.Parse("#0284C7"), OriginTheme.AccentCyan.Color);
+                var shell = new MainShellWindow(lightState, suppressAutoOnboarding: true, autoConnectLive: false);
+                Assert.False(Loc.IsVi);
+                Assert.False(OriginTheme.IsDark);
+                Assert.Equal(Avalonia.Media.Color.Parse("#0284C7"), OriginTheme.AccentCyan.Color);
 
-            shell.Width = 1480;
-            shell.Height = 920;
-            shell.Show();
-            ForceLayout(shell);
-            if (!string.IsNullOrEmpty(previewDir))
-                SavePng(shell, Path.Combine(previewDir, "11-light-theme.png"));
-            shell.Close();
-
-            // Restore defaults
-            Loc.SetLanguage(UiLanguage.Vietnamese);
-            OriginTheme.SetMode(UiThemeMode.Dark);
-            Assert.Equal(Avalonia.Media.Color.Parse("#38BDF8"), OriginTheme.AccentCyan.Color);
-            HeadlessDispatcher.Pump();
+                shell.Width = 1480;
+                shell.Height = 920;
+                shell.Show();
+                ForceLayout(shell);
+                if (!string.IsNullOrEmpty(previewDir))
+                    SavePng(shell, Path.Combine(previewDir, "11-light-theme.png"));
+                shell.Close();
+            }
+            finally
+            {
+                Loc.SetLanguage(UiLanguage.Vietnamese);
+                OriginTheme.SetMode(UiThemeMode.Dark);
+                Assert.Equal(Avalonia.Media.Color.Parse("#38BDF8"), OriginTheme.AccentCyan.Color);
+                HeadlessDispatcher.Pump();
+            }
         });
     }
 
@@ -1051,7 +1080,9 @@ public class DesktopUiTests
         using var ws = new WorkspaceState(SandboxWorldGenerator.Create());
         Assert.Empty(ws.SquadOf(null));
         int beforeCount = ws.World.Players.Count;
-        using var dummySess = new Fm27LiveSession(ram, defaultCatalog, defaultCatalog.LatestSteamOrDefault()!);
+        var dummyBuild = defaultCatalog.LatestSteamOrDefault()
+            ?? new Fm27BuildProfile("test", "Steam", "fm", 0, 0, 0, 0, 0, 0, 0, Array.Empty<uint>(), 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        using var dummySess = new Fm27LiveSession(ram, defaultCatalog, dummyBuild);
         Assert.False(ws.ApplyLiveWorld(dummySess, new WorldSnapshot { IsLiveProcess = true }));
         Assert.Equal(beforeCount, ws.World.Players.Count);
     }

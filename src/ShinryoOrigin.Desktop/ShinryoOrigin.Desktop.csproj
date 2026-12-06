@@ -10,13 +10,13 @@
     <RootNamespace>ShinryoOrigin.Desktop</RootNamespace>
     <Product>ShinryoFM27-Origin</Product>
     <Authors>Shinryo</Authors>
-    <Version>3.9.6</Version>
+    <Version>3.10.0</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\Info.plist" />
   </ItemGroup>
 
   <ItemGroup>

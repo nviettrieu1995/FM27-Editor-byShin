@@ -125,7 +125,7 @@ public sealed class PlayerPortraitControl : Control
                     PosCode.ToUpperInvariant(),
                     CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight,
-                    new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold),
+                    new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.Bold),
                     Math.Clamp(s * 0.17, 8.5, 11.5),
                     Brushes.White);
 

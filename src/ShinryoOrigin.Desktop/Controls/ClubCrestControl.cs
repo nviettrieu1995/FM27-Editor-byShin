@@ -154,7 +154,7 @@ public sealed class ClubCrestControl : Control
                     Monogram,
                     CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight,
-                    new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Black),
+                    new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.Black),
                     Math.Clamp(s * 0.25, 7.5, 11.5),
                     Brushes.White);
                 context.DrawText(ft, new Point((s - ft.Width) * 0.5, (s - ft.Height) * 0.5 - 0.5));

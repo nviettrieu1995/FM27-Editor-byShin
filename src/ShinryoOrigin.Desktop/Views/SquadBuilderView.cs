@@ -747,22 +747,29 @@ public sealed class SquadBuilderView : UserControl
 
     async Task LoadFmfAsync()
     {
-        var top = TopLevel.GetTopLevel(this);
-        if (top?.StorageProvider is null) return;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        try
         {
-            AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("FM Tactic") { Patterns = ["*.fmf"] }],
-        });
-        if (files.Count == 0) return;
-        await using var stream = await files[0].OpenReadAsync();
-        using var ms = new MemoryStream();
-        await stream.CopyToAsync(ms);
-        var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
-        if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
-        if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
-        _fmfStatus.Text = $"{probe.FileName} -> {probe.FormationName ?? _state.SelectedFormationName} · {TacticalPresets.NameOf(_state.SelectedPreset, Loc.IsVi)}";
-        _state.NotifyTacticsChanged();
+            var top = TopLevel.GetTopLevel(this);
+            if (top?.StorageProvider is null) return;
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("FM Tactic") { Patterns = ["*.fmf"] }],
+            });
+            if (files.Count == 0) return;
+            await using var stream = await files[0].OpenReadAsync();
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
+            if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
+            if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
+            _fmfStatus.Text = $"{probe.FileName} -> {probe.FormationName ?? _state.SelectedFormationName} · {TacticalPresets.NameOf(_state.SelectedPreset, Loc.IsVi)}";
+            _state.NotifyTacticsChanged();
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast(Loc.T($"Could not read tactic file: {ex.Message}", $"Không đọc được file tactic: {ex.Message}"), isWarning: true);
+        }
     }
 
     static Control SetColSimple(Control c, int col) { Grid.SetColumn(c, col); return c; }

@@ -200,7 +200,11 @@ public sealed class MainShellWindow : Window
                 e.Handled = true;
                 return;
             }
-            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
+            bool hasActionMod = OperatingSystem.IsMacOS()
+                ? e.KeyModifiers.HasFlag(KeyModifiers.Meta) || e.KeyModifiers.HasFlag(KeyModifiers.Control)
+                : e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            if (!hasActionMod) return;
 
             bool insideTextInput = FocusManager?.GetFocusedElement() is Control fc
                 && (fc is TextBox || fc is NumericUpDown || fc.GetVisualAncestors().OfType<TextBox>().Any() || fc.GetVisualAncestors().OfType<NumericUpDown>().Any());
@@ -208,6 +212,10 @@ public sealed class MainShellWindow : Window
 
             switch (e.Key)
             {
+                case Key.R:
+                    if (!onboardingBlocking) _ = RequestReloadLiveFm27Async();
+                    e.Handled = true;
+                    break;
                 case Key.K:
                     if (!onboardingBlocking && State.World.Players.Count > 0) _ = OpenQuickJumpAsync();
                     e.Handled = true;
@@ -221,8 +229,8 @@ public sealed class MainShellWindow : Window
                     {
                         SelectSection(_activeSectionIdx);
                         RebuildPlayerTabStrip();
+                        e.Handled = true;
                     }
-                    e.Handled = true;
                     break;
                 case Key.Tab:
                     if (!onboardingBlocking && _playerTabs.Count > 0)
@@ -232,13 +240,22 @@ public sealed class MainShellWindow : Window
                         int nextIdx = (cur + 1) % keys.Count;
                         if (State.World.Players.FirstOrDefault(p => p.Id == keys[nextIdx]) is { } nextP)
                             OpenPlayerProfile(nextP);
+                        e.Handled = true;
                     }
-                    e.Handled = true;
                     break;
                 case Key.Z:
                     if (insideTextInput) return;
-                    if (!onboardingBlocking && State.World.Players.Count > 0 && State.Ledger.CanUndo)
-                        PerformUndo();
+                    if (!onboardingBlocking && State.World.Players.Count > 0)
+                    {
+                        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+                        {
+                            if (State.Ledger.CanRedo) PerformRedo();
+                        }
+                        else if (State.Ledger.CanUndo)
+                        {
+                            PerformUndo();
+                        }
+                    }
                     e.Handled = true;
                     break;
                 case Key.Y:
@@ -314,7 +331,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.9.6", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.10.0", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -350,7 +367,7 @@ public sealed class MainShellWindow : Window
                         CornerRadius = new CornerRadius(4),
                         Padding = new Thickness(6, 1),
                         VerticalAlignment = VerticalAlignment.Center,
-                        Child = new TextBlock { Text = "Ctrl+K", FontSize = 10.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextSecondary },
+                        Child = new TextBlock { Text = OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl+K", FontSize = 10.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextSecondary },
                     }, 2),
                 },
             },
@@ -422,6 +439,7 @@ public sealed class MainShellWindow : Window
             RebuildWorkspaceTabs();
             RefreshStatusBar();
             RefreshOnboardingOverlay();
+            if (_diffOverlay.IsVisible) RefreshDiffInspector();
         };
 
         themeBtn.Click += (_, _) =>
@@ -433,6 +451,7 @@ public sealed class MainShellWindow : Window
             State.Preferences.Save();
             RebuildWorkspaceTabs();
             RefreshOnboardingOverlay();
+            if (_diffOverlay.IsVisible) RefreshDiffInspector();
         };
 
         _locSub?.Dispose();
@@ -1021,22 +1040,29 @@ public sealed class MainShellWindow : Window
 
     internal async Task PickGraphicsFolderAsync()
     {
-        if (StorageProvider is null) return;
-        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        try
         {
-            Title = Loc.T("Select FM Graphics Folder (faces / logos)", "Chọn thư mục Graphics FM (faces / logos)"),
-            AllowMultiple = false,
-        });
-        if (picked.Count == 0) return;
-        string? path = picked[0].TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(path)) return;
-        State.Preferences.GraphicsDirectory = path;
-        State.Preferences.Save();
-        MediaAssetResolver.SetCustomDirectory(path);
-        RebuildWorkspaceTabs();
-        State.NotifyToast(Loc.T(
-            $"Graphics folder linked ({MediaAssetResolver.SummaryText(false)}).",
-            $"Đã liên kết thư mục Ảnh/Logo FM ({MediaAssetResolver.SummaryText(true)})."));
+            if (StorageProvider is null) return;
+            var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = Loc.T("Select FM Graphics Folder (faces / logos)", "Chọn thư mục Graphics FM (faces / logos)"),
+                AllowMultiple = false,
+            });
+            if (picked.Count == 0) return;
+            string? path = picked[0].TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(path)) return;
+            State.Preferences.GraphicsDirectory = path;
+            State.Preferences.Save();
+            MediaAssetResolver.SetCustomDirectory(path);
+            RebuildWorkspaceTabs();
+            State.NotifyToast(Loc.T(
+                $"Graphics folder linked ({MediaAssetResolver.SummaryText(false)}).",
+                $"Đã liên kết thư mục Ảnh/Logo FM ({MediaAssetResolver.SummaryText(true)})."));
+        }
+        catch (Exception ex)
+        {
+            State.NotifyToast(Loc.T($"Could not open folder: {ex.Message}", $"Không mở được thư mục: {ex.Message}"), isWarning: true);
+        }
     }
 
     void SelectInitialLanguage(UiLanguage chosen)
@@ -1467,9 +1493,10 @@ public sealed class MainShellWindow : Window
         if (State.Ledger.PendingCount > 0 && DateTime.UtcNow > _reloadConfirmArmedUntil)
         {
             _reloadConfirmArmedUntil = DateTime.UtcNow.AddSeconds(4.5);
+            string reloadHint = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
             State.NotifyToast(Loc.T(
-                $"{State.Ledger.PendingCount} unsaved edit(s) pending! Press Reload (F5) again within 4s to discard and reload FM27.",
-                $"Đang có {State.Ledger.PendingCount} thay đổi chưa lưu! Bấm Tải lại (F5) lần nữa trong 4 giây để xác nhận bỏ & tải lại FM27."),
+                $"{State.Ledger.PendingCount} unsaved edit(s) pending! Press Reload ({reloadHint}) again within 4s to discard and reload FM27.",
+                $"Đang có {State.Ledger.PendingCount} thay đổi chưa lưu! Bấm Tải lại ({reloadHint}) lần nữa trong 4 giây để xác nhận bỏ & tải lại FM27."),
                 isWarning: true);
             return;
         }
@@ -1492,7 +1519,7 @@ public sealed class MainShellWindow : Window
         {
             var (session, world) = await Task.Run(() =>
             {
-                var next = Fm27LiveSession.ConnectWindowsLive(autoCalibrate: true);
+                var next = Fm27LiveSession.ConnectLive(autoCalibrate: true);
                 var snap = next.ReadWorldSnapshot();
                 return (next, snap);
             });
@@ -1683,11 +1710,12 @@ public sealed class MainShellWindow : Window
     {
         var a = State.PinnedCompareA;
         var b = State.PinnedCompareB;
+        string cmpKey = OperatingSystem.IsMacOS() ? "⌘D" : "Ctrl+D";
         if (a is null || b is null)
         {
             State.NotifyToast(Loc.T(
-                "Pin 2 players (Pin A/B) first, or press Ctrl+D once both slots are pinned.",
-                "Hãy ghim đủ 2 cầu thủ (Ghim A/B) trước rồi bấm So sánh hoặc Ctrl+D."),
+                $"Pin 2 players (Pin A/B) first, or press {cmpKey} once both slots are pinned.",
+                $"Hãy ghim đủ 2 cầu thủ (Ghim A/B) trước rồi bấm So sánh hoặc {cmpKey}."),
                 isWarning: true);
             return;
         }
@@ -1842,15 +1870,18 @@ public sealed class MainShellWindow : Window
 
     async Task OpenHelpShortcutsAsync()
     {
+        string mod = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl + ";
+        string reloadKey = OperatingSystem.IsMacOS() ? "⌘R / F5" : "F5 / Ctrl+R";
+        string undoRedoKey = OperatingSystem.IsMacOS() ? "⌘Z / ⌘⇧Z" : "Ctrl + Z / Y";
         var shortcuts = new (string Key, string Desc)[]
         {
-            ("F5", Loc.T("Reload live FM27 save & rebind frozen players", "Tải lại dữ liệu FM27 mới nhất & nối lại Freeze")),
-            ("Ctrl + K", Loc.T("Open unified Players & Clubs Command Palette", "Mở Command Palette tìm nhanh Cầu thủ & CLB")),
-            ("Ctrl + D", Loc.T("Compare Pinned A vs B from anywhere", "Mở so sánh 1v1 giữa 2 cầu thủ đã ghim (A vs B)")),
-            ("Ctrl + S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
-            ("Ctrl + Z / Y", Loc.T("Undo / Redo the last memory patch (outside text inputs)", "Hoàn tác / Làm lại patch RAM (trừ khi đang gõ chữ)")),
-            ("Ctrl + W / Tab", Loc.T("Close or cycle open Player Profile tabs", "Đóng hoặc chuyển qua lại giữa các tab cầu thủ")),
-            ("Ctrl + 1 – 7", Loc.T("Switch between workspace sections", "Chuyển nhanh giữa 7 phân khu làm việc")),
+            (reloadKey, Loc.T("Reload live FM27 save & rebind frozen players", "Tải lại dữ liệu FM27 mới nhất & nối lại Freeze")),
+            ($"{mod}K", Loc.T("Open unified Players & Clubs Command Palette", "Mở Command Palette tìm nhanh Cầu thủ & CLB")),
+            ($"{mod}D", Loc.T("Compare Pinned A vs B from anywhere", "Mở so sánh 1v1 giữa 2 cầu thủ đã ghim (A vs B)")),
+            ($"{mod}S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
+            (undoRedoKey, Loc.T("Undo / Redo the last memory patch (outside text inputs)", "Hoàn tác / Làm lại patch RAM (trừ khi đang gõ chữ)")),
+            ($"{mod}W / Ctrl+Tab", Loc.T("Close or cycle open Player Profile tabs", "Đóng hoặc chuyển qua lại giữa các tab cầu thủ")),
+            ($"{mod}1 – 7", Loc.T("Switch between workspace sections", "Chuyển nhanh giữa 7 phân khu làm việc")),
             ("F1", Loc.T("Open this Keyboard Shortcuts & App Info guide", "Mở bảng phím tắt & thông tin ứng dụng")),
         };
         var rows = new StackPanel { Spacing = 8 };
@@ -1866,7 +1897,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.6", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.10.0", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -1961,8 +1992,9 @@ public sealed class MainShellWindow : Window
             _undoBtn.IsEnabled = canUndo;
             _undoBtn.Opacity = canUndo ? 1.0 : 0.38;
             _undoBtn.Content = steps > 0 ? Loc.T($"Undo ({steps})", $"Hoàn tác ({steps})") : Loc.T("Undo", "Hoàn tác");
+            string modPre = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
             ToolTip.SetTip(_undoBtn, canUndo
-                ? Loc.T($"Undo (Ctrl+Z): {State.Ledger.PeekUndoSummary}", $"Hoàn tác (Ctrl+Z): {State.Ledger.PeekUndoSummary}")
+                ? Loc.T($"Undo ({modPre}Z): {State.Ledger.PeekUndoSummary}", $"Hoàn tác ({modPre}Z): {State.Ledger.PeekUndoSummary}")
                 : Loc.T("Nothing to undo", "Chưa có thay đổi để hoàn tác"));
         }
         if (_redoBtn is not null)
@@ -1971,8 +2003,9 @@ public sealed class MainShellWindow : Window
             _redoBtn.IsEnabled = canRedo;
             _redoBtn.Opacity = canRedo ? 1.0 : 0.38;
             _redoBtn.Content = Loc.T("Redo", "Làm lại");
+            string redoKey = OperatingSystem.IsMacOS() ? "⌘⇧Z" : "Ctrl+Y";
             ToolTip.SetTip(_redoBtn, canRedo
-                ? Loc.T($"Redo (Ctrl+Y): {State.Ledger.PeekRedoSummary}", $"Làm lại (Ctrl+Y): {State.Ledger.PeekRedoSummary}")
+                ? Loc.T($"Redo ({redoKey}): {State.Ledger.PeekRedoSummary}", $"Làm lại ({redoKey}): {State.Ledger.PeekRedoSummary}")
                 : Loc.T("Nothing to redo", "Không có bước để làm lại"));
         }
         if (_saveBtn is not null)

@@ -151,6 +151,10 @@ public sealed class Fm27BuildCatalog
         if (File.Exists(diskPath))
             return Parse(File.ReadAllText(diskPath));
 
+        string macBundlePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", "data", "profile-schema.example.json"));
+        if (File.Exists(macBundlePath))
+            return Parse(File.ReadAllText(macBundlePath));
+
         var asm = Assembly.GetExecutingAssembly();
         using var stream = asm.GetManifestResourceStream("ShinryoOrigin.Core.data.profile-schema.example.json")
             ?? throw new FileNotFoundException("Embedded profile-schema.example.json not found.");

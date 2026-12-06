@@ -75,7 +75,8 @@ public static class MediaAssetResolver
     public static void SetCustomDirectory(string? directory)
     {
         string? normalized = string.IsNullOrWhiteSpace(directory) ? null : directory.Trim();
-        if (string.Equals(_customDirectory, normalized, StringComparison.OrdinalIgnoreCase))
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(_customDirectory, normalized, cmp))
             return;
         _customDirectory = normalized;
         InvalidateIndexAndKickoff();
@@ -83,10 +84,7 @@ public static class MediaAssetResolver
 
     public static void ClearCache()
     {
-        foreach (var kv in FaceCache.Values)
-            kv?.Dispose();
-        foreach (var kv in LogoCache.Values)
-            kv?.Dispose();
+        // Only detach references; avoid synchronous Bitmap.Dispose() while UI render passes may still draw retired frames
         FaceCache.Clear();
         LogoCache.Clear();
     }
@@ -107,49 +105,68 @@ public static class MediaAssetResolver
         EnsureIndexedAsync();
     }
 
+    static string NormalizePreservingRoot(string rawPath)
+    {
+        string full = Path.GetFullPath(rawPath.Trim());
+        string trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.IsNullOrEmpty(trimmed))
+            return string.IsNullOrEmpty(full) ? Path.DirectorySeparatorChar.ToString() : full;
+        return trimmed;
+    }
+
     static string CanonicalizeDirectory(string path)
     {
-        string full = Path.GetFullPath(path.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (string.IsNullOrEmpty(full)) return path;
+        if (string.IsNullOrWhiteSpace(path)) return path;
+        string current = NormalizePreservingRoot(path);
 
-        // Walk ancestors so Windows reparse points / junctions inside a parent path resolve cleanly.
-        var suffixSegments = new Stack<string>();
-        string? probe = full;
-        while (!string.IsNullOrEmpty(probe))
+        for (int hop = 0; hop < 8; hop++)
         {
-            try
+            var suffixSegments = new Stack<string>();
+            string? probe = current;
+            string? nextResolved = null;
+
+            while (!string.IsNullOrEmpty(probe))
             {
-                var info = new DirectoryInfo(probe);
-                if (info.Exists && info.LinkTarget is not null)
+                try
                 {
-                    var resolved = info.ResolveLinkTarget(returnFinalTarget: true);
-                    if (resolved is not null)
+                    var info = new DirectoryInfo(probe);
+                    if (info.Exists && info.LinkTarget is not null)
                     {
-                        string target = Path.GetFullPath(resolved.FullName).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                        while (suffixSegments.Count > 0)
-                            target = Path.Combine(target, suffixSegments.Pop());
-                        return target;
+                        var resolved = info.ResolveLinkTarget(returnFinalTarget: true);
+                        if (resolved is not null)
+                        {
+                            string target = NormalizePreservingRoot(resolved.FullName);
+                            while (suffixSegments.Count > 0)
+                                target = Path.Combine(target, suffixSegments.Pop());
+                            nextResolved = NormalizePreservingRoot(target);
+                            break;
+                        }
                     }
                 }
-            }
-            catch
-            {
-                // fall back to lexical path
+                catch
+                {
+                    // fall back to lexical path
+                }
+
+                string? parent = Path.GetDirectoryName(probe);
+                if (string.IsNullOrEmpty(parent) || string.Equals(parent, probe, StringComparison.Ordinal))
+                    break;
+                suffixSegments.Push(Path.GetFileName(probe));
+                probe = parent;
             }
 
-            string? parent = Path.GetDirectoryName(probe);
-            if (string.IsNullOrEmpty(parent) || string.Equals(parent, probe, StringComparison.OrdinalIgnoreCase))
+            if (nextResolved is null || string.Equals(nextResolved, current, StringComparison.Ordinal))
                 break;
-            suffixSegments.Push(Path.GetFileName(probe));
-            probe = parent;
+            current = nextResolved;
         }
 
-        return full;
+        return current;
     }
 
     public static IReadOnlyList<string> SearchRoots()
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var seen = new HashSet<string>(comparer);
         var roots = new List<string>();
 
         void TryAddRoot(string? dir)
@@ -196,10 +213,22 @@ public static class MediaAssetResolver
         {
             TryAddSiBase(Path.Combine(userProfile, "OneDrive", "Documents", "Sports Interactive"));
             TryAddSiBase(Path.Combine(userProfile, "Documents", "Sports Interactive"));
+            if (OperatingSystem.IsMacOS())
+            {
+                TryAddSiBase(Path.Combine(userProfile, "Library", "Application Support", "Sports Interactive"));
+                string containersRoot = Path.Combine(userProfile, "Library", "Containers");
+                foreach (string touchVer in (string[])["Football Manager 27 Touch", "Football Manager 2027 Touch", "Football Manager 26 Touch", "Football Manager 2026 Touch"])
+                {
+                    TryAddRoot(Path.Combine(containersRoot, touchVer, "Data", "Library", "Application Support", "Sports Interactive", touchVer, "graphics"));
+                }
+            }
         }
 
-        TryAddSiBase(@"C:\Sports Interactive");
-        TryAddSiBase(@"D:\Sports Interactive");
+        if (OperatingSystem.IsWindows())
+        {
+            TryAddSiBase(@"C:\Sports Interactive");
+            TryAddSiBase(@"D:\Sports Interactive");
+        }
 
         return roots;
     }
@@ -210,7 +239,8 @@ public static class MediaAssetResolver
         var roots = SearchRoots();
         if (roots.Count == 0) return;
         string sig = string.Join("|", roots);
-        if (string.Equals(_indexedSignature, sig, StringComparison.OrdinalIgnoreCase)) return;
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(_indexedSignature, sig, cmp)) return;
         if (Interlocked.CompareExchange(ref _indexingFlag, 1, 0) != 0)
         {
             _reindexRequested = true;
@@ -262,8 +292,19 @@ public static class MediaAssetResolver
             return;
         }
         RunIndexCore(roots, sig);
-        ClearCache();
-        AssetsIndexed?.Invoke();
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            ClearCache();
+            AssetsIndexed?.Invoke();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                ClearCache();
+                AssetsIndexed?.Invoke();
+            });
+        }
     }
 
     static void RunIndexCore(IReadOnlyList<string> roots, string sig)
@@ -271,28 +312,41 @@ public static class MediaAssetResolver
         var faces = new Dictionary<int, string>();
         var logos = new Dictionary<int, (string Path, int Priority)>();
         var compLogos = new Dictionary<int, string>();
-        var faceDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var logoDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var faceDirs = new HashSet<string>(pathComparer);
+        var logoDirs = new HashSet<string>(pathComparer);
         int cfgCount = 0;
+
+        var cfgEnumOpts = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            MatchCasing = MatchCasing.CaseInsensitive,
+        };
 
         foreach (string root in roots)
         {
             try
             {
-                foreach (string cfg in Directory.EnumerateFiles(root, "config.xml", SearchOption.AllDirectories))
+                foreach (string cfg in Directory.EnumerateFiles(root, "config.xml", cfgEnumOpts))
                 {
                     cfgCount++;
                     ParseConfigXml(cfg, faces, logos, compLogos);
                 }
 
                 // Collect directory paths only (depth <= 1) — never enumerate 350k PNG files up front.
-                foreach (string subName in new[] { "faces", "zz_Shinr_Faces", "NG_Regens", "logos" })
+                foreach (string sub in Directory.EnumerateDirectories(root))
                 {
-                    string sub = Path.Combine(root, subName);
-                    if (!Directory.Exists(sub)) continue;
-                    var targetSet = subName.Equals("logos", StringComparison.OrdinalIgnoreCase) ? logoDirs : faceDirs;
+                    string subName = Path.GetFileName(sub);
+                    bool isDirectLogo = subName.Equals("logos", StringComparison.OrdinalIgnoreCase);
+                    bool isDirectFace = subName.Equals("faces", StringComparison.OrdinalIgnoreCase)
+                                     || subName.Equals("zz_Shinr_Faces", StringComparison.OrdinalIgnoreCase)
+                                     || subName.Equals("NG_Regens", StringComparison.OrdinalIgnoreCase);
+                    if (!isDirectLogo && !isDirectFace) continue;
+
+                    var targetSet = isDirectLogo ? logoDirs : faceDirs;
                     targetSet.Add(sub);
-                    foreach (string childDir in Directory.EnumerateDirectories(sub))
+                    foreach (string childDir in Directory.EnumerateDirectories(sub, "*", new EnumerationOptions { IgnoreInaccessible = true }))
                         targetSet.Add(childDir);
                 }
             }
@@ -349,7 +403,10 @@ public static class MediaAssetResolver
                     continue;
 
                 // Store joined base path without stat/File.Exists so 450k records parse in <150ms.
-                string rel = fromVal.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+                string rel = fromVal
+                    .Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar)
+                    .TrimStart(Path.DirectorySeparatorChar);
                 string imgBaseOrPath = Path.Combine(baseDir, rel);
 
                 switch (kind)
@@ -436,14 +493,82 @@ public static class MediaAssetResolver
             logos[id] = (path, priority);
     }
 
+    static string? ResolveDirectoryCaseInsensitive(string? dir)
+    {
+        if (string.IsNullOrEmpty(dir)) return null;
+        if (Directory.Exists(dir)) return dir;
+        if (OperatingSystem.IsWindows()) return null;
+
+        var missing = new Stack<string>();
+        string? cur = NormalizePreservingRoot(dir);
+        while (!string.IsNullOrEmpty(cur) && !Directory.Exists(cur))
+        {
+            string name = Path.GetFileName(cur);
+            if (string.IsNullOrEmpty(name)) return null;
+            missing.Push(name);
+            string? parent = Path.GetDirectoryName(cur);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, cur, StringComparison.Ordinal))
+                return null;
+            cur = parent;
+        }
+        if (string.IsNullOrEmpty(cur)) return null;
+
+        var opts = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true };
+        while (missing.Count > 0)
+        {
+            string seg = missing.Pop();
+            string? match = Directory.EnumerateDirectories(cur, seg, opts).FirstOrDefault();
+            if (match is null) return null;
+            cur = match;
+        }
+        return cur;
+    }
+
     static Bitmap? TryOpenByBaseOrPath(string baseOrFullPath)
     {
         if (Path.HasExtension(baseOrFullPath))
-            return TryOpenBitmap(baseOrFullPath);
+        {
+            if (TryOpenBitmap(baseOrFullPath) is { } exactBmp)
+                return exactBmp;
+            if (!OperatingSystem.IsWindows())
+            {
+                string? dir = ResolveDirectoryCaseInsensitive(Path.GetDirectoryName(baseOrFullPath));
+                string file = Path.GetFileName(baseOrFullPath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    foreach (string candidate in Directory.EnumerateFiles(dir, file, new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true }))
+                    {
+                        if (TryOpenBitmap(candidate) is { } ciBmp) return ciBmp;
+                    }
+                }
+            }
+            return null;
+        }
 
-        return TryOpenBitmap(baseOrFullPath + ".png")
-            ?? TryOpenBitmap(baseOrFullPath + ".jpg")
-            ?? TryOpenBitmap(baseOrFullPath + ".jpeg");
+        if ((TryOpenBitmap(baseOrFullPath + ".png")
+             ?? TryOpenBitmap(baseOrFullPath + ".jpg")
+             ?? TryOpenBitmap(baseOrFullPath + ".jpeg")) is { } bmp)
+            return bmp;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            string? dir = ResolveDirectoryCaseInsensitive(Path.GetDirectoryName(baseOrFullPath));
+            string stem = Path.GetFileName(baseOrFullPath);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                foreach (string candidate in Directory.EnumerateFiles(dir, $"{stem}.*", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true }))
+                {
+                    string ext = Path.GetExtension(candidate);
+                    if (ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
+                        || ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+                        || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (TryOpenBitmap(candidate) is { } ciBmp) return ciBmp;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     public static Bitmap? TryLoadFace(int playerId)
@@ -464,20 +589,17 @@ public static class MediaAssetResolver
 
             foreach (string root in SearchRoots())
             {
-                foreach (string rel in new[]
+                foreach (string relBase in new[]
                 {
-                    Path.Combine("faces", $"{s}.png"),
-                    Path.Combine("faces", $"{s}.jpg"),
-                    Path.Combine("faces", $"{s}.jpeg"),
-                    Path.Combine("zz_Shinr_Faces", $"{s}.png"),
-                    Path.Combine("NG_Regens", $"{s}.png"),
-                    Path.Combine("pictures", "players", $"{s}.png"),
-                    Path.Combine("pictures", "players", "normal", $"{s}.png"),
-                    $"{s}.png",
+                    Path.Combine("faces", s),
+                    Path.Combine("zz_Shinr_Faces", s),
+                    Path.Combine("NG_Regens", s),
+                    Path.Combine("pictures", "players", s),
+                    Path.Combine("pictures", "players", "normal", s),
+                    s,
                 })
                 {
-                    string full = Path.Combine(root, rel);
-                    if (TryOpenBitmap(full) is { } bmp) return bmp;
+                    if (TryOpenByBaseOrPath(Path.Combine(root, relBase)) is { } bmp) return bmp;
                 }
             }
             return null;
@@ -502,18 +624,17 @@ public static class MediaAssetResolver
 
             foreach (string root in SearchRoots())
             {
-                foreach (string rel in new[]
+                foreach (string relBase in new[]
                 {
-                    Path.Combine("logos", $"{s}.png"),
-                    Path.Combine("logos", "normal", $"{s}.png"),
-                    Path.Combine("logos", "clubs", "normal", $"{s}.png"),
-                    Path.Combine("logos", "clubs", $"{s}.png"),
-                    Path.Combine("pictures", "logos", $"{s}.png"),
-                    $"{s}.png",
+                    Path.Combine("logos", s),
+                    Path.Combine("logos", "normal", s),
+                    Path.Combine("logos", "clubs", "normal", s),
+                    Path.Combine("logos", "clubs", s),
+                    Path.Combine("pictures", "logos", s),
+                    s,
                 })
                 {
-                    string full = Path.Combine(root, rel);
-                    if (TryOpenBitmap(full) is { } bmp) return bmp;
+                    if (TryOpenByBaseOrPath(Path.Combine(root, relBase)) is { } bmp) return bmp;
                 }
             }
             return null;

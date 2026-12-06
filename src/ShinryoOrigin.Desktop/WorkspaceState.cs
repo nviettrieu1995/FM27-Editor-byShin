@@ -125,9 +125,10 @@ public sealed class WorkspaceState : IDisposable
         {
             next.Dispose();
             bool vi = Preferences.Language == UiLanguage.Vietnamese;
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
             NotifyToast(
-                vi ? "FM27 đang ở màn hình chính (0 cầu thủ) — hãy Load Save rồi bấm Tải lại (F5)."
-                   : "FM27 is on the main menu (0 players) — load a save first, then press Reload (F5).",
+                vi ? $"FM27 đang ở màn hình chính (0 cầu thủ) — hãy Load Save rồi bấm Tải lại ({reloadKey})."
+                   : $"FM27 is on the main menu (0 players) — load a save first, then press Reload ({reloadKey}).",
                 isWarning: true);
             return false;
         }
@@ -193,9 +194,10 @@ public sealed class WorkspaceState : IDisposable
                     {
                         if (Freezes.Entries.Count == 0) AutoFreezeEnabled = false;
                         bool vi = Preferences.Language == UiLanguage.Vietnamese;
+                        string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
                         NotifyToast(
-                            vi ? "Một số cầu thủ đóng băng đã bị FM27 giải phóng vùng nhớ — hãy bấm F5 để đồng bộ lại."
-                               : "Some frozen player pointers expired in FM27 — press F5 to re-sync.",
+                            vi ? $"Một số cầu thủ đóng băng đã bị FM27 giải phóng vùng nhớ — hãy bấm {reloadKey} để đồng bộ lại."
+                               : $"Some frozen player pointers expired in FM27 — press {reloadKey} to re-sync.",
                             isWarning: true);
                         FreezeStateChanged?.Invoke();
                     }

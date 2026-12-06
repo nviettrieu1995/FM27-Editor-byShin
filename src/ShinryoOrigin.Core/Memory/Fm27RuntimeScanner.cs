@@ -57,15 +57,67 @@ public static class Fm27RuntimeScanner
             ? s.Name == ".data"
             : (s.Characteristics & 0xC0000000u) == 0xC0000000u && (s.Characteristics & 0x20000000u) == 0;
 
+    const uint MachO64Magic = 0xFEEDFACFu;
+    const uint MachOLcSegment64 = 0x19u;
+    const uint MachOLcUuid = 0x1Bu;
+
     public static IReadOnlyList<PeSectionInfo> ReadPeSections(IMemoryChannel mem)
     {
         if (mem.ModuleBase == 0) return [];
-        byte[] hdr = new byte[0x1000];
-        if (!mem.TryReadBytes(mem.ModuleBase, hdr)) return [];
-        if (hdr[0] != (byte)'M' || hdr[1] != (byte)'Z') return [];
+        byte[] probe = new byte[0x1000];
+        if (!mem.TryReadBytes(mem.ModuleBase, probe)) return [];
 
+        if (probe[0] == (byte)'M' && probe[1] == (byte)'Z')
+            return ReadPe32PlusSections(probe);
+
+        if (BinaryPrimitives.ReadUInt32LittleEndian(probe.AsSpan(0, 4)) == MachO64Magic)
+        {
+            byte[]? fullHdr = ReadMachOHeaderBytes(mem, probe);
+            return fullHdr is null ? [] : ReadMachO64Sections(fullHdr);
+        }
+
+        return [];
+    }
+
+    internal static bool IsMachO64Module(IMemoryChannel mem)
+    {
+        if (mem.ModuleBase == 0) return false;
+        Span<byte> magic = stackalloc byte[4];
+        return mem.TryReadBytes(mem.ModuleBase, magic)
+            && BinaryPrimitives.ReadUInt32LittleEndian(magic) == MachO64Magic;
+    }
+
+    static byte[]? ReadMachOHeaderBytes(IMemoryChannel mem, byte[]? initialProbe = null)
+    {
+        byte[] machHdr = new byte[32];
+        if (initialProbe is { Length: >= 32 })
+            Array.Copy(initialProbe, machHdr, 32);
+        else if (!mem.TryReadBytes(mem.ModuleBase, machHdr))
+            return null;
+
+        if (BinaryPrimitives.ReadUInt32LittleEndian(machHdr.AsSpan(0, 4)) != MachO64Magic)
+            return null;
+
+        uint sizeofcmds = BinaryPrimitives.ReadUInt32LittleEndian(machHdr.AsSpan(20, 4));
+        uint totalNeeded = (uint)Math.Min(0x40000UL, 32UL + sizeofcmds);
+        byte[] hdr = new byte[totalNeeded];
+        Array.Copy(machHdr, hdr, 32);
+
+        int offset = 32;
+        while (offset < hdr.Length)
+        {
+            int slice = Math.Min(0x1000, hdr.Length - offset);
+            if (!mem.TryReadBytes(mem.ModuleBase + (uint)offset, hdr.AsSpan(offset, slice)))
+                break;
+            offset += slice;
+        }
+        return hdr;
+    }
+
+    static IReadOnlyList<PeSectionInfo> ReadPe32PlusSections(byte[] hdr)
+    {
         int lfanew = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(0x3C, 4));
-        if (lfanew < 0 || lfanew + 24 > hdr.Length) return [];
+        if (lfanew < 0 || lfanew + 24 > 0x1000) return [];
         if (hdr[lfanew] != (byte)'P' || hdr[lfanew + 1] != (byte)'E') return [];
 
         ushort sectionCount = BinaryPrimitives.ReadUInt16LittleEndian(hdr.AsSpan(lfanew + 6, 2));
@@ -76,7 +128,7 @@ public static class Fm27RuntimeScanner
         for (int i = 0; i < sectionCount; i++)
         {
             int entryOff = sectionTableOff + i * 40;
-            if (entryOff + 40 > hdr.Length) break;
+            if (entryOff + 40 > 0x1000) break;
 
             string name = Encoding.ASCII.GetString(hdr, entryOff, 8).TrimEnd('\0');
             uint vsize = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(entryOff + 8, 4));
@@ -87,12 +139,116 @@ public static class Fm27RuntimeScanner
         return list;
     }
 
+    static IReadOnlyList<PeSectionInfo> ReadMachO64Sections(byte[] hdr)
+    {
+        uint ncmds = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(16, 4));
+        uint sizeofcmds = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(20, 4));
+        int limit = (int)Math.Min((ulong)hdr.Length, 32UL + sizeofcmds);
+
+        ulong textVmAddr = ulong.MaxValue;
+        int cursor = 32;
+        for (uint i = 0; i < ncmds && cursor + 8 <= limit; i++)
+        {
+            uint cmd = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor, 4));
+            uint cmdsize = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 4, 4));
+            if (cmdsize < 8 || cursor + cmdsize > limit) break;
+            if (cmd == MachOLcSegment64 && cmdsize >= 72)
+            {
+                string segName = Encoding.ASCII.GetString(hdr, cursor + 8, 16).TrimEnd('\0');
+                if (segName == "__TEXT")
+                {
+                    textVmAddr = BinaryPrimitives.ReadUInt64LittleEndian(hdr.AsSpan(cursor + 24, 8));
+                    break;
+                }
+            }
+            cursor += (int)cmdsize;
+        }
+        if (textVmAddr == ulong.MaxValue) textVmAddr = 0;
+
+        var list = new List<PeSectionInfo>();
+        cursor = 32;
+        for (uint i = 0; i < ncmds && cursor + 8 <= limit; i++)
+        {
+            uint cmd = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor, 4));
+            uint cmdsize = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 4, 4));
+            if (cmdsize < 8 || cursor + cmdsize > limit) break;
+
+            if (cmd == MachOLcSegment64 && cmdsize >= 72)
+            {
+                string segName = Encoding.ASCII.GetString(hdr, cursor + 8, 16).TrimEnd('\0');
+                int initprot = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(cursor + 60, 4));
+                uint nsects = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 64, 4));
+                bool segIsConst = segName == "__DATA_CONST";
+
+                uint peChars = 0;
+                if ((initprot & 0x01) != 0) peChars |= 0x40000000u; // READ
+                if ((initprot & 0x02) != 0 && !segIsConst) peChars |= 0x80000000u; // WRITE
+                if ((initprot & 0x04) != 0) peChars |= 0x20000000u; // EXEC
+
+                int sectOff = cursor + 72;
+                for (uint s = 0; s < nsects && sectOff + 80 <= cursor + cmdsize; s++)
+                {
+                    string sectName = Encoding.ASCII.GetString(hdr, sectOff, 16).TrimEnd('\0');
+                    ulong sectAddr = BinaryPrimitives.ReadUInt64LittleEndian(hdr.AsSpan(sectOff + 32, 8));
+                    ulong sectSize = BinaryPrimitives.ReadUInt64LittleEndian(hdr.AsSpan(sectOff + 40, 8));
+
+                    if (sectSize > 0 && sectAddr >= textVmAddr && sectAddr - textVmAddr <= uint.MaxValue)
+                    {
+                        uint rva = (uint)(sectAddr - textVmAddr);
+                        uint vsize = sectSize > uint.MaxValue ? uint.MaxValue : (uint)sectSize;
+                        uint sectChars = peChars;
+                        if (sectName is "__cstring" or "__const")
+                            sectChars = 0x40000000u; // Treat const/cstring inside __TEXT/__DATA_CONST as non-exec read-only data
+                        else if (sectName == "__gcc_except_tab")
+                            sectChars = 0u; // Never treat exception unwind LSDA tables as RTTI/vtable data
+
+                        list.Add(new PeSectionInfo(sectName, rva, vsize, sectChars));
+                    }
+                    sectOff += 80;
+                }
+            }
+            cursor += (int)cmdsize;
+        }
+        return list;
+    }
+
+    public static uint ReadMachOUuidFingerprint(IMemoryChannel mem)
+    {
+        if (mem.ModuleBase == 0) return 0;
+        byte[]? hdr = ReadMachOHeaderBytes(mem);
+        if (hdr is null) return 0;
+
+        uint ncmds = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(16, 4));
+        uint sizeofcmds = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(20, 4));
+        int limit = (int)Math.Min((ulong)hdr.Length, 32UL + sizeofcmds);
+        int cursor = 32;
+
+        for (uint i = 0; i < ncmds && cursor + 8 <= limit; i++)
+        {
+            uint cmd = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor, 4));
+            uint cmdsize = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 4, 4));
+            if (cmdsize < 8 || cursor + cmdsize > limit) break;
+            if (cmd == MachOLcUuid && cmdsize >= 24)
+            {
+                return BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 8, 4))
+                     ^ BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 12, 4))
+                     ^ BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 16, 4))
+                     ^ BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(cursor + 20, 4));
+            }
+            cursor += (int)cmdsize;
+        }
+        return 0;
+    }
+
     public static IReadOnlyList<RttiDescriptorMatch> DiscoverRttiTypeDescriptors(
         IMemoryChannel mem,
         IReadOnlyList<PeSectionInfo> sections,
         IEnumerable<string>? nameFilters = null)
     {
         var filters = nameFilters?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? [];
+        if (IsMachO64Module(mem))
+            return DiscoverItaniumRttiTypeDescriptors(mem, sections, filters);
+
         var matches = new List<RttiDescriptorMatch>();
         var seenRvas = new HashSet<uint>();
         byte[] prefix = ".?AV"u8.ToArray();
@@ -121,7 +277,8 @@ public static class Fm27RuntimeScanner
                         if (end < buf.Length && buf[end] == 0 && end - absIdx >= 6)
                         {
                             string mangled = Encoding.ASCII.GetString(buf, absIdx, end - absIdx);
-                            if (filters.Length == 0 || filters.Any(f => mangled.Contains(f, StringComparison.OrdinalIgnoreCase)))
+                            if (mangled.EndsWith("@@", StringComparison.Ordinal)
+                                && (filters.Length == 0 || filters.Any(f => mangled.Contains(f, StringComparison.OrdinalIgnoreCase))))
                             {
                                 uint nameRva = sec.VirtualAddress + cursor + (uint)absIdx;
                                 uint tdRva = nameRva >= 0x10 ? nameRva - 0x10 : nameRva;
@@ -136,13 +293,304 @@ public static class Fm27RuntimeScanner
                 cursor += (uint)(toRead - overlap);
             }
         }
+        if (matches.Count > 0)
+            return matches;
+
+        return DiscoverItaniumRttiTypeDescriptors(mem, sections, filters);
+    }
+
+    static List<RttiDescriptorMatch> DiscoverItaniumRttiTypeDescriptors(
+        IMemoryChannel mem,
+        IReadOnlyList<PeSectionInfo> sections,
+        string[] filters)
+    {
+        var nameAddrToMangled = new Dictionary<ulong, string>();
+        foreach (var sec in sections.Where(s => s.Name != "__gcc_except_tab"
+                                                && (s.Name is "__cstring" or "__const" or ".rdata" or ".rodata" || IsReadOnlyDataSection(s))))
+        {
+            byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
+            int idx = 0;
+            while (idx < data.Length)
+            {
+                while (idx < data.Length && data[idx] == 0) idx++;
+                if (idx >= data.Length) break;
+                int end = Array.IndexOf(data, (byte)0, idx);
+                if (end < 0) break;
+
+                int matchedOffset = -1;
+                string? matchedMangled = null;
+                int len = end - idx;
+                if (len is >= 4 and <= 512 && TryValidateItaniumClassName(data.AsSpan(idx, len), out string fullMangled))
+                {
+                    matchedOffset = idx;
+                    matchedMangled = fullMangled;
+                }
+                else
+                {
+                    // If non-null binary bytes precede an aligned/adjacent C-string in __const, probe suffixes at valid Itanium starts
+                    int scanFrom = Math.Max(idx + 1, end - 512);
+                    for (int p = scanFrom; p <= end - 4; p++)
+                    {
+                        byte b = data[p];
+                        bool candidate = b == (byte)'N'
+                            || (b == (byte)'S' && data[p + 1] == (byte)'t')
+                            || b is >= (byte)'1' and <= (byte)'9';
+                        if (!candidate) continue;
+                        if (TryValidateItaniumClassName(data.AsSpan(p, end - p), out string suffixMangled))
+                        {
+                            matchedOffset = p;
+                            matchedMangled = suffixMangled;
+                            break;
+                        }
+                    }
+                }
+
+                if (matchedMangled is not null && (filters.Length == 0 || filters.Any(f => matchedMangled.Contains(f, StringComparison.OrdinalIgnoreCase))))
+                    nameAddrToMangled[mem.ModuleBase + sec.VirtualAddress + (uint)matchedOffset] = matchedMangled;
+
+                idx = end + 1;
+            }
+        }
+
+        if (nameAddrToMangled.Count == 0) return [];
+
+        var matches = new List<RttiDescriptorMatch>();
+        var seenTi = new HashSet<uint>();
+        foreach (var sec in sections.Where(s => s.Name != "__gcc_except_tab" && IsReadableDataSection(s)))
+        {
+            byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
+            for (int off = 8; off + 8 <= data.Length; off += 8)
+            {
+                ulong namePtr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8));
+                ulong cleanNamePtr = namePtr & 0x7FFF_FFFF_FFFF_FFFFUL; // Mask Apple ARM64 non-unique RTTI bit 63
+                if (!nameAddrToMangled.TryGetValue(cleanNamePtr, out string? mangled)) continue;
+
+                uint tiRva = sec.VirtualAddress + (uint)(off - 8);
+                if (seenTi.Add(tiRva))
+                    matches.Add(new RttiDescriptorMatch(mangled, mem.ModuleBase + tiRva, tiRva));
+            }
+        }
         return matches;
     }
 
+    static bool TryValidateItaniumClassName(ReadOnlySpan<byte> bytes, out string mangled)
+    {
+        mangled = "";
+        if (bytes.Length < 4 || bytes.Length > 512) return false;
+        int pos = 0;
+        if (!TryParseItaniumNameOrSimpleClass(bytes, ref pos, depth: 0) || pos != bytes.Length)
+            return false;
+        mangled = Encoding.ASCII.GetString(bytes);
+        return true;
+    }
+
+    static bool TryParseItaniumNameOrSimpleClass(ReadOnlySpan<byte> bytes, ref int pos, int depth)
+    {
+        if (depth > 16 || pos >= bytes.Length) return false;
+        if (bytes[pos] == (byte)'N')
+        {
+            pos++;
+            while (pos < bytes.Length && bytes[pos] is (byte)'r' or (byte)'V' or (byte)'K' or (byte)'O' or (byte)'R')
+                pos++;
+
+            int parts = 0;
+            while (pos < bytes.Length && bytes[pos] != (byte)'E')
+            {
+                if (bytes[pos] == (byte)'S')
+                {
+                    if (!TrySkipItaniumSubstitution(bytes, ref pos)) return false;
+                    parts++;
+                }
+                else if (bytes[pos] == (byte)'I')
+                {
+                    if (parts == 0 || !TryParseItaniumTemplateArgs(bytes, ref pos, depth + 1)) return false;
+                }
+                else if (bytes[pos] is >= (byte)'1' and <= (byte)'9')
+                {
+                    if (!TryReadLengthPrefixedIdent(bytes, ref pos)) return false;
+                    parts++;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            if (parts == 0 || pos >= bytes.Length || bytes[pos] != (byte)'E') return false;
+            pos++;
+            return true;
+        }
+
+        if (bytes[pos] == (byte)'S' && pos + 1 < bytes.Length && bytes[pos + 1] == (byte)'t')
+        {
+            pos += 2;
+            if (!TryReadLengthPrefixedIdent(bytes, ref pos)) return false;
+            if (pos < bytes.Length && bytes[pos] == (byte)'I')
+                return TryParseItaniumTemplateArgs(bytes, ref pos, depth + 1);
+            return true;
+        }
+
+        if (bytes[pos] is >= (byte)'1' and <= (byte)'9')
+        {
+            if (!TryReadLengthPrefixedIdent(bytes, ref pos)) return false;
+            if (pos < bytes.Length && bytes[pos] == (byte)'I')
+                return TryParseItaniumTemplateArgs(bytes, ref pos, depth + 1);
+            return true;
+        }
+        return false;
+    }
+
+    static bool TryParseItaniumTemplateArgs(ReadOnlySpan<byte> bytes, ref int pos, int depth)
+    {
+        if (depth > 16 || pos >= bytes.Length || bytes[pos] != (byte)'I') return false;
+        pos++;
+        int argCount = 0;
+        while (pos < bytes.Length && bytes[pos] != (byte)'E')
+        {
+            if (!TryParseItaniumTemplateArgType(bytes, ref pos, depth + 1)) return false;
+            argCount++;
+        }
+        if (argCount == 0 || pos >= bytes.Length || bytes[pos] != (byte)'E') return false;
+        pos++;
+        return true;
+    }
+
+    static bool TryParseItaniumTemplateArgType(ReadOnlySpan<byte> bytes, ref int pos, int depth)
+    {
+        if (depth > 16 || pos >= bytes.Length) return false;
+
+        // Strip pointer/reference/CV-qualifiers
+        while (pos < bytes.Length && bytes[pos] is (byte)'P' or (byte)'R' or (byte)'O' or (byte)'K' or (byte)'V' or (byte)'r')
+            pos++;
+        if (pos >= bytes.Length) return false;
+
+        byte c = bytes[pos];
+        if (c is (byte)'N' or (>= (byte)'1' and <= (byte)'9'))
+            return TryParseItaniumNameOrSimpleClass(bytes, ref pos, depth + 1);
+        if (c == (byte)'S')
+        {
+            if (pos + 1 < bytes.Length && bytes[pos + 1] == (byte)'t')
+            {
+                pos += 2;
+                if (!TryReadLengthPrefixedIdent(bytes, ref pos)) return false;
+                if (pos < bytes.Length && bytes[pos] == (byte)'I')
+                    return TryParseItaniumTemplateArgs(bytes, ref pos, depth + 1);
+                return true;
+            }
+            if (!TrySkipItaniumSubstitution(bytes, ref pos)) return false;
+            if (pos < bytes.Length && bytes[pos] == (byte)'I')
+                return TryParseItaniumTemplateArgs(bytes, ref pos, depth + 1);
+            return true;
+        }
+        if (c == (byte)'J')
+        {
+            pos++;
+            while (pos < bytes.Length && bytes[pos] != (byte)'E')
+            {
+                if (!TryParseItaniumTemplateArgType(bytes, ref pos, depth + 1)) return false;
+            }
+            if (pos >= bytes.Length || bytes[pos] != (byte)'E') return false;
+            pos++;
+            return true;
+        }
+        if (c == (byte)'L')
+        {
+            pos++;
+            if (pos >= bytes.Length) return false;
+            // Literal type + optional negative sign / value terminated by 'E'
+            if (!TryParseItaniumTemplateArgType(bytes, ref pos, depth + 1)) return false;
+            while (pos < bytes.Length && bytes[pos] != (byte)'E') pos++;
+            if (pos >= bytes.Length) return false;
+            pos++;
+            return true;
+        }
+        if (c == (byte)'D')
+        {
+            if (pos + 1 >= bytes.Length) return false;
+            byte d2 = bytes[pos + 1];
+            if (d2 is (byte)'n' or (byte)'s' or (byte)'i' or (byte)'u' or (byte)'a' or (byte)'c'
+                or (byte)'d' or (byte)'e' or (byte)'f' or (byte)'g' or (byte)'h' or (byte)'o')
+            {
+                pos += 2;
+                return true;
+            }
+            return false;
+        }
+        // Standard Itanium builtin type single-letter codes
+        if (c is (byte)'v' or (byte)'w' or (byte)'b' or (byte)'c' or (byte)'a' or (byte)'h'
+            or (byte)'s' or (byte)'t' or (byte)'i' or (byte)'j' or (byte)'l' or (byte)'m'
+            or (byte)'x' or (byte)'y' or (byte)'n' or (byte)'o' or (byte)'f' or (byte)'d'
+            or (byte)'e' or (byte)'g' or (byte)'z')
+        {
+            pos++;
+            return true;
+        }
+        return false;
+    }
+
+    static bool TrySkipItaniumSubstitution(ReadOnlySpan<byte> bytes, ref int pos)
+    {
+        if (pos + 1 >= bytes.Length || bytes[pos] != (byte)'S') return false;
+        pos++;
+        byte next = bytes[pos];
+        if (next == (byte)'_')
+        {
+            pos++;
+            return true;
+        }
+        if (next is (byte)'t' or (byte)'a' or (byte)'b' or (byte)'s' or (byte)'i' or (byte)'o' or (byte)'d')
+        {
+            pos++;
+            return true;
+        }
+        while (pos < bytes.Length && ((bytes[pos] is >= (byte)'0' and <= (byte)'9') || (bytes[pos] is >= (byte)'A' and <= (byte)'Z')))
+            pos++;
+        if (pos >= bytes.Length || bytes[pos] != (byte)'_') return false;
+        pos++;
+        return true;
+    }
+
+    static bool TryReadLengthPrefixedIdent(ReadOnlySpan<byte> bytes, ref int pos)
+    {
+        if (!TryReadRawLengthPrefixedToken(bytes, ref pos)) return false;
+        // Consume optional Apple Clang / libc++ ABI tags (B<len><tag>)
+        while (pos < bytes.Length && bytes[pos] == (byte)'B')
+        {
+            pos++;
+            if (!TryReadRawLengthPrefixedToken(bytes, ref pos)) return false;
+        }
+        return true;
+    }
+
+    static bool TryReadRawLengthPrefixedToken(ReadOnlySpan<byte> bytes, ref int pos)
+    {
+        if (pos >= bytes.Length || bytes[pos] is < (byte)'1' or > (byte)'9') return false;
+        int segLen = 0;
+        while (pos < bytes.Length && bytes[pos] is >= (byte)'0' and <= (byte)'9')
+        {
+            segLen = segLen * 10 + (bytes[pos] - '0');
+            if (segLen > bytes.Length) return false;
+            pos++;
+        }
+        if (segLen <= 0 || pos + segLen > bytes.Length) return false;
+        byte first = bytes[pos];
+        if (!((first is >= (byte)'A' and <= (byte)'Z') || (first is >= (byte)'a' and <= (byte)'z') || first == (byte)'_'))
+            return false;
+        for (int i = 1; i < segLen; i++)
+        {
+            byte c = bytes[pos + i];
+            bool ok = (c is >= (byte)'A' and <= (byte)'Z')
+                   || (c is >= (byte)'a' and <= (byte)'z')
+                   || (c is >= (byte)'0' and <= (byte)'9')
+                   || c == (byte)'_';
+            if (!ok) return false;
+        }
+        pos += segLen;
+        return true;
+    }
+
     /// <summary>
-    /// Standard MSVC x64 RTTI layout in read-only data:
-    /// CompleteObjectLocator { signature=1 (4B), offset (4B), cdOffset (4B), pTypeDescriptor RVA (4B), pClassDescriptor RVA (4B), pSelf RVA (4B) }.
-    /// Any vtable[-1] stores the absolute pointer (ModuleBase + pSelf).
+    /// Resolves vtable addresses for either MSVC x64 RTTI (CompleteObjectLocator) or Itanium C++ ABI RTTI (macOS Clang).
     /// </summary>
     public static IReadOnlyList<VtableResolutionMatch> ResolveVtablesFromRtti(
         IMemoryChannel mem,
@@ -150,10 +598,13 @@ public static class Fm27RuntimeScanner
         IReadOnlyList<RttiDescriptorMatch> descriptors)
     {
         if (descriptors.Count == 0) return [];
+        if (!descriptors[0].MangledName.StartsWith(".?AV", StringComparison.Ordinal))
+            return ResolveItaniumVtables(mem, sections, descriptors);
+
         var tdByRva = descriptors.GroupBy(d => d.DescriptorRva).ToDictionary(g => g.Key, g => g.First());
         var colToDesc = new Dictionary<ulong, (RttiDescriptorMatch Desc, uint SubOff)>();
 
-        foreach (var sec in sections.Where(IsReadOnlyDataSection))
+        foreach (var sec in sections.Where(IsReadableDataSection))
         {
             byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 0; off + 24 <= data.Length; off += 4)
@@ -177,7 +628,7 @@ public static class Fm27RuntimeScanner
         if (colToDesc.Count == 0) return [];
 
         var results = new List<VtableResolutionMatch>();
-        foreach (var sec in sections.Where(IsReadOnlyDataSection))
+        foreach (var sec in sections.Where(IsReadableDataSection))
         {
             byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 0; off + 16 <= data.Length; off += 8)
@@ -188,6 +639,51 @@ public static class Fm27RuntimeScanner
                     uint vtableRva = sec.VirtualAddress + (uint)off + 8;
                     results.Add(new VtableResolutionMatch(entry.Desc.MangledName, ptr, mem.ModuleBase + vtableRva, vtableRva, entry.SubOff));
                 }
+            }
+        }
+        return results;
+    }
+
+    static List<VtableResolutionMatch> ResolveItaniumVtables(
+        IMemoryChannel mem,
+        IReadOnlyList<PeSectionInfo> sections,
+        IReadOnlyList<RttiDescriptorMatch> descriptors)
+    {
+        var tdByAddr = descriptors.GroupBy(d => d.DescriptorAddress).ToDictionary(g => g.Key, g => g.First());
+        var execRanges = sections
+            .Where(s => (s.Characteristics & 0x20000000u) != 0)
+            .Select(s => (Start: mem.ModuleBase + s.VirtualAddress, End: mem.ModuleBase + s.VirtualAddress + s.VirtualSize))
+            .ToArray();
+
+        static bool IsCodePtr(ulong ptr, (ulong Start, ulong End)[] ranges)
+        {
+            if (ptr == 0 || ranges.Length == 0) return true;
+            ulong stripped = ptr & 0x0000_FFFF_FFFF_FFFFUL; // Strip upper PAC/TBI bits on ARM64e if present
+            foreach (var (start, end) in ranges)
+            {
+                if ((ptr >= start && ptr < end) || (stripped >= start && stripped < end))
+                    return true;
+            }
+            return false;
+        }
+
+        var results = new List<VtableResolutionMatch>();
+        foreach (var sec in sections.Where(s => s.Name != "__gcc_except_tab" && IsReadableDataSection(s)))
+        {
+            byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
+            for (int off = 8; off + 16 <= data.Length; off += 8)
+            {
+                ulong tiPtr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8));
+                if (!tdByAddr.TryGetValue(tiPtr, out var desc)) continue;
+
+                long offsetToTop = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(off - 8, 8));
+                if (offsetToTop > 0 || offsetToTop < -0x10000) continue;
+
+                ulong slot0 = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off + 8, 8));
+                if (!IsCodePtr(slot0, execRanges)) continue;
+
+                uint vtableRva = sec.VirtualAddress + (uint)off + 8;
+                results.Add(new VtableResolutionMatch(desc.MangledName, tiPtr, mem.ModuleBase + vtableRva, vtableRva, (uint)(-offsetToTop)));
             }
         }
         return results;
@@ -244,7 +740,15 @@ public static class Fm27RuntimeScanner
         for (int cursor = 0; cursor < len; cursor += chunk)
         {
             int slice = Math.Min(chunk, len - cursor);
-            mem.TryReadBytes(mem.ModuleBase + sec.VirtualAddress + (uint)cursor, buf.AsSpan(cursor, slice));
+            if (!mem.TryReadBytes(mem.ModuleBase + sec.VirtualAddress + (uint)cursor, buf.AsSpan(cursor, slice)))
+            {
+                // Fall back to 4KB page slices so one unmapped/guard page never discards an entire 256KB block.
+                for (int pOff = 0; pOff < slice; pOff += 0x1000)
+                {
+                    int pSlice = Math.Min(0x1000, slice - pOff);
+                    mem.TryReadBytes(mem.ModuleBase + sec.VirtualAddress + (uint)(cursor + pOff), buf.AsSpan(cursor + pOff, pSlice));
+                }
+            }
         }
         return buf;
     }
@@ -430,20 +934,58 @@ public static class Fm27AutoCalibrator
         var root = JsonNode.Parse(asmJson)!.AsObject();
         var win64 = root["win64Abi"]!.AsObject();
 
-        VtableResolutionMatch? FindPrimary(string exactOrSuffix) =>
-            vtables.FirstOrDefault(v => v.SubobjectOffset == 0 && v.MangledName.Equals(exactOrSuffix, StringComparison.Ordinal))
-            ?? vtables.FirstOrDefault(v => v.MangledName.Contains(exactOrSuffix, StringComparison.Ordinal));
+        static string ItaniumToken(string ident) => $"{ident.Length}{ident}";
 
-        var personTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VPERSON@db@@@db@@");
-        var clubTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VCLUB@db@@@db@@");
-        var compTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VCOMP@db@@@db@@");
-        var nationTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VNATION@db@@@db@@");
-        var stadiumTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VSTADIUM@db@@@db@@");
-        var teamTblVt = FindPrimary(".?AV?$DATABASE_TABLE@VTEAM_BASE@db@@@db@@");
-        var tacticsMgrVt = FindPrimary(".?AVTACTICS_MANAGER@@");
-        var preparedTacticsVt = FindPrimary(".?AVPREPARED_TACTICS_CREATOR_ARRAY@simatch@@");
-        var playFixtureMgrVt = FindPrimary(".?AVPLAY_FIXTURE_MANAGER@@");
-        var fixtureVt = FindPrimary(".?AVFIXTURE@sicomps@@");
+        static bool MatchesClass(string mangled, string msvcExact, string className, string? ns = null)
+        {
+            if (mangled.StartsWith(".?AV", StringComparison.Ordinal))
+                return mangled.Equals(msvcExact, StringComparison.Ordinal);
+
+            string tok = ItaniumToken(className);
+            if (mangled.Equals(tok, StringComparison.Ordinal)) return true;
+            if (!string.IsNullOrEmpty(ns))
+                return mangled.Equals($"N{ItaniumToken(ns)}{tok}E", StringComparison.Ordinal);
+            return mangled.EndsWith($"{tok}E", StringComparison.Ordinal)
+                && !mangled.Contains("DATABASE_TABLE", StringComparison.Ordinal);
+        }
+
+        static bool MatchesDatabaseTable(string mangled, string msvcExact, string elemClass)
+        {
+            if (mangled.StartsWith(".?AV", StringComparison.Ordinal))
+                return mangled.Equals(msvcExact, StringComparison.Ordinal) || mangled.Contains(msvcExact, StringComparison.Ordinal);
+
+            string? rest = mangled.StartsWith("N2db14DATABASE_TABLEI", StringComparison.Ordinal)
+                ? mangled["N2db14DATABASE_TABLEI".Length..]
+                : mangled.StartsWith("14DATABASE_TABLEI", StringComparison.Ordinal)
+                    ? mangled["14DATABASE_TABLEI".Length..]
+                    : null;
+            if (rest is null) return false;
+
+            string tok = ItaniumToken(elemClass);
+            return rest.StartsWith($"NS_{tok}E", StringComparison.Ordinal)
+                || rest.StartsWith($"N2db{tok}E", StringComparison.Ordinal)
+                || rest.StartsWith($"{tok}E", StringComparison.Ordinal)
+                || rest.StartsWith($"{tok}I", StringComparison.Ordinal);
+        }
+
+        VtableResolutionMatch? FindPrimaryClass(string msvcExact, string className, string? ns = null) =>
+            vtables.FirstOrDefault(v => v.SubobjectOffset == 0 && MatchesClass(v.MangledName, msvcExact, className, ns))
+            ?? vtables.FirstOrDefault(v => MatchesClass(v.MangledName, msvcExact, className, ns));
+
+        VtableResolutionMatch? FindTableClass(string msvcExact, string elemClass) =>
+            vtables.FirstOrDefault(v => v.SubobjectOffset == 0 && MatchesDatabaseTable(v.MangledName, msvcExact, elemClass))
+            ?? vtables.FirstOrDefault(v => MatchesDatabaseTable(v.MangledName, msvcExact, elemClass));
+
+        var personTblVt = FindTableClass(".?AV?$DATABASE_TABLE@VPERSON@db@@@db@@", "PERSON");
+        var clubTblVt = FindTableClass(".?AV?$DATABASE_TABLE@VCLUB@db@@@db@@", "CLUB");
+        var compTblVt = FindTableClass(".?AV?$DATABASE_TABLE@VCOMP@db@@@db@@", "COMP");
+        var nationTblVt = FindTableClass(".?AV?$DATABASE_TABLE@VNATION@db@@@db@@", "NATION");
+        var stadiumTblVt = FindTableClass(".?AV?$DATABASE_TABLE@VSTADIUM@db@@@db@@", "STADIUM");
+        var teamTblVt = FindTableClass(".?AV?$DATABASE_TABLE@VTEAM_BASE@db@@@db@@", "TEAM_BASE");
+        var tacticsMgrVt = FindPrimaryClass(".?AVTACTICS_MANAGER@@", "TACTICS_MANAGER");
+        var preparedTacticsVt = FindPrimaryClass(".?AVPREPARED_TACTICS_CREATOR_ARRAY@simatch@@", "PREPARED_TACTICS_CREATOR_ARRAY", "simatch");
+        var playFixtureMgrVt = FindPrimaryClass(".?AVPLAY_FIXTURE_MANAGER@@", "PLAY_FIXTURE_MANAGER");
+        var fixtureVt = FindPrimaryClass(".?AVFIXTURE@sicomps@@", "FIXTURE", "sicomps");
 
         var tableVts = new Dictionary<ulong, string>();
         if (personTblVt is not null) tableVts[personTblVt.VtableAddress] = "PERSON";
@@ -457,24 +999,24 @@ public static class Fm27AutoCalibrator
 
         var discoveredTables = DiscoverDatabaseTables(mem, sections, tableVts);
 
-        var allPlayerCands = vtables.Where(v => v.MangledName.Equals(".?AVACTUAL_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
-        var allPnpCands = vtables.Where(v => v.MangledName.Equals(".?AVACTUAL_PLAYER_AND_NON_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
-        var allNpCands = vtables.Where(v => v.MangledName.Equals(".?AVACTUAL_NON_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
-        var allHumanCands = vtables.Where(v => v.MangledName.Equals(".?AVHUMAN_NON_PLAYER@db@@", StringComparison.Ordinal) && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+        var allPlayerCands = vtables.Where(v => MatchesClass(v.MangledName, ".?AVACTUAL_PLAYER@db@@", "ACTUAL_PLAYER", "db") && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+        var allPnpCands = vtables.Where(v => MatchesClass(v.MangledName, ".?AVACTUAL_PLAYER_AND_NON_PLAYER@db@@", "ACTUAL_PLAYER_AND_NON_PLAYER", "db") && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+        var allNpCands = vtables.Where(v => MatchesClass(v.MangledName, ".?AVACTUAL_NON_PLAYER@db@@", "ACTUAL_NON_PLAYER", "db") && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
+        var allHumanCands = vtables.Where(v => MatchesClass(v.MangledName, ".?AVHUMAN_NON_PLAYER@db@@", "HUMAN_NON_PLAYER", "db") && v.SubobjectOffset > 0).OrderBy(v => v.SubobjectOffset).ToArray();
 
         VtableResolutionMatch? actualPlayerVt = allPlayerCands.FirstOrDefault();
         VtableResolutionMatch? playerNonPlayerVt = allPnpCands.FirstOrDefault();
         VtableResolutionMatch? actualNonPlayerVt = allNpCands.FirstOrDefault();
         VtableResolutionMatch? humanVt = allHumanCands.FirstOrDefault();
 
-        var clubVt = FindPrimary(".?AVCLUB@db@@");
-        var teamVt = FindPrimary(".?AVTEAM@db@@");
-        var nationVt = FindPrimary(".?AVNATION@db@@");
-        var compVt = FindPrimary(".?AVCOMP@db@@");
-        var stadiumVt = FindPrimary(".?AVSTADIUM@db@@");
-        var contractVt = FindPrimary(".?AVFULL_CONTRACT@db@@");
-        var financeVt = FindPrimary(".?AVCLUB_FINANCE@db@@");
-        var financeBaseVt = FindPrimary(".?AVCLUB_FINANCE_BASE@db@@");
+        var clubVt = FindPrimaryClass(".?AVCLUB@db@@", "CLUB", "db");
+        var teamVt = FindPrimaryClass(".?AVTEAM@db@@", "TEAM", "db");
+        var nationVt = FindPrimaryClass(".?AVNATION@db@@", "NATION", "db");
+        var compVt = FindPrimaryClass(".?AVCOMP@db@@", "COMP", "db");
+        var stadiumVt = FindPrimaryClass(".?AVSTADIUM@db@@", "STADIUM", "db");
+        var contractVt = FindPrimaryClass(".?AVFULL_CONTRACT@db@@", "FULL_CONTRACT", "db");
+        var financeVt = FindPrimaryClass(".?AVCLUB_FINANCE@db@@", "CLUB_FINANCE", "db");
+        var financeBaseVt = FindPrimaryClass(".?AVCLUB_FINANCE_BASE@db@@", "CLUB_FINANCE_BASE", "db");
 
         uint directDateRva = 0;
         uint vecOffVal = 0x80;
@@ -1002,10 +1544,13 @@ public static class Fm27AutoCalibrator
         uint personTableRva,
         DateOnly? anchorDate)
     {
-        var targetSecs = sections
-            .Where(s => Fm27RuntimeScanner.IsWritableDataSection(s)
-                        && (personTableRva == 0 || (personTableRva >= s.VirtualAddress && personTableRva < s.VirtualAddress + s.VirtualSize)))
-            .ToArray();
+        bool isMachO = Fm27RuntimeScanner.IsMachO64Module(mem);
+        var targetSecs = isMachO
+            ? sections.Where(Fm27RuntimeScanner.IsWritableDataSection).ToArray()
+            : sections
+                .Where(s => Fm27RuntimeScanner.IsWritableDataSection(s)
+                            && (personTableRva == 0 || (personTableRva >= s.VirtualAddress && personTableRva < s.VirtualAddress + s.VirtualSize)))
+                .ToArray();
         if (targetSecs.Length == 0)
             targetSecs = sections.Where(Fm27RuntimeScanner.IsWritableDataSection).ToArray();
 

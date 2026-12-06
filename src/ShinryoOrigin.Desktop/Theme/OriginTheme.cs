@@ -19,7 +19,7 @@ public static class OriginTheme
     public static bool IsDark => Mode == UiThemeMode.Dark;
 
     // Spacing & 6-step typography scale tokens (8px structural grid)
-    public static FontFamily UiFont { get; } = new("Segoe UI Variable, Segoe UI, Inter, $Default");
+    public static FontFamily UiFont { get; } = new("Segoe UI Variable, Segoe UI, fonts:Inter#Inter, Inter, $Default");
     public const double TypeXs = 11.0;
     public const double TypeSm = 12.0;
     public const double TypeBody = 13.0;

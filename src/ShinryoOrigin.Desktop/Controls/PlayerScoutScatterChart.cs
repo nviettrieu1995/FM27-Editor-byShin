@@ -84,8 +84,8 @@ public sealed class PlayerScoutScatterChart : Control
         var plot = new Rect(46, 24, w - 64, h - 52);
         context.DrawRectangle(OriginTheme.SurfaceBg, new Pen(OriginTheme.BorderSubtle, 1), plot, 8, 8);
 
-        var axisTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
-        var smallTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
+        var axisTf = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.SemiBold);
+        var smallTf = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.Medium);
 
         if (Points.Count == 0)
         {

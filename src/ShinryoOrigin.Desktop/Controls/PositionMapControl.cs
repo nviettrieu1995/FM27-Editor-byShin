@@ -164,8 +164,8 @@ public sealed class PositionMapControl : Border
             context.DrawEllipse(lineBrush, null, new Point(w / 2.0, pitch.Top + pitch.Height * 0.105), 1.8, 1.8);
             context.DrawEllipse(lineBrush, null, new Point(w / 2.0, pitch.Bottom - pitch.Height * 0.105), 1.8, 1.8);
 
-            var numTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
-            var lblTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+            var numTf = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.Bold);
+            var lblTf = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.SemiBold);
 
             foreach (var (slot, code, nx, ny) in Anchors)
             {

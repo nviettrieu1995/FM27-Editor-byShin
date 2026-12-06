@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Analytics.Tactics;
@@ -1207,27 +1208,63 @@ public sealed class ScoutingHubView : UserControl
             _state.NotifyToast(Loc.T($"Created shortlist '{name}'.", $"Đã tạo shortlist '{name}'."));
         };
 
-        exportJsonBtn.Click += (_, _) =>
+        async Task ExportAllBucketsAsync(bool asJson)
         {
-            var b = _state.ShortlistVault.LoadBuckets().FirstOrDefault(x => x.Id == "primary");
-            var playersInBucket = _state.World.Players.Where(p => b?.PlayerIds.Contains(p.Id) == true).ToArray();
-            string path = OriginPaths.File("shortlist-export.json");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, ShortlistVault.ExportPlayersJson(playersInBucket, refDate));
-            slStatus.Text = $"JSON -> {path}";
-            _state.NotifyToast(Loc.T("Exported Shortlist JSON.", "Đã xuất file Shortlist JSON."));
-        };
+            try
+            {
+                var buckets = _state.ShortlistVault.LoadBuckets();
+                var orderedIds = new List<int>();
+                var seenIds = new HashSet<int>();
+                foreach (var bucket in buckets)
+                {
+                    foreach (int pid in bucket.PlayerIds)
+                    {
+                        if (seenIds.Add(pid))
+                            orderedIds.Add(pid);
+                    }
+                }
+                var byId = _state.World.Players.ToDictionary(p => p.Id);
+                var playersInBuckets = orderedIds
+                    .Select(id => byId.TryGetValue(id, out var p) ? p : null)
+                    .OfType<PlayerEntity>()
+                    .ToArray();
 
-        exportCsvBtn.Click += (_, _) =>
-        {
-            var b = _state.ShortlistVault.LoadBuckets().FirstOrDefault(x => x.Id == "primary");
-            var playersInBucket = _state.World.Players.Where(p => b?.PlayerIds.Contains(p.Id) == true).ToArray();
-            string path = OriginPaths.File("shortlist-export.csv");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, ShortlistVault.ExportPlayersCsv(playersInBucket, refDate));
-            slStatus.Text = $"CSV -> {path}";
-            _state.NotifyToast(Loc.T("Exported Shortlist CSV.", "Đã xuất file Shortlist CSV."));
-        };
+                string payload = asJson
+                    ? ShortlistVault.ExportPlayersJson(playersInBuckets, refDate)
+                    : ShortlistVault.ExportPlayersCsv(playersInBuckets, refDate);
+                string ext = asJson ? "json" : "csv";
+                string defaultName = $"shortlist-export.{ext}";
+
+                if (TopLevel.GetTopLevel(this)?.StorageProvider is { } sp)
+                {
+                    var file = await sp.SaveFilePickerAsync(new FilePickerSaveOptions
+                    {
+                        SuggestedFileName = defaultName,
+                        DefaultExtension = ext,
+                    });
+                    if (file is null) return;
+                    await using var stream = await file.OpenWriteAsync();
+                    if (stream.CanSeek) stream.SetLength(0);
+                    await using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
+                    await writer.WriteAsync(payload);
+                    slStatus.Text = $"{ext.ToUpperInvariant()} -> {file.Name} ({playersInBuckets.Length})";
+                    _state.NotifyToast(Loc.T($"Exported Shortlist {ext.ToUpperInvariant()} ({file.Name}).", $"Đã xuất file Shortlist {ext.ToUpperInvariant()} ({file.Name})."));
+                    return;
+                }
+
+                string path = OriginPaths.File(defaultName);
+                OriginPaths.WriteTextAtomic(path, payload);
+                slStatus.Text = $"{ext.ToUpperInvariant()} -> {path} ({playersInBuckets.Length})";
+                _state.NotifyToast(Loc.T($"Exported Shortlist {ext.ToUpperInvariant()}.", $"Đã xuất file Shortlist {ext.ToUpperInvariant()}."));
+            }
+            catch (Exception ex)
+            {
+                _state.NotifyToast(Loc.T($"Shortlist export failed: {ex.Message}", $"Xuất Shortlist thất bại: {ex.Message}"), isWarning: true);
+            }
+        }
+
+        exportJsonBtn.Click += async (_, _) => await ExportAllBucketsAsync(asJson: true);
+        exportCsvBtn.Click += async (_, _) => await ExportAllBucketsAsync(asJson: false);
 
         RebuildFocusesList();
         RebuildShortlists();

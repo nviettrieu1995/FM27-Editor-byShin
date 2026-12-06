@@ -50,8 +50,8 @@ public sealed class LeagueScatterChart : Control
         context.DrawLine(dashPen, new Point(avgPx, plot.Top), new Point(avgPx, plot.Bottom));
         context.DrawLine(dashPen, new Point(plot.Left, avgPy), new Point(plot.Right, avgPy));
 
-        var axisTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
-        var qTf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
+        var axisTf = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.SemiBold);
+        var qTf = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.Medium);
 
         void DrawCornerNote(string txt, IBrush brush, double x, double y, bool rightAlign)
         {

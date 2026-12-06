@@ -108,7 +108,9 @@ public static class FlagBadgeControl
         Height = height,
         CornerRadius = new CornerRadius(10),
         ClipToBounds = true,
-        BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
+        BorderBrush = OriginTheme.IsDark
+            ? new SolidColorBrush(Color.FromArgb(80, 255, 255, 255))
+            : new SolidColorBrush(Color.FromArgb(75, 15, 23, 42)),
         BorderThickness = new Thickness(1),
         BoxShadow = OriginTheme.CardShadow(),
         Child = canvas,

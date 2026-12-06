@@ -1221,17 +1221,25 @@ public sealed class RegenLabView : UserControl
 
     async Task ExportFileAsync(string defaultFileName, string extension, Func<string> buildContent)
     {
-        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } sp) return;
-        var file = await sp.SaveFilePickerAsync(new FilePickerSaveOptions
+        try
         {
-            SuggestedFileName = defaultFileName,
-            DefaultExtension = extension,
-        });
-        if (file is null) return;
-        await using var stream = await file.OpenWriteAsync();
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(buildContent());
-        _state.NotifyToast(Loc.T($"Exported {file.Name}.", $"Đã xuất file {file.Name}."));
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } sp) return;
+            var file = await sp.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                SuggestedFileName = defaultFileName,
+                DefaultExtension = extension,
+            });
+            if (file is null) return;
+            await using var stream = await file.OpenWriteAsync();
+            if (stream.CanSeek) stream.SetLength(0);
+            await using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
+            await writer.WriteAsync(buildContent());
+            _state.NotifyToast(Loc.T($"Exported {file.Name}.", $"Đã xuất file {file.Name}."));
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast(Loc.T($"Export failed: {ex.Message}", $"Xuất file thất bại: {ex.Message}"), isWarning: true);
+        }
     }
 
     static Border ProjectionTile(string label, string value, IBrush accent) => new()

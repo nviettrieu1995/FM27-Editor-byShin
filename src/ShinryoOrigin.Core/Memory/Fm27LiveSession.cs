@@ -43,10 +43,22 @@ public sealed class Fm27LiveSession : IDisposable
         _resolvedDirectGameDateRva = build.DirectGameDateRva;
     }
 
-    public static Fm27LiveSession ConnectWindowsLive(bool autoCalibrate = true)
+    public static IMemoryChannel AttachPlatformChannel()
+    {
+        if (OperatingSystem.IsWindows())
+            return Win32MemoryChannel.Attach("game_plugin.dll");
+        if (OperatingSystem.IsMacOS())
+            return MacOsMemoryChannel.Attach("game_plugin");
+        throw new PlatformNotSupportedException("Live FM27 memory attachment is supported on Windows and macOS only.");
+    }
+
+    public static Fm27LiveSession ConnectWindowsLive(bool autoCalibrate = true) =>
+        ConnectLive(autoCalibrate);
+
+    public static Fm27LiveSession ConnectLive(bool autoCalibrate = true)
     {
         var catalog = Fm27BuildCatalog.LoadDefault();
-        var channel = Win32MemoryChannel.Attach("game_plugin.dll");
+        var channel = AttachPlatformChannel();
         try
         {
             var matched = catalog.Match(channel.PeTimestamp, channel.ModuleSize);
@@ -978,13 +990,32 @@ public sealed class Fm27LiveSession : IDisposable
         }
     }
 
-    ulong FindRbTreeNodeByKey(ulong mapAddr, uint targetKey)
+    internal ulong FindRbTreeNodeByKey(ulong mapAddr, uint targetKey)
     {
+        bool isMachO = Fm27RuntimeScanner.IsMachO64Module(Memory) || (Memory.ModuleBase == 0 && OperatingSystem.IsMacOS());
+        if (isMachO)
+            return FindLibcppTreeNodeByKey(mapAddr, targetKey);
+
         ulong head = Memory.ReadUInt64(mapAddr);
         if (head < 0x1_0000_0000UL || head > 0x7FFF_FFFF_FFFFUL) return 0;
         ulong root = Memory.ReadUInt64(head + 8);
         if (root < 0x1_0000_0000UL || root == head) return 0;
 
+        // Fast O(log N) binary search across std::map<uint32_t, ...>
+        ulong cur = root;
+        int steps = 0;
+        var bstVisited = new HashSet<ulong>();
+        while (cur >= 0x1_0000_0000UL && cur <= 0x7FFF_FFFF_FFFFUL && cur != head && steps++ < 128 && bstVisited.Add(cur))
+        {
+            if (Memory.ReadByte(cur + 0x19) != 0)
+                break;
+
+            uint key = Memory.ReadUInt32(cur + 0x20);
+            if (key == targetKey) return cur;
+            cur = targetKey < key ? Memory.ReadUInt64(cur) : Memory.ReadUInt64(cur + 0x10);
+        }
+
+        // Bounded fallback DFS for non-standard comparators / small corrupted trees
         var visited = new HashSet<ulong>();
         var stack = new Stack<ulong>(32);
         stack.Push(root);
@@ -1003,6 +1034,45 @@ public sealed class Fm27LiveSession : IDisposable
             ulong right = Memory.ReadUInt64(node + 0x10);
             if (right >= 0x1_0000_0000UL && right != head) stack.Push(right);
             if (left >= 0x1_0000_0000UL && left != head) stack.Push(left);
+        }
+        return 0;
+    }
+
+    ulong FindLibcppTreeNodeByKey(ulong mapAddr, uint targetKey)
+    {
+        // Clang libc++ std::__tree: +0x00 __begin_node_, +0x08 __end_node_ (__left_ holds root)
+        ulong endNode = mapAddr + 8;
+        ulong root = Memory.ReadUInt64(endNode);
+        if (root < 0x10000 || root == endNode) return 0;
+
+        // Fast O(log N) binary search across std::map<uint32_t, ...>
+        ulong cur = root;
+        int steps = 0;
+        var bstVisited = new HashSet<ulong>();
+        while (cur >= 0x10000 && cur <= 0x7FFF_FFFF_FFFFUL && cur != endNode && steps++ < 128 && bstVisited.Add(cur))
+        {
+            uint key = Memory.ReadUInt32(cur + 0x20);
+            if (key == targetKey) return cur;
+            cur = targetKey < key ? Memory.ReadUInt64(cur) : Memory.ReadUInt64(cur + 0x08);
+        }
+
+        // Bounded fallback DFS for non-standard comparators / small corrupted trees
+        var visited = new HashSet<ulong>();
+        var stack = new Stack<ulong>(32);
+        stack.Push(root);
+        while (stack.Count > 0 && visited.Count < 1024)
+        {
+            ulong node = stack.Pop();
+            if (node < 0x10000 || node > 0x7FFF_FFFF_FFFFUL || node == endNode || !visited.Add(node))
+                continue;
+
+            uint key = Memory.ReadUInt32(node + 0x20);
+            if (key == targetKey) return node;
+
+            ulong left = Memory.ReadUInt64(node);
+            ulong right = Memory.ReadUInt64(node + 0x08);
+            if (right >= 0x10000 && right != endNode) stack.Push(right);
+            if (left >= 0x10000 && left != endNode) stack.Push(left);
         }
         return 0;
     }
@@ -1160,10 +1230,11 @@ public sealed class Fm27LiveSession : IDisposable
         int id = BinaryPrimitives.ReadInt32LittleEndian(buf.AsSpan(sub + (int)relId, 4));
         if (id <= 0) return;
 
-        short ca = Abi.StaffCaOffset > 0 && Abi.StaffCaOffset + 2 <= npSubOff
+        bool hasDirectNonPlayerLayout = Build.NonPlayerSubobjectOffset == 0 || npSubOff == Build.NonPlayerSubobjectOffset;
+        short ca = hasDirectNonPlayerLayout && Abi.StaffCaOffset > 0 && Abi.StaffCaOffset + 2 <= npSubOff
             ? Math.Clamp(BinaryPrimitives.ReadInt16LittleEndian(buf.AsSpan((int)Abi.StaffCaOffset, 2)), (short)1, (short)200)
             : (short)100;
-        short pa = Abi.StaffPaOffset > 0 && Abi.StaffPaOffset + 2 <= npSubOff
+        short pa = hasDirectNonPlayerLayout && Abi.StaffPaOffset > 0 && Abi.StaffPaOffset + 2 <= npSubOff
             ? Math.Clamp(BinaryPrimitives.ReadInt16LittleEndian(buf.AsSpan((int)Abi.StaffPaOffset, 2)), (short)1, (short)200)
             : ca;
 
@@ -1211,13 +1282,13 @@ public sealed class Fm27LiveSession : IDisposable
             Ca = ca,
             Pa = pa,
             DateOfBirth = SiBinaryCodec.DecodePackedDate(rawDob),
-            CoachingAttacking = npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x10], 1, 20) : (byte)10,
-            CoachingDefending = npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x11], 1, 20) : (byte)10,
-            CoachingTactical = npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x14], 1, 20) : (byte)10,
-            CoachingTechnical = npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x15], 1, 20) : (byte)10,
-            WorkingWithYoungsters = npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x19], 1, 20) : (byte)10,
-            JudgingPlayerAbility = npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x1E], 1, 20) : (byte)10,
-            JudgingPlayerPotential = npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x1F], 1, 20) : (byte)10,
+            CoachingAttacking = hasDirectNonPlayerLayout && npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x10], 1, 20) : (byte)10,
+            CoachingDefending = hasDirectNonPlayerLayout && npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x11], 1, 20) : (byte)10,
+            CoachingTactical = hasDirectNonPlayerLayout && npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x14], 1, 20) : (byte)10,
+            CoachingTechnical = hasDirectNonPlayerLayout && npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x15], 1, 20) : (byte)10,
+            WorkingWithYoungsters = hasDirectNonPlayerLayout && npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x19], 1, 20) : (byte)10,
+            JudgingPlayerAbility = hasDirectNonPlayerLayout && npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x1E], 1, 20) : (byte)10,
+            JudgingPlayerPotential = hasDirectNonPlayerLayout && npSubOff >= 0x20 ? (byte)Math.Clamp((int)buf[0x1F], 1, 20) : (byte)10,
         });
     }
 

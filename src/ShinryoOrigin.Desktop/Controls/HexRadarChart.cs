@@ -78,8 +78,8 @@ public sealed class HexRadarChart : Control
         }
 
         // Draw crisp axis labels + primary numeric values
-        var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
-        var valTypeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
+        var typeface = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.SemiBold);
+        var valTypeface = new Typeface(OriginTheme.UiFont, FontStyle.Normal, FontWeight.Bold);
         for (int i = 0; i < n; i++)
         {
             double angle = -Math.PI / 2.0 + i * (2.0 * Math.PI / n);

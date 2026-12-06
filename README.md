@@ -1,14 +1,14 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.9.6`
+# ShinryoFM27-Origin `v3.10.0`
 
-**Clean-Room Windows x64 Live Memory Editor, 3-Axis Tactical & Trait Advisor, Scouting Workbench, Data Hub & Interactive Bilingual Onboarding Suite for Football Manager 27**
+**Clean-Room Windows x64 & macOS (Apple Silicon / Intel) Live Memory Editor, 3-Axis Tactical & Trait Advisor, Scouting Workbench, Data Hub & Interactive Bilingual Onboarding Suite for Football Manager 27**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0EA5E9.svg)](#quick-start--build)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#quick-start--build)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#quick-start--build)
 [![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#step-by-step-visual-screen-guide)
-[![Tests](https://img.shields.io/badge/Tests-56%20Passing-22C55E.svg)](#quick-start--build)
+[![Tests](https://img.shields.io/badge/Tests-70%20Passing-22C55E.svg)](#quick-start--build)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -20,7 +20,7 @@
 
 Most conventional FM utilities behave like static spreadsheets—you tweak numbers blindly without knowing the CA impact, struggle to discover shortcuts, risk stale memory corruption when advancing in-game days, and jump between separate programs for editing, tactics, and scouting.
 
-**ShinryoFM27-Origin** brings a **fail-closed live RAM engine**, a **Pure-Editor Studio**, a **3-axis tactical & trait intelligence engine**, a **98-role Squad Builder with What-If Simulation**, a **league-wide Data Hub**, a **Moneyball Scouting Workbench**, a **Regen/Wonderkid Studio**, and an **in-app bilingual 10-Screen Step-by-Step Guide** into one clean, fast, zero-paywall native Windows x64 executable.
+**ShinryoFM27-Origin** brings a **fail-closed live RAM engine**, a **Pure-Editor Studio**, a **3-axis tactical & trait intelligence engine**, a **98-role Squad Builder with What-If Simulation**, a **league-wide Data Hub**, a **Moneyball Scouting Workbench**, a **Regen/Wonderkid Studio**, and an **in-app bilingual 10-Screen Step-by-Step Guide** into portable native executables for **Windows x64 (`.exe`) and macOS Apple Silicon / Intel (`.app`)**.
 
 Built 100% from scratch under the MIT License with **zero bundled third-party offset tables** and an offline **20-club Sandbox Demo mode**.
 
@@ -28,7 +28,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ## What Sets It Apart from Conventional FM Utilities
 
-| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.9.6** |
+| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.10.0** |
 | :--- | :--- | :--- |
 | **Attribute Editing** | Edit raw 1–20 boxes blindly with no CA impact visibility | **Pure-Editor Studio**: live **Recommended CA (RCA)** estimator, **98-Role Budget Rebalancer** (shifts surplus points into core role primaries without inflating CA), **Surgical Clone DNA**, inline **`+N`/`-N` Delta Ghosting**, per-tab dirty counters (`•N`), and **Right-Click Field Revert** |
 | **Positions & Preferred Feet** | Type 14 numbers manually; basic Left/Right flag | **1-Click `20 ↔ 1` Position Code Toggles** (click any badge like `ST`, `AMC`, `DR` to flip between `20` and `1`), interactive **2D Pitch Map**, and **1–20 Left/Right Foot familiarity sliders** with 4 instant presets (`20/20 Either`, `20/12 Left`, `12/20 Right`, `Swap L ↔ R`) |
@@ -36,16 +36,16 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 | **Squad What-If Testing** | Commit real transfers/edits just to see XI impact | **"Test in XI" Simulation**: drop any club or scouted target into your live formation without touching RAM, inspect exact **Overall / Attack / Midfield / Defence delta**, and keep a **Global 2-Slot Compare Tray (`Pin A/B`, `Ctrl+D`)** everywhere |
 | **Memory Write Safety** | Direct overwrite on edit; fragile undo; risk of stale pointer corruption or false saves after game closes | **Staging Ledger + Live Diff Inspector**: inspect every byte before `Ctrl+S`, **fail-closed `MemoryTargetGuard`** entity-ID verification on every write, explicit refusal of RAM false-commits if FM27 closes, and **atomic Batch Undo/Redo (`Ctrl+Z` / `Ctrl+Y`)** across attributes, feet, traits, contracts, and club finances |
 | **Matchday Prep & Freeze** | Manual heal per player; freezes break after save reload/day pass | **Matchday Ready Top 18 + Self-Rebinding Freeze**: 1-click prepares Starting XI + 7 bench stars at 100% fitness/morale; pressing `F5` automatically rebinds freeze addresses via `PersonSubobjectAddress` without losing open Player Tabs |
-| **Memory Discovery** | Depends on static third-party pointer tables breaking every patch | Clean-room **PE32+ / MSVC x64 RTTI & Vtable Auto-Calibrator** + **self-healing live GameDate resolver** via contract timeline clustering |
+| **Memory Discovery** | Depends on static third-party pointer tables breaking every patch | Clean-room **PE32+ (MSVC x64) & Mach-O 64-bit (Itanium ABI)** RTTI & Vtable Auto-Calibrator + **self-healing live GameDate resolver** via contract timeline clustering |
 | **Tactics & Data Hub** | Separate third-party tactic planners or in-game-only charts | **98 unique FM27 roles**, 12 formations + `.fmf` detector, **4-Phase / 23-Instruction Deep Analysis**, `.md` Tactical Dossier export, **3 Hexagonal Team Radars vs League Avg**, and **Attack-vs-Defence League Scatter** |
 | **Bilingual Onboarding** | Steep learning curve with hidden features | **First-Launch Vietnam / USA Flag Picker** (`v3.9.6`) + Built-in **3-Step Bilingual Interactive Guide** (`VI` / `EN` live toggle) with step-by-step walkthroughs, pro tips & 1-click navigation for every workspace screen |
-| **Distribution & License** | Closed-source, ad-supported, or paid tier locks | **100% Free & MIT Open Source**, single self-contained portable `.exe`, isolated storage in `%LocalApplicationData%\ShinryoFM27-Origin\` |
+| **Distribution & License** | Closed-source, ad-supported, or paid tier locks | **100% Free & MIT Open Source**, self-contained portable **Windows `.exe` & macOS `.app`**, isolated vaults (`%LocalApplicationData%\ShinryoFM27-Origin\` / `~/Library/Application Support/ShinryoFM27-Origin/`) |
 
 ---
 
 ## Step-by-Step Visual Screen Guide
 
-*(All workspace screenshots below show the English UI of `v3.9.6`. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, or switch anytime between **EN** and **VI** from the bottom-right footer or inside the Interactive Guide.)*
+*(All workspace screenshots below show the English UI of `v3.10.0`. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, or switch anytime between **EN** and **VI** from the bottom-right footer or inside the Interactive Guide.)*
 
 ### 0. First-Launch Language Selection (Vietnam & USA Flags)
 ![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
@@ -181,23 +181,23 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 | Project | Responsibilities |
 | :--- | :--- |
-| `ShinryoOrigin.Core` | Domain entities (`PlayerEntity`, 54 `Attr`, 63 `TraitFlag`, 14 `PositionSlot`, 8 `PersonalityTrait`, `ContractClause`, `ClubEntity`, `StaffEntity`, `StadiumEntity`, `NationEntity`, `CompetitionEntity`), `Win32MemoryChannel` + `VirtualQueryEx`, clean-room `Fm27RuntimeScanner` (PE32+ / MSVC x64 RTTI & Vtable resolver), `Fm27LiveSession` with fail-closed `MemoryTargetGuard`, `TransactionLedger` (Batch Undo/Redo, Diff staging, `MassEditEngine`), `FreezeRegistry`, and isolated `%LocalApplicationData%\ShinryoFM27-Origin\` vaults. |
+| `ShinryoOrigin.Core` | Domain entities (`PlayerEntity`, 54 `Attr`, 63 `TraitFlag`, 14 `PositionSlot`, 8 `PersonalityTrait`, `ContractClause`, `ClubEntity`, `StaffEntity`, `StadiumEntity`, `NationEntity`, `CompetitionEntity`), `Win32MemoryChannel` + `MacOsMemoryChannel` (Mach VM), clean-room `Fm27RuntimeScanner` (PE32+ MSVC x64 & Mach-O 64-bit Itanium ABI RTTI/Vtable resolver), `Fm27LiveSession` with fail-closed `MemoryTargetGuard`, `TransactionLedger` (Batch Undo/Redo, Diff staging, `MassEditEngine`), `FreezeRegistry`, and isolated cross-platform vaults (`%LocalApplicationData%` / `~/Library/Application Support`). |
 | `ShinryoOrigin.Analytics` | `RoleCatalog` (98 unique FM27 roles), `RoleEvaluator`, `TraitFitEngine` (3-axis attributes/foot + 11 presets + 7 mentalities + active tactics sync), `AttributeStudioEngine` (RCA estimator, role budget rebalancer, surgical Clone DNA), `FormationCatalog` (12 formations + `.fmf` probe), `TacticsEngine`, `LeagueDataHubEngine`, `TacticsDossierExporter`, and `ScoutingWorkbenchEngine`. |
-| `ShinryoOrigin.Desktop` | Cross-thread safe Avalonia 11.3 UI (`OriginTheme`, custom Skia/Drawing visuals `HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `MetricBar`, `DuelBar`, `PlayerPortraitControl`, `ClubCrestControl` with local facepack/logopack auto-resolver), multi-tab Player Studio, Diff Inspector, Live Tools diagnostics, bilingual 10-screen `OnboardingDialog`, and VI/EN localization. |
-| `ShinryoOrigin.Tests` | 55 xUnit unit, synthetic RAM safety, analytics, and headless Avalonia UI layout/visual verification tests. |
+| `ShinryoOrigin.Desktop` | Cross-platform Avalonia 11.3 UI (`OriginTheme`, custom Skia/Drawing visuals `HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `MetricBar`, `DuelBar`, `PlayerPortraitControl`, `ClubCrestControl` with local facepack/logopack auto-resolver), multi-tab Player Studio, Diff Inspector, Live Tools diagnostics, bilingual 10-screen `OnboardingDialog`, and VI/EN localization. |
+| `ShinryoOrigin.Tests` | 67 xUnit unit, synthetic PE32+/Mach-O RAM safety, analytics, and headless Avalonia UI layout/visual verification tests. |
 
 ---
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
+| Shortcut (Win / macOS) | Action |
 | :--- | :--- |
-| `Ctrl+K` | Open unified **Players & Clubs Command Palette** |
-| `Ctrl+S` | **Commit staged edits** to live FM27 memory (or sandbox ledger) |
-| `Ctrl+Z` / `Ctrl+Y` | Atomic **Undo / Redo** |
-| `Ctrl+D` | **Pin / Compare** active player in Global A/B Compare Tray |
-| `Ctrl+1` – `Ctrl+7` | Switch modules (`Players`, `Clubs`, `Squad Builder`, `Tactics & Data Hub`, `Scouting`, `Live Tools`, `Regen Studio`) |
-| `F5` | **Reload live FM27** world while preserving current section & open player tabs |
+| `Ctrl+K` / `⌘K` | Open unified **Players & Clubs Command Palette** |
+| `Ctrl+S` / `⌘S` | **Commit staged edits** to live FM27 memory (or sandbox ledger) |
+| `Ctrl+Z` / `⌘Z` & `Ctrl+Y` / `⌘⇧Z` | Atomic **Undo / Redo** |
+| `Ctrl+D` / `⌘D` | **Pin / Compare** active player in Global A/B Compare Tray |
+| `Ctrl+1–7` / `⌘1–7` | Switch modules (`Players`, `Clubs`, `Squad Builder`, `Tactics & Data Hub`, `Scouting`, `Live Tools`, `Regen Studio`) |
+| `F5` / `⌘R` | **Reload live FM27** world while preserving current section & open player tabs |
 | `F1` | Open Help, Shortcuts & 10-Screen Interactive Guide |
 
 ---
@@ -205,7 +205,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 ## Quick Start & Build
 
 ### Prerequisites
-- Windows 10 / 11 (x64)
+- Windows 10 / 11 (x64) **or** macOS 12+ (Apple Silicon `arm64` / Intel `x64`)
 - [.NET 10 SDK](https://dotnet.microsoft.com/) (only required when building from source; packaged releases are self-contained)
 
 ### Build & Run Tests
@@ -214,11 +214,24 @@ dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release
 ```
 
-### Package Standalone Portable Release
-```powershell
-.\scripts\build-release.ps1 -Version 3.9.6
-```
-Produces a self-contained single-file executable in `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (or `dist\ShinryoFM27-Origin-v3.9.6\`) plus `dist\ShinryoFM27-Origin-v3.9.6-win-x64.zip` and `SHA256SUMS.txt`.
+### Package Standalone Portable Releases
+- **Windows x64:**
+  ```powershell
+  .\scripts\build-release.ps1 -Version 3.10.0
+  ```
+  Produces a self-contained single-file executable in `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (or `dist\ShinryoFM27-Origin-v3.10.0\`) plus `dist\ShinryoFM27-Origin-v3.10.0-win-x64.zip` and `SHA256SUMS.txt`.
+- **macOS (`osx-arm64` Apple Silicon & `osx-x64` Intel `.app` Bundles):**
+  - Cross-build from Windows:
+    ```powershell
+    .\scripts\build-macos.ps1 -Version 3.10.0
+    ```
+  - Native build on MacBook:
+    ```bash
+    chmod +x scripts/build-macos.sh
+    ./scripts/build-macos.sh 3.10.0
+    ```
+  - On macOS first launch (for unsigned/ad-hoc `.app` bundles), run once if Gatekeeper warns: `xattr -cr /Applications/ShinryoFM27-Origin.app`
+  - **macOS Live Memory Note:** Live RAM reading/writing on macOS uses `Mach VM` (`task_for_pid` / `mach_vm_read_overwrite`). Desktop Steam builds may require debugger/task permission; sandboxed Apple Arcade builds block external `task_for_pid` by macOS design (Sandbox Demo mode always works out of the box).
 
 ### Live Usage Safety Note
 - Supports **Sandbox Demo** mode immediately with zero setup.

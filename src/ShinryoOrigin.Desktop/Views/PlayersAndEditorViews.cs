@@ -400,7 +400,8 @@ public sealed class PlayersBrowserView : UserControl
         var targets = _grid.SelectedItems.OfType<PlayerRowVm>().Select(x => x.Player).ToArray();
         if (targets.Length < 2)
         {
-            _state.NotifyToast(Loc.T("Select 2 players (Ctrl+Click) to compare.", "Giữ Ctrl chọn đúng 2 cầu thủ để so sánh."), isWarning: true);
+            string modKey = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl";
+            _state.NotifyToast(Loc.T($"Select 2 players ({modKey}+Click) to compare.", $"Giữ {modKey} chọn đúng 2 cầu thủ để so sánh."), isWarning: true);
             return;
         }
         var topRole = RoleEvaluator.TopRoles(targets[0], 1).FirstOrDefault()?.Role ?? RoleCatalog.All[0];
@@ -415,18 +416,27 @@ public sealed class PlayersBrowserView : UserControl
 
     async Task ExportCsvAsync()
     {
-        var top = TopLevel.GetTopLevel(this);
-        if (top?.StorageProvider is null) return;
-        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        try
         {
-            SuggestedFileName = "shinryo-players.csv",
-            DefaultExtension = "csv",
-        });
-        if (file is null) return;
-        string csv = ShortlistVault.ExportPlayersCsv(_filtered, _state.World.GameDate);
-        await using var s = await file.OpenWriteAsync();
-        await using var w = new StreamWriter(s);
-        await w.WriteAsync(csv);
+            var top = TopLevel.GetTopLevel(this);
+            if (top?.StorageProvider is null) return;
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                SuggestedFileName = "shinryo-players.csv",
+                DefaultExtension = "csv",
+            });
+            if (file is null) return;
+            string csv = ShortlistVault.ExportPlayersCsv(_filtered, _state.World.GameDate);
+            await using var s = await file.OpenWriteAsync();
+            if (s.CanSeek) s.SetLength(0);
+            await using var w = new StreamWriter(s, System.Text.Encoding.UTF8);
+            await w.WriteAsync(csv);
+            _state.NotifyToast(Loc.T($"Exported {file.Name}.", $"Đã xuất file {file.Name}."));
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast(Loc.T($"CSV export failed: {ex.Message}", $"Xuất CSV thất bại: {ex.Message}"), isWarning: true);
+        }
     }
 
     static Control SetRow(Control c, int r) { Grid.SetRow(c, r); return c; }
@@ -1757,14 +1767,18 @@ public sealed class PlayerProfileEditorView : UserControl
             FontSize = 11.5,
             Foreground = OriginTheme.TextMuted,
         };
+        string lastSavedNotes = notesBox.Text ?? "";
         void SaveNotesNow()
         {
             string txt = notesBox.Text ?? "";
+            if (txt == lastSavedNotes) return;
             PlayerNotesVault.Save(_player.Id, txt);
+            lastSavedNotes = txt;
             notesStatus.Text = Loc.T($"Saved locally · {txt.Length} chars", $"Tự động lưu cục bộ · {txt.Length} ký tự");
         }
         OriginTheme.BindDebouncedTextChanged(notesBox, SaveNotesNow, 400);
         notesBox.LostFocus += (_, _) => SaveNotesNow();
+        notesBox.DetachedFromVisualTree += (_, _) => SaveNotesNow();
 
         var notesTagBar = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var (tagEn, tagVi) in new[]

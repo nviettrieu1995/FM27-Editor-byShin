@@ -615,6 +615,12 @@ public sealed class OnboardingDialog : Window
         };
     }
 
+    static string FormatShortcutHints(string text) => OperatingSystem.IsMacOS()
+        ? text.Replace("Ctrl/", "⌘/", StringComparison.Ordinal)
+              .Replace("Ctrl+", "⌘", StringComparison.Ordinal)
+              .Replace("F5", "⌘R / F5", StringComparison.Ordinal)
+        : text;
+
     Control BuildStep3()
     {
         bool vi = Loc.IsVi;
@@ -657,8 +663,8 @@ public sealed class OnboardingDialog : Window
             Spacing = 3,
             Children =
             {
-                new TextBlock { Text = vi ? cur.TitleVi : cur.TitleEn, FontSize = 15.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = vi ? cur.SubtitleVi : cur.SubtitleEn, FontSize = 12.5, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = FormatShortcutHints(vi ? cur.TitleVi : cur.TitleEn), FontSize = 15.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = FormatShortcutHints(vi ? cur.SubtitleVi : cur.SubtitleEn), FontSize = 12.5, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
             },
         });
         SetCol(jumpBtn, 1);
@@ -684,7 +690,7 @@ public sealed class OnboardingDialog : Window
                         OriginTheme.Pill($"{s + 1}", OriginTheme.AccentCyan, 11),
                         SetCol(new TextBlock
                         {
-                            Text = steps[s],
+                            Text = FormatShortcutHints(steps[s]),
                             FontSize = 12.5,
                             Foreground = OriginTheme.TextPrimary,
                             TextWrapping = TextWrapping.Wrap,
@@ -705,7 +711,7 @@ public sealed class OnboardingDialog : Window
             Padding = new Thickness(12, 9),
             Child = new TextBlock
             {
-                Text = $"💡 {Loc.T("Pro Tip", "Mẹo thao tác nhanh")}: {(vi ? cur.ProTipVi : cur.ProTipEn)}",
+                Text = $"💡 {Loc.T("Pro Tip", "Mẹo thao tác nhanh")}: {FormatShortcutHints(vi ? cur.ProTipVi : cur.ProTipEn)}",
                 FontSize = 12,
                 FontWeight = FontWeight.SemiBold,
                 Foreground = OriginTheme.AccentEmerald,

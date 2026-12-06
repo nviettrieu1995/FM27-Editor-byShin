@@ -1698,7 +1698,7 @@ public sealed class TacticsRatingView : UserControl
         };
 
         ReloadList();
-        _vaultHost.Child = OriginTheme.Card(Loc.T("Offline Local Tactic Vault (saved under %LocalApplicationData%\\ShinryoFM27-Origin)", "Thư viện chiến thuật nội bộ (lưu cục bộ tại máy)"), new StackPanel
+        _vaultHost.Child = OriginTheme.Card(Loc.T($"Offline Local Tactic Vault (saved under {OriginPaths.DataDirectory})", $"Thư viện chiến thuật nội bộ (lưu cục bộ tại {OriginPaths.DataDirectory})"), new StackPanel
         {
             Spacing = 8,
             Children =
@@ -1713,38 +1713,54 @@ public sealed class TacticsRatingView : UserControl
     async Task ExportDossierAsync()
     {
         if (_lastClub is null || _lastSum is null || _lastDeep is null) return;
-        var top = TopLevel.GetTopLevel(this);
-        if (top?.StorageProvider is null) return;
-        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        try
         {
-            SuggestedFileName = $"{_lastClub.ShortName}-{_lastSum.FormationName}-tactical-dossier.md".Replace(' ', '-'),
-            DefaultExtension = "md",
-            FileTypeChoices = [new FilePickerFileType("Markdown Dossier") { Patterns = ["*.md"] }],
-        });
-        if (file is null) return;
-        string md = TacticsDossierExporter.ExportMarkdown(_lastClub, _lastSum, _lastDeep, _lastHub, Loc.IsVi);
-        await using var stream = await file.OpenWriteAsync();
-        await using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
-        await writer.WriteAsync(md);
+            var top = TopLevel.GetTopLevel(this);
+            if (top?.StorageProvider is null) return;
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                SuggestedFileName = $"{_lastClub.ShortName}-{_lastSum.FormationName}-tactical-dossier.md".Replace(' ', '-'),
+                DefaultExtension = "md",
+                FileTypeChoices = [new FilePickerFileType("Markdown Dossier") { Patterns = ["*.md"] }],
+            });
+            if (file is null) return;
+            string md = TacticsDossierExporter.ExportMarkdown(_lastClub, _lastSum, _lastDeep, _lastHub, Loc.IsVi);
+            await using var stream = await file.OpenWriteAsync();
+            if (stream.CanSeek) stream.SetLength(0);
+            await using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
+            await writer.WriteAsync(md);
+            _state.NotifyToast(Loc.T($"Exported {file.Name}.", $"Đã xuất hồ sơ {file.Name}."));
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast(Loc.T($"Export failed: {ex.Message}", $"Xuất hồ sơ thất bại: {ex.Message}"), isWarning: true);
+        }
     }
 
     async Task LoadFmfAsync()
     {
-        var top = TopLevel.GetTopLevel(this);
-        if (top?.StorageProvider is null) return;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        try
         {
-            AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("FM Tactic") { Patterns = ["*.fmf"] }],
-        });
-        if (files.Count == 0) return;
-        await using var stream = await files[0].OpenReadAsync();
-        using var ms = new MemoryStream();
-        await stream.CopyToAsync(ms);
-        var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
-        if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
-        if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
-        _state.NotifyTacticsChanged();
+            var top = TopLevel.GetTopLevel(this);
+            if (top?.StorageProvider is null) return;
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("FM Tactic") { Patterns = ["*.fmf"] }],
+            });
+            if (files.Count == 0) return;
+            await using var stream = await files[0].OpenReadAsync();
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
+            if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
+            if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
+            _state.NotifyTacticsChanged();
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast(Loc.T($"Could not read tactic file: {ex.Message}", $"Không đọc được file tactic: {ex.Message}"), isWarning: true);
+        }
     }
 
     static Control SetCol(Control c, int col) { Grid.SetColumn(c, col); return c; }

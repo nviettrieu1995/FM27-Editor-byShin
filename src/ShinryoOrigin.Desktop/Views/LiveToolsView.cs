@@ -132,27 +132,41 @@ public sealed class LiveToolsView : UserControl
         var exportTemplateBtn = new Button { Content = Loc.T("Export Sample File…", "Xuất file mẫu…"), Height = 30 };
         exportTemplateBtn.Click += (_, _) =>
         {
-            Fm27RuntimeScanner.ExportUserProfileTemplate();
-            _profileStatus.Text = Loc.T($"Exported sample file to: {Fm27RuntimeScanner.UserProfilePath}", $"Đã xuất file mẫu ra: {Fm27RuntimeScanner.UserProfilePath}");
-            _state.NotifyToast(Loc.T("Exported sample file.", "Đã xuất file mẫu."));
+            try
+            {
+                Fm27RuntimeScanner.ExportUserProfileTemplate();
+                _profileStatus.Text = Loc.T($"Exported sample file to: {Fm27RuntimeScanner.UserProfilePath}", $"Đã xuất file mẫu ra: {Fm27RuntimeScanner.UserProfilePath}");
+                _state.NotifyToast(Loc.T("Exported sample file.", "Đã xuất file mẫu."));
+            }
+            catch (Exception ex)
+            {
+                _state.NotifyToast(Loc.T($"Could not export sample file: {ex.Message}", $"Không xuất được file mẫu: {ex.Message}"), isWarning: true);
+            }
         };
 
         saveCalibratedBtn.Click += (_, _) =>
         {
             if (_lastReport is null) return;
-            var parsed = Fm27BuildCatalog.Parse(_lastReport.GeneratedProfileJson);
-            var matched = parsed.Match(_lastReport.PeTimestamp, _lastReport.ImageSize) ?? parsed.LatestSteamOrDefault();
-            if (matched is null || (matched.PersonTableRva == 0 && matched.PlayerListRva == 0))
+            try
             {
-                _state.NotifyToast(Loc.T("Calibration scan found no valid player table — make sure a save is loaded before saving.", "Chưa quét được bảng cầu thủ hợp lệ — hãy load sẵn file save trong FM27 trước khi lưu."), isWarning: true);
-                return;
+                var parsed = Fm27BuildCatalog.Parse(_lastReport.GeneratedProfileJson);
+                var matched = parsed.Match(_lastReport.PeTimestamp, _lastReport.ImageSize) ?? parsed.LatestSteamOrDefault();
+                if (matched is null || (matched.PersonTableRva == 0 && matched.PlayerListRva == 0))
+                {
+                    _state.NotifyToast(Loc.T("Calibration scan found no valid player table — make sure a save is loaded before saving.", "Chưa quét được bảng cầu thủ hợp lệ — hãy load sẵn file save trong FM27 trước khi lưu."), isWarning: true);
+                    return;
+                }
+                string path = Fm27RuntimeScanner.UserProfilePath;
+                string merged = Fm27AutoCalibrator.MergeProfileJsonIfPresent(path, _lastReport.GeneratedProfileJson, _lastReport.PeTimestamp, _lastReport.ImageSize);
+                OriginPaths.WriteTextAtomic(path, merged);
+                _profileStatus.Text = Loc.T("Saved & merged configuration for the current FM27 version.", "Đã lưu & gộp cấu hình nhận diện bản FM27 hiện tại.");
+                _state.NotifyToast(Loc.T("Saved FM27 version configuration.", "Đã lưu cấu hình bản FM27 mới."));
+                RefreshAll();
             }
-            string path = Fm27RuntimeScanner.UserProfilePath;
-            string merged = Fm27AutoCalibrator.MergeProfileJsonIfPresent(path, _lastReport.GeneratedProfileJson, _lastReport.PeTimestamp, _lastReport.ImageSize);
-            OriginPaths.WriteTextAtomic(path, merged);
-            _profileStatus.Text = Loc.T("Saved & merged configuration for the current FM27 version.", "Đã lưu & gộp cấu hình nhận diện bản FM27 hiện tại.");
-            _state.NotifyToast(Loc.T("Saved FM27 version configuration.", "Đã lưu cấu hình bản FM27 mới."));
-            RefreshAll();
+            catch (Exception ex)
+            {
+                _state.NotifyToast(Loc.T($"Could not save configuration: {ex.Message}", $"Không lưu được cấu hình: {ex.Message}"), isWarning: true);
+            }
         };
 
         _advancedBody.Children.AddRange(
@@ -466,8 +480,16 @@ public sealed class LiveToolsView : UserControl
 
         if (_state.LiveSession is { } live)
         {
-            _lastReport = await Task.Run(() => Fm27AutoCalibrator.CalibrateFromChannel(live.Memory, anchors));
-            _scanLogBox.Text = FormatReport(_lastReport);
+            try
+            {
+                _lastReport = await Task.Run(() => Fm27AutoCalibrator.CalibrateFromChannel(live.Memory, anchors));
+                _scanLogBox.Text = FormatReport(_lastReport);
+            }
+            catch (Exception ex)
+            {
+                _scanLogBox.Text = $"{Loc.T("Live calibration failed", "Quét cấu trúc bộ nhớ thất bại")}: {ex.Message}";
+                _state.NotifyToast(_scanLogBox.Text, isWarning: true);
+            }
             return;
         }
 
@@ -475,7 +497,7 @@ public sealed class LiveToolsView : UserControl
         {
             _lastReport = await Task.Run(() =>
             {
-                using var chan = Win32MemoryChannel.Attach("game_plugin.dll");
+                using var chan = Fm27LiveSession.AttachPlatformChannel();
                 return Fm27AutoCalibrator.CalibrateFromChannel(chan, anchors);
             });
             _scanLogBox.Text = FormatReport(_lastReport);
