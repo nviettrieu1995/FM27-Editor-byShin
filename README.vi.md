@@ -8,7 +8,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#cài-đặt-build--chạy-thử)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#cài-đặt-build--chạy-thử)
 [![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#hướng-dẫn-chi-tiết-từng-màn-hình-v3100)
-[![Tests](https://img.shields.io/badge/Tests-70%20Passing-22C55E.svg)](#cài-đặt-build--chạy-thử)
+[![Tests](https://img.shields.io/badge/Tests-72%20Passing-22C55E.svg)](#cài-đặt-build--chạy-thử)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -204,7 +204,7 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 - Windows 10 / 11 (x64) **hoặc** macOS 12+ (Apple Silicon `arm64` / Intel `x64`)
 - [.NET 10 SDK](https://dotnet.microsoft.com/) *(bản `.exe` / `.app` phát hành sẵn là bản độc lập tự chứa runtime, người dùng cuối không cần cài thêm .NET)*
 
-### Chạy bộ kiểm thử Release (70 tests)
+### Chạy bộ kiểm thử Release (72 tests)
 ```powershell
 dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release

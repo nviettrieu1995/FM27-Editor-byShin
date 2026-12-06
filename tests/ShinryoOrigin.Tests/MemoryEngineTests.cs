@@ -739,4 +739,29 @@ public class MemoryEngineTests
         Assert.Equal(1, freezes.Enforce(ram));
         Assert.Equal((short)10000, ram.ReadInt16(pAddr + 0x4A));
     }
+
+    [Fact]
+    public void TransactionLedgerCommitAllVerifiesReadBackAndSeparatesRamFromSandboxCounts()
+    {
+        const ulong modBase = 0x1_4000_0000UL;
+        using var ram = new SyntheticMemoryChannel(modBase, 0x1000, 0x12345678u);
+        ulong writableAddr = 0x5300_0000UL;
+        ram.AllocateRegion(writableAddr, 64);
+        ram.WriteByte(writableAddr + 0x10UL, 50);
+
+        var ledger = new TransactionLedger();
+        // Empty commit reports zero counts cleanly
+        Assert.Equal(0, ledger.CommitAll(ram));
+        Assert.Equal(0, ledger.LastCommittedRamCount);
+        Assert.Equal(0, ledger.LastCommittedSandboxCount);
+
+        // Mixed RAM + Sandbox batch separates counts accurately and passes read-back
+        ledger.Record(writableAddr + 0x10UL, [50], [95], "Finishing -> 19", isRamBacked: true);
+        ledger.Record(0x1001UL, [1], [2], "Sandbox-only", isRamBacked: false);
+        Assert.Equal(2, ledger.CommitAll(ram));
+        Assert.Equal(1, ledger.LastCommittedRamCount);
+        Assert.Equal(1, ledger.LastCommittedSandboxCount);
+        Assert.Equal(0, ledger.LastFailedCommitCount);
+        Assert.Equal((byte)95, ram.ReadByte(writableAddr + 0x10UL));
+    }
 }

@@ -340,18 +340,17 @@ public sealed class LiveToolsView : UserControl
                 _state.NotifyToast(Loc.T($"Redid: {redone.Summary}", $"Đã làm lại: {redone.Summary}"));
         };
 
-        var commitBtn = new Button { Content = Loc.T("Save All to FM27", "Lưu tất cả vào FM27"), Height = 30, Classes = { "accent" } };
+        string liveCommitLabel = _state.IsDisconnectedLiveWorld
+            ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
+            : _state.IsSandboxMode
+                ? Loc.T("Save Demo Edits", "Lưu nháp Sandbox")
+                : Loc.T("Save All to FM27", "Lưu tất cả vào FM27");
+        var commitBtn = new Button { Content = liveCommitLabel, Height = 30, Classes = { "accent" }, IsEnabled = !_state.IsDisconnectedLiveWorld };
         commitBtn.Click += (_, _) =>
         {
-            int applied = _state.Ledger.CommitAll(_state.LiveSession?.Memory);
-            _state.Freezes.Enforce(_state.LiveSession?.Memory);
-            int failed = _state.Ledger.LastFailedCommitCount;
+            var res = _state.CommitPendingEditsWithMessage(Loc.IsVi);
             _onLedgerMutated?.Invoke();
-            _state.NotifyToast(
-                failed > 0
-                    ? Loc.T($"Committed {applied}, {failed} failed (stale pointer or FM27 closed).", $"Đã lưu {applied} mục, {failed} mục thất bại (vùng nhớ cũ hoặc FM27 đã đóng).")
-                    : Loc.T($"Saved {applied} change(s) to FM27.", $"Đã lưu {applied} thay đổi vào FM27."),
-                isWarning: failed > 0);
+            _state.NotifyToast(res.Message, isWarning: res.IsWarning);
         };
 
         var clearBtn = new Button { Content = Loc.T("Discard Pending", "Hủy thay đổi chờ"), Height = 30 };

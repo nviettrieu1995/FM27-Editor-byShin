@@ -266,17 +266,7 @@ public sealed class MainShellWindow : Window
                     break;
                 case Key.S:
                     if (!onboardingBlocking && State.World.Players.Count > 0)
-                    {
-                        FocusManager?.ClearFocus();
-                        int committed = State.Ledger.CommitAll(State.LiveSession?.Memory);
-                        RefreshAfterLedgerMutation();
-                        int failed = State.Ledger.LastFailedCommitCount;
-                        State.NotifyToast(
-                            failed > 0
-                                ? Loc.T($"Committed {committed}, failed {failed} (stale RAM or FM27 closed).", $"Đã ghi {committed}, lỗi {failed} (vùng nhớ cũ hoặc FM27 đã tắt).")
-                                : Loc.T($"Saved {committed} edit(s).", $"Đã lưu {committed} thay đổi vào game."),
-                            isWarning: failed > 0);
-                    }
+                        PerformCommitPendingEdits();
                     e.Handled = true;
                     break;
                 case Key.D1: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(0); e.Handled = true; break;
@@ -384,18 +374,7 @@ public sealed class MainShellWindow : Window
         _redoBtn.Click += (_, _) => PerformRedo();
 
         _saveBtn = new Button { Height = 32, Classes = { "primary-emerald" } };
-        _saveBtn.Click += (_, _) =>
-        {
-            FocusManager?.ClearFocus();
-            int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
-            int failed = State.Ledger.LastFailedCommitCount;
-            RefreshAfterLedgerMutation();
-            string msg = failed > 0
-                ? Loc.T($"Committed {count} edit(s), {failed} failed (stale RAM or FM27 closed).", $"Đã ghi {count} sửa đổi, {failed} mục thất bại (vùng nhớ cũ hoặc FM27 đã đóng).")
-                : Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game.");
-            _statusText.Text = msg;
-            State.NotifyToast(msg, isWarning: failed > 0);
-        };
+        _saveBtn.Click += (_, _) => PerformCommitPendingEdits();
 
         _dirtyBadgeBtn.Content = _dirtyBadge;
         _dirtyBadgeBtn.Click += (_, _) => TogglePendingDiffInspector();
@@ -971,19 +950,13 @@ public sealed class MainShellWindow : Window
             State.NotifyToast(Loc.T($"Discarded {dropped} pending edit(s).", $"Đã hủy {dropped} thay đổi đang chờ."));
         };
 
-        var commitNowBtn = new Button { Content = Loc.T($"Save to Game ({patches.Count})", $"Lưu vào Game ({patches.Count})"), Classes = { "primary-emerald" }, Height = 30 };
-        commitNowBtn.Click += (_, _) =>
-        {
-            FocusManager?.ClearFocus();
-            int count = State.Ledger.CommitAll(State.LiveSession?.Memory);
-            int failed = State.Ledger.LastFailedCommitCount;
-            RefreshAfterLedgerMutation();
-            State.NotifyToast(
-                failed > 0
-                    ? Loc.T($"Committed {count} edit(s), {failed} failed.", $"Đã ghi {count} thay đổi, lỗi {failed}.")
-                    : Loc.T($"Committed {count} change(s).", $"Đã ghi {count} thay đổi vào game."),
-                isWarning: failed > 0);
-        };
+        string commitLabel = State.IsDisconnectedLiveWorld
+            ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
+            : State.IsSandboxMode
+                ? Loc.T($"Save Demo ({patches.Count})", $"Lưu nháp Sandbox ({patches.Count})")
+                : Loc.T($"Save to FM27 ({patches.Count})", $"Lưu vào FM27 ({patches.Count})");
+        var commitNowBtn = new Button { Content = commitLabel, Classes = { "primary-emerald" }, Height = 30, IsEnabled = !State.IsDisconnectedLiveWorld };
+        commitNowBtn.Click += (_, _) => PerformCommitPendingEdits();
 
         var footer = new StackPanel
         {
@@ -1003,6 +976,15 @@ public sealed class MainShellWindow : Window
                 footer,
             },
         };
+    }
+
+    void PerformCommitPendingEdits()
+    {
+        FocusManager?.ClearFocus();
+        var res = State.CommitPendingEditsWithMessage(Loc.IsVi);
+        RefreshAfterLedgerMutation();
+        _statusText.Text = res.Message;
+        State.NotifyToast(res.Message, isWarning: res.IsWarning);
     }
 
     void PerformUndo()
@@ -1974,7 +1956,11 @@ public sealed class MainShellWindow : Window
     {
         string source = State.World.IsLiveProcess
             ? State.World.SourceLabel
-            : Loc.T("Waiting for Live FM27", "Chờ kết nối FM27");
+            : State.IsDisconnectedLiveWorld
+                ? Loc.T("FM27 Disconnected (Read-Only)", "Mất kết nối FM27 (Chỉ đọc)")
+                : State.IsSandboxMode
+                    ? Loc.T("Sandbox Demo (Not written to FM27)", "Chế độ Dùng thử Sandbox (Không ghi vào FM27)")
+                    : Loc.T("Waiting for Live FM27", "Chờ kết nối FM27");
         _statusText.Text = $"{source} · {State.World.GameDate:dd-MM-yyyy} · {State.World.Players.Count:N0} {Loc.T("players", "cầu thủ")} · {State.World.Clubs.Count:N0} {Loc.T("clubs", "CLB")}";
         bool hasData = State.World.Players.Count > 0;
         int pending = State.Ledger.PendingCount;
@@ -2010,11 +1996,14 @@ public sealed class MainShellWindow : Window
         }
         if (_saveBtn is not null)
         {
-            _saveBtn.IsEnabled = hasData;
-            _saveBtn.Opacity = hasData ? 1.0 : 0.45;
-            _saveBtn.Content = pending > 0
-                ? Loc.T($"Save Edits ({pending})", $"Lưu vào Game ({pending})")
-                : Loc.T("Save Edits", "Lưu vào Game");
+            bool canSave = hasData && !State.IsDisconnectedLiveWorld;
+            _saveBtn.IsEnabled = canSave;
+            _saveBtn.Opacity = canSave ? 1.0 : 0.45;
+            _saveBtn.Content = State.IsDisconnectedLiveWorld
+                ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
+                : State.IsSandboxMode
+                    ? (pending > 0 ? Loc.T($"Save Demo ({pending})", $"Lưu nháp Sandbox ({pending})") : Loc.T("Save Demo", "Lưu nháp Sandbox"))
+                    : (pending > 0 ? Loc.T($"Save to FM27 ({pending})", $"Lưu vào FM27 ({pending})") : Loc.T("Save to FM27", "Lưu vào FM27"));
         }
         int freezePlayers = State.Freezes.Entries.Select(e => e.PlayerId).Distinct().Count();
         _freezeBadgeBtn.IsVisible = freezePlayers > 0;

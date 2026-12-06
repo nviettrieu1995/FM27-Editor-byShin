@@ -133,6 +133,8 @@ public static class AttributeStudioEngine
 
         if (live is not null && p.Address >= 0x10000)
             return live.WritePlayerField(p, ledger, attr, clamped);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
 
         p.SetAttr(attr, clamped);
         ledger.Record(
@@ -154,6 +156,8 @@ public static class AttributeStudioEngine
 
         if (live is not null && p.Address >= 0x10000)
             return live.WritePlayerPersonality(p, ledger, pt, clamped);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
 
         p.Personality[(int)pt] = clamped;
         ledger.Record(
@@ -174,6 +178,8 @@ public static class AttributeStudioEngine
 
         if (live is not null && (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000))
             return live.WritePlayerTraits(p, ledger, nextTraits);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
 
         p.Traits = nextTraits;
         ledger.Record(
@@ -207,6 +213,8 @@ public static class AttributeStudioEngine
                 ledger.EndBatch();
             }
         }
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
 
         ledger.BeginBatch();
         try
@@ -251,6 +259,8 @@ public static class AttributeStudioEngine
 
         if (live is not null && p.Address >= 0x10000)
             return live.WritePlayerPosition(p, ledger, slot, clamped);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
 
         p.Positions[(int)slot] = clamped;
         ledger.Record(
@@ -275,6 +285,8 @@ public static class AttributeStudioEngine
     {
         if (live is not null)
             return live.WritePlayerStatus(p, ledger, condition, sharpness, morale, askingPriceEur);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
 
         bool changed = false;
         ledger.BeginBatch();

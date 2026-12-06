@@ -29,6 +29,9 @@ public sealed class WorkspaceState : IDisposable
     public event Action? LiveSessionDisconnected;
     public WorldSnapshot World { get; private set; }
     public Fm27LiveSession? LiveSession { get; private set; }
+    public bool IsDisconnectedLiveWorld { get; private set; }
+    public bool IsSandboxMode => !World.IsLiveProcess && !IsDisconnectedLiveWorld && World.Players.Count > 0;
+    public bool CanEditSandbox => IsSandboxMode && LiveSession is null;
     public TransactionLedger Ledger { get; } = new();
     public FreezeRegistry Freezes { get; } = new();
     public TacticVault TacticVault { get; } = new();
@@ -134,6 +137,7 @@ public sealed class WorkspaceState : IDisposable
         }
         LiveSession?.Dispose();
         LiveSession = next;
+        IsDisconnectedLiveWorld = false;
         Ledger.Clear();
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
@@ -214,6 +218,8 @@ public sealed class WorkspaceState : IDisposable
 
     public void DetachDeadLiveSession()
     {
+        if (LiveSession is not null || World.IsLiveProcess)
+            IsDisconnectedLiveWorld = true;
         AutoFreezeEnabled = false;
         _freezeTimer?.Stop();
         LiveSession?.Dispose();
@@ -221,6 +227,59 @@ public sealed class WorkspaceState : IDisposable
         World.IsLiveProcess = false;
         LiveSessionDisconnected?.Invoke();
         FreezeStateChanged?.Invoke();
+    }
+
+    public (int RamCommitted, int SandboxCommitted, int Failed, bool DisconnectedLive, string Message, bool IsWarning) CommitPendingEditsWithMessage(bool isVi)
+    {
+        if (IsDisconnectedLiveWorld)
+        {
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            return (0, 0, Ledger.PendingCount, true,
+                isVi
+                    ? $"Đã mất kết nối FM27 — hãy bấm {reloadKey} (Tải lại) để kết nối lại trước khi lưu."
+                    : $"FM27 disconnected — press {reloadKey} (Reload) to reconnect before saving.",
+                true);
+        }
+
+        int total = Ledger.CommitAll(LiveSession?.Memory);
+        if (LiveSession is { } sess)
+            Freezes.Enforce(sess.Memory);
+
+        int ram = Ledger.LastCommittedRamCount;
+        int sbx = Ledger.LastCommittedSandboxCount;
+        int failed = Ledger.LastFailedCommitCount;
+
+        if (failed > 0)
+        {
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            return (ram, sbx, failed, false,
+                isVi
+                    ? $"Đã ghi RAM {ram} mục, THẤT BẠI {failed} mục (vùng nhớ FM27 đã đổi hoặc game vừa tắt) — hãy bấm {reloadKey}."
+                    : $"Committed {ram} RAM patch(es), FAILED {failed} (stale pointer or FM27 closed) — press {reloadKey}.",
+                true);
+        }
+
+        if (total == 0)
+        {
+            return (0, 0, 0, false,
+                isVi ? "Không có thay đổi nào đang chờ lưu." : "No pending edits to save.",
+                false);
+        }
+
+        if (IsSandboxMode || (ram == 0 && sbx > 0))
+        {
+            return (ram, sbx, 0, false,
+                isVi
+                    ? $"Đã lưu thử {sbx} thay đổi trên Sandbox (KHÔNG ghi vào FM27)."
+                    : $"Saved {sbx} demo edit(s) in Sandbox only (NOT written to FM27).",
+                false);
+        }
+
+        return (ram, sbx, 0, false,
+            isVi
+                ? $"Đã ghi & xác minh {ram} thay đổi vào RAM FM27 — chuyển màn hình trong game để thấy cập nhật (KHÔNG Load lại save)."
+                : $"Verified {ram} live RAM edit(s) in FM27 — switch screen in-game to refresh (do NOT reload save).",
+            false);
     }
 
     public void NotifyFreezeChanged() => FreezeStateChanged?.Invoke();

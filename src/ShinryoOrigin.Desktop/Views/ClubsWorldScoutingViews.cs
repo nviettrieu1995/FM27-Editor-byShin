@@ -787,16 +787,33 @@ public sealed class ClubsAndWorldView : UserControl
 
         ulong ClubSandboxKey(uint fieldTag) => ((ulong)(uint)club.Id << 16) | (0x1000u + fieldTag);
 
+        bool GuardDisconnectedClub()
+        {
+            if (!_state.IsDisconnectedLiveWorld) return false;
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            _state.NotifyToast(Loc.T(
+                $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
+                $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
+            return true;
+        }
+
         // Helper builders wired cleanly to live RAM & Sandbox TransactionLedger
         void WriteFin(
             long? bal = null, long? tb = null, long? stb = null,
             long? wb = null, byte? pct = null, float? mt = null, float? st = null)
         {
-            if (_state.LiveSession is not null)
+            if (GuardDisconnectedClub()) return;
+            if (_state.LiveSession is { } sess)
             {
-                _state.LiveSession.WriteClubFinances(club, _state.Ledger, bal, tb, stb, wb, pct, mt, st);
+                if (!sess.WriteClubFinances(club, _state.Ledger, bal, tb, stb, wb, pct, mt, st))
+                {
+                    _state.NotifyToast(Loc.T(
+                        "Finance field cannot be written to FM27 RAM for this club.",
+                        "Mục tài chính này chưa hỗ trợ ghi RAM cho CLB này."), isWarning: true);
+                }
                 return;
             }
+            if (!_state.CanEditSandbox) return;
             _state.Ledger.BeginBatch();
             try
             {
@@ -873,12 +890,19 @@ public sealed class ClubsAndWorldView : UserControl
             byte? yRec = null, byte? corp = null, byte? yImp = null,
             short? yr = null, int? att = null, int? holders = null, int? cap = null)
         {
-            if (_state.LiveSession is not null)
+            if (GuardDisconnectedClub()) return;
+            if (_state.LiveSession is { } sess)
             {
-                _state.LiveSession.WriteClubFacilitiesAndProfile(
-                    club, _state.Ledger, rep, morale, trn, yth, jCoach, yRec, corp, yImp, yr, att, holders, cap);
+                if (!sess.WriteClubFacilitiesAndProfile(
+                    club, _state.Ledger, rep, morale, trn, yth, jCoach, yRec, corp, yImp, yr, att, holders, cap))
+                {
+                    _state.NotifyToast(Loc.T(
+                        "Club profile/facility field has no writable RAM address.",
+                        "Mục cơ sở vật chất / hồ sơ CLB này chưa có địa chỉ RAM để ghi."), isWarning: true);
+                }
                 return;
             }
+            if (!_state.CanEditSandbox) return;
             _state.Ledger.BeginBatch();
             try
             {
@@ -1121,13 +1145,24 @@ public sealed class ClubsAndWorldView : UserControl
         var wbBox = MoneyNud(club.WageBudgetWeeklyEur, 0L, 500_000_000L, 100_000L, v => WriteFin(wb: v));
         var pctBox = MoneyNud(club.TransferRevenueRetainedPct, 0L, 100L, 5L, v => WriteFin(pct: (byte)v));
 
-        bool fullFinWritable = !_state.World.IsLiveProcess || club.HasFullFinances;
+        bool financeBaseWritable = !_state.IsDisconnectedLiveWorld && (!_state.World.IsLiveProcess || club.FinanceAddress >= 0x10000);
+        if (!financeBaseWritable)
+        {
+            balBox.IsEnabled = false;
+            ToolTip.SetTip(balBox, _state.IsDisconnectedLiveWorld
+                ? Loc.T("FM27 disconnected — reconnect before editing.", "Đã mất kết nối FM27 — kết nối lại trước khi sửa.")
+                : Loc.T("Read-only: club finance pointer unavailable.", "Chỉ đọc: CLB chưa có địa chỉ tài chính trên RAM."));
+        }
+        bool fullFinWritable = !_state.IsDisconnectedLiveWorld && (!_state.World.IsLiveProcess || club.HasFullFinances);
         if (!fullFinWritable)
         {
-            tbBox.IsEnabled = false;
-            stbBox.IsEnabled = false;
-            wbBox.IsEnabled = false;
-            pctBox.IsEnabled = false;
+            string finTip = _state.IsDisconnectedLiveWorld
+                ? Loc.T("FM27 disconnected — reconnect before editing.", "Đã mất kết nối FM27 — kết nối lại trước khi sửa.")
+                : Loc.T("Read-only: club uses CLUB_FINANCE_BASE (balance-only in FM27 RAM).", "Chỉ đọc: CLB này dùng CLUB_FINANCE_BASE (chỉ sửa được Số dư quỹ trên RAM).");
+            tbBox.IsEnabled = false; ToolTip.SetTip(tbBox, finTip);
+            stbBox.IsEnabled = false; ToolTip.SetTip(stbBox, finTip);
+            wbBox.IsEnabled = false; ToolTip.SetTip(wbBox, finTip);
+            pctBox.IsEnabled = false; ToolTip.SetTip(pctBox, finTip);
         }
 
         var finFieldsGrid = new Grid

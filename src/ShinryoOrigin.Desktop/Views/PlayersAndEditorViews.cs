@@ -2639,8 +2639,26 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(bannerWageStack, 2);
         ((Grid)contractBanner.Child).Children.Add(bannerWageStack);
 
-        void RecordSandboxContract(ulong key, byte[] before, byte[] after, string summary, Action onUndo, Action onRedo) =>
+        bool GuardDisconnectedLive()
+        {
+            if (!_state.IsDisconnectedLiveWorld) return false;
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            _state.NotifyToast(Loc.T(
+                $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
+                $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
+            return true;
+        }
+
+        void WarnLiveWriteFailed() =>
+            _state.NotifyToast(Loc.T(
+                "This field cannot be written to FM27 RAM (missing offset or contract pointer).",
+                "Mục này chưa ghi được vào RAM FM27 (thiếu offset hoặc địa chỉ hợp đồng)."), isWarning: true);
+
+        void RecordSandboxContract(ulong key, byte[] before, byte[] after, string summary, Action onUndo, Action onRedo)
+        {
+            if (!_state.CanEditSandbox) return;
             _state.Ledger.Record(key, before, after, summary, onUndo: onUndo, onRedo: onRedo, isRamBacked: false);
+        }
 
         ulong ContractSynthKey(uint tag) => ((ulong)(uint)_player.Id << 16) | tag;
 
@@ -2656,14 +2674,24 @@ public sealed class PlayerProfileEditorView : UserControl
             {
                 int v = Math.Max(0, (int)d);
                 if (v == _player.WageWeeklyEur) return;
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: v);
-                else
+                if (GuardDisconnectedLive()) { _rebuilding = true; wageNud.Value = _player.WageWeeklyEur; _rebuilding = false; return; }
+                if (_state.LiveSession is not null)
+                {
+                    if (!_state.LiveSession.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: v))
+                    {
+                        WarnLiveWriteFailed();
+                        _rebuilding = true; wageNud.Value = _player.WageWeeklyEur; _rebuilding = false;
+                        return;
+                    }
+                }
+                else if (_state.CanEditSandbox)
                 {
                     int oldW = _player.WageWeeklyEur;
                     _player.WageWeeklyEur = v;
                     RecordSandboxContract(ContractSynthKey(0x601), TransactionLedger.Int32Bytes(oldW), TransactionLedger.Int32Bytes(v),
                         $"{_player.DisplayName}: Wage €{v:N0}", () => _player.WageWeeklyEur = oldW, () => _player.WageWeeklyEur = v);
                 }
+                else { _rebuilding = true; wageNud.Value = _player.WageWeeklyEur; _rebuilding = false; return; }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
                 RefreshContractSummaryBanner();
@@ -2682,14 +2710,24 @@ public sealed class PlayerProfileEditorView : UserControl
             {
                 byte v = (byte)Math.Clamp((int)d, 0, 99);
                 if (v == _player.SquadNumber) return;
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, squadNumber: v);
-                else
+                if (GuardDisconnectedLive()) { _rebuilding = true; squadNumNud.Value = _player.SquadNumber; _rebuilding = false; return; }
+                if (_state.LiveSession is not null)
+                {
+                    if (!_state.LiveSession.WritePlayerContract(_player, _state.Ledger, squadNumber: v))
+                    {
+                        WarnLiveWriteFailed();
+                        _rebuilding = true; squadNumNud.Value = _player.SquadNumber; _rebuilding = false;
+                        return;
+                    }
+                }
+                else if (_state.CanEditSandbox)
                 {
                     byte oldN = _player.SquadNumber;
                     _player.SquadNumber = v;
                     RecordSandboxContract(ContractSynthKey(0x602), [oldN], [v],
                         $"{_player.DisplayName}: Squad #{v}", () => _player.SquadNumber = oldN, () => _player.SquadNumber = v);
                 }
+                else { _rebuilding = true; squadNumNud.Value = _player.SquadNumber; _rebuilding = false; return; }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
                 RefreshContractSummaryBanner();
@@ -2714,14 +2752,24 @@ public sealed class PlayerProfileEditorView : UserControl
             if (contractTypeCombo.SelectedItem is ValueTuple<byte, string, string> sel)
             {
                 if (sel.Item1 == _player.ContractTypeCode) return;
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, contractTypeCode: sel.Item1);
-                else
+                if (GuardDisconnectedLive()) { _rebuilding = true; contractTypeCombo.SelectedItem = contractTypes.First(x => x.Code == _player.ContractTypeCode); _rebuilding = false; return; }
+                if (_state.LiveSession is not null)
+                {
+                    if (!_state.LiveSession.WritePlayerContract(_player, _state.Ledger, contractTypeCode: sel.Item1))
+                    {
+                        WarnLiveWriteFailed();
+                        _rebuilding = true; contractTypeCombo.SelectedItem = contractTypes.First(x => x.Code == _player.ContractTypeCode); _rebuilding = false;
+                        return;
+                    }
+                }
+                else if (_state.CanEditSandbox)
                 {
                     byte oldT = _player.ContractTypeCode;
                     _player.ContractTypeCode = sel.Item1;
                     RecordSandboxContract(ContractSynthKey(0x603), [oldT], [sel.Item1],
                         $"{_player.DisplayName}: Contract Type", () => _player.ContractTypeCode = oldT, () => _player.ContractTypeCode = sel.Item1);
                 }
+                else { _rebuilding = true; contractTypeCombo.SelectedItem = contractTypes.First(x => x.Code == _player.ContractTypeCode); _rebuilding = false; return; }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
@@ -2745,14 +2793,24 @@ public sealed class PlayerProfileEditorView : UserControl
             if (playingTimeCombo.SelectedItem is ValueTuple<ushort, string, string> sel)
             {
                 if (sel.Item1 == _player.PlayingTimeCode) return;
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, playingTimeCode: sel.Item1);
-                else
+                if (GuardDisconnectedLive()) { _rebuilding = true; playingTimeCombo.SelectedItem = playingTimeOpts.First(x => x.Code == _player.PlayingTimeCode); _rebuilding = false; return; }
+                if (_state.LiveSession is not null)
+                {
+                    if (!_state.LiveSession.WritePlayerContract(_player, _state.Ledger, playingTimeCode: sel.Item1))
+                    {
+                        WarnLiveWriteFailed();
+                        _rebuilding = true; playingTimeCombo.SelectedItem = playingTimeOpts.First(x => x.Code == _player.PlayingTimeCode); _rebuilding = false;
+                        return;
+                    }
+                }
+                else if (_state.CanEditSandbox)
                 {
                     ushort oldPt = _player.PlayingTimeCode;
                     _player.PlayingTimeCode = sel.Item1;
                     RecordSandboxContract(ContractSynthKey(0x604), TransactionLedger.Int16Bytes((short)oldPt), TransactionLedger.Int16Bytes((short)sel.Item1),
                         $"{_player.DisplayName}: Playing Time", () => _player.PlayingTimeCode = oldPt, () => _player.PlayingTimeCode = sel.Item1);
                 }
+                else { _rebuilding = true; playingTimeCombo.SelectedItem = playingTimeOpts.First(x => x.Code == _player.PlayingTimeCode); _rebuilding = false; return; }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
@@ -2769,7 +2827,22 @@ public sealed class PlayerProfileEditorView : UserControl
             if (priceNud.Value is decimal d)
             {
                 int v = Math.Max(0, (int)d);
-                AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, askingPriceEur: v);
+                if (v == _player.AskingPriceEur) return;
+                if (GuardDisconnectedLive()) { _rebuilding = true; priceNud.Value = _player.AskingPriceEur; _rebuilding = false; return; }
+                if (_state.LiveSession is { } sess)
+                {
+                    if (!sess.WritePlayerStatus(_player, _state.Ledger, askingPriceEur: v))
+                    {
+                        WarnLiveWriteFailed();
+                        _rebuilding = true; priceNud.Value = _player.AskingPriceEur; _rebuilding = false;
+                        return;
+                    }
+                }
+                else if (_state.CanEditSandbox)
+                {
+                    AttributeStudioEngine.WriteStatus(_player, null, _state.Ledger, askingPriceEur: v);
+                }
+                else { _rebuilding = true; priceNud.Value = _player.AskingPriceEur; _rebuilding = false; return; }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
@@ -2868,13 +2941,13 @@ public sealed class PlayerProfileEditorView : UserControl
 
         void ApplyExpiryQuick(DateOnly next, string toastEn, string toastVi)
         {
-            if (next == _player.ContractExpiry) return;
+            if (next == _player.ContractExpiry || GuardDisconnectedLive()) return;
             if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, expiryDate: next))
             {
                 _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
                 return;
             }
-            if (_state.LiveSession is null)
+            if (_state.LiveSession is null && _state.CanEditSandbox)
             {
                 var oldExp = _player.ContractExpiry;
                 _player.ContractExpiry = next;
@@ -2904,13 +2977,13 @@ public sealed class PlayerProfileEditorView : UserControl
         halveWageBtn.Click += (_, _) =>
         {
             int nextWage = Math.Max(0, _player.WageWeeklyEur / 2);
-            if (nextWage == _player.WageWeeklyEur) return;
+            if (nextWage == _player.WageWeeklyEur || GuardDisconnectedLive()) return;
             if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: nextWage))
             {
                 _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
                 return;
             }
-            if (_state.LiveSession is null)
+            if (_state.LiveSession is null && _state.CanEditSandbox)
             {
                 int oldW = _player.WageWeeklyEur;
                 _player.WageWeeklyEur = nextWage;
@@ -2922,21 +2995,30 @@ public sealed class PlayerProfileEditorView : UserControl
             BuildUi();
         };
 
-        bool contractWritable = !_state.World.IsLiveProcess || _player.ContractAddress >= 0x10000;
+        bool contractWritable = !_state.IsDisconnectedLiveWorld && (!_state.World.IsLiveProcess || _player.ContractAddress >= 0x10000);
         if (!contractWritable)
         {
-            wageNud.IsEnabled = false;
-            squadNumNud.IsEnabled = false;
-            contractTypeCombo.IsEnabled = false;
-            playingTimeCombo.IsEnabled = false;
-            expYearNud.IsEnabled = false;
+            string tip = _state.IsDisconnectedLiveWorld
+                ? Loc.T("FM27 disconnected — reconnect before editing.", "Đã mất kết nối FM27 — kết nối lại trước khi sửa.")
+                : Loc.T("Read-only: player has no active contract RAM pointer in FM27.", "Chỉ đọc: cầu thủ này chưa có hợp đồng hợp lệ trên RAM FM27.");
+            wageNud.IsEnabled = false; ToolTip.SetTip(wageNud, tip);
+            squadNumNud.IsEnabled = false; ToolTip.SetTip(squadNumNud, tip);
+            contractTypeCombo.IsEnabled = false; ToolTip.SetTip(contractTypeCombo, tip);
+            playingTimeCombo.IsEnabled = false; ToolTip.SetTip(playingTimeCombo, tip);
+            expYearNud.IsEnabled = false; ToolTip.SetTip(expYearNud, tip);
             ext1YrBtn.IsEnabled = false;
             ext3YrBtn.IsEnabled = false;
             ext2035Btn.IsEnabled = false;
             halveWageBtn.IsEnabled = false;
         }
-        bool askingPriceWritable = !_state.World.IsLiveProcess || (_player.Address >= 0x10000 && (_state.LiveSession?.Abi.PlayerAskingPrice ?? 0) > 0);
-        if (!askingPriceWritable) priceNud.IsEnabled = false;
+        bool askingPriceWritable = !_state.IsDisconnectedLiveWorld && (!_state.World.IsLiveProcess || (_player.Address >= 0x10000 && (_state.LiveSession?.Abi.PlayerAskingPrice ?? 0) > 0));
+        if (!askingPriceWritable)
+        {
+            priceNud.IsEnabled = false;
+            ToolTip.SetTip(priceNud, _state.IsDisconnectedLiveWorld
+                ? Loc.T("FM27 disconnected — reconnect before editing.", "Đã mất kết nối FM27 — kết nối lại trước khi sửa.")
+                : Loc.T("Read-only: askingPrice offset is unmapped (0x0) in this FM27 profile.", "Chỉ đọc: chưa có offset giá rao bán (0x0) cho bản FM27 này."));
+        }
 
         // Contract Bonuses & Clauses list
         var clausesList = new StackPanel { Spacing = 6 };
@@ -2988,14 +3070,24 @@ public sealed class PlayerProfileEditorView : UserControl
                         {
                             int nextAmt = Math.Max(0, (int)d);
                             if (nextAmt == capturedClause.AmountEur) return;
-                            if (_state.LiveSession is not null) _state.LiveSession.WriteContractClauseAmount(_player, _state.Ledger, capturedClause, nextAmt);
-                            else
+                            if (GuardDisconnectedLive()) { _rebuilding = true; amtNud.Value = capturedClause.AmountEur; _rebuilding = false; return; }
+                            if (_state.LiveSession is not null)
+                            {
+                                if (!_state.LiveSession.WriteContractClauseAmount(_player, _state.Ledger, capturedClause, nextAmt))
+                                {
+                                    WarnLiveWriteFailed();
+                                    _rebuilding = true; amtNud.Value = capturedClause.AmountEur; _rebuilding = false;
+                                    return;
+                                }
+                            }
+                            else if (_state.CanEditSandbox)
                             {
                                 int oldAmt = capturedClause.AmountEur;
                                 capturedClause.AmountEur = nextAmt;
                                 RecordSandboxContract(ContractSynthKey(capturedClauseTag), TransactionLedger.Int32Bytes(oldAmt), TransactionLedger.Int32Bytes(nextAmt),
                                     $"{_player.DisplayName}: {cTitle} €{nextAmt:N0}", () => capturedClause.AmountEur = oldAmt, () => capturedClause.AmountEur = nextAmt);
                             }
+                            else { _rebuilding = true; amtNud.Value = capturedClause.AmountEur; _rebuilding = false; return; }
                             _state.NotifyLedgerMutated();
                             refreshStudioIndicators?.Invoke();
                         }
@@ -3088,51 +3180,59 @@ public sealed class PlayerProfileEditorView : UserControl
         };
 
         // Condition, Sharpness & Morale Card
-        var condNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.Condition, FormatString = "0", Width = 92, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var condNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.Condition, FormatString = "0", Width = 92, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = !_state.IsDisconnectedLiveWorld };
         condNud.ValueChanged += (_, _) =>
         {
             if (_rebuilding || !condNud.IsAttachedToVisualTree()) return;
             if (condNud.Value is decimal d)
             {
-                AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, condition: (short)d);
+                if (GuardDisconnectedLive()) { _rebuilding = true; condNud.Value = _player.Condition; _rebuilding = false; return; }
+                if (!AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, condition: (short)d) && _state.LiveSession is not null)
+                    WarnLiveWriteFailed();
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
         };
-        var sharpNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.MatchSharpness, FormatString = "0", Width = 92, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var sharpNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.MatchSharpness, FormatString = "0", Width = 92, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = !_state.IsDisconnectedLiveWorld };
         sharpNud.ValueChanged += (_, _) =>
         {
             if (_rebuilding || !sharpNud.IsAttachedToVisualTree()) return;
             if (sharpNud.Value is decimal d)
             {
-                AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, sharpness: (short)d);
+                if (GuardDisconnectedLive()) { _rebuilding = true; sharpNud.Value = _player.MatchSharpness; _rebuilding = false; return; }
+                if (!AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, sharpness: (short)d) && _state.LiveSession is not null)
+                    WarnLiveWriteFailed();
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
         };
-        var moraleNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = _player.Morale, FormatString = "0", Width = 64, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var moraleNud = new NumericUpDown { Minimum = 1, Maximum = 20, Value = _player.Morale, FormatString = "0", Width = 64, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = !_state.IsDisconnectedLiveWorld };
         moraleNud.ValueChanged += (_, _) =>
         {
             if (_rebuilding || !moraleNud.IsAttachedToVisualTree()) return;
             if (moraleNud.Value is decimal d)
             {
-                AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, morale: (byte)d);
+                if (GuardDisconnectedLive()) { _rebuilding = true; moraleNud.Value = _player.Morale; _rebuilding = false; return; }
+                if (!AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, morale: (byte)d) && _state.LiveSession is not null)
+                    WarnLiveWriteFailed();
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
         };
 
-        var bioQuickFitBtn = new Button { Content = Loc.T("100% Condition & Sharpness", "100% Thể lực & Cảm giác"), Classes = { "chip" }, Height = 26 };
+        var bioQuickFitBtn = new Button { Content = Loc.T("100% Condition & Sharpness", "100% Thể lực & Cảm giác"), Classes = { "chip" }, Height = 26, IsEnabled = !_state.IsDisconnectedLiveWorld };
         bioQuickFitBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, condition: 10000, sharpness: 10000);
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Condition & Match Sharpness maximized.", "Đã đưa thể lực & cảm giác bóng lên 100%."));
             BuildUi();
         };
-        var bioMaxMoraleBtn = new Button { Content = Loc.T("Max Morale (20)", "Tinh thần tối đa (20)"), Classes = { "chip" }, Height = 26 };
+        var bioMaxMoraleBtn = new Button { Content = Loc.T("Max Morale (20)", "Tinh thần tối đa (20)"), Classes = { "chip" }, Height = 26, IsEnabled = !_state.IsDisconnectedLiveWorld };
         bioMaxMoraleBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, morale: 20);
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Morale set to 20/20.", "Đã đặt tinh thần tối đa 20/20."));
@@ -3141,13 +3241,14 @@ public sealed class PlayerProfileEditorView : UserControl
         var bioHalvePriceBtn = new Button { Content = Loc.T("Halve Asking Price (-50%)", "Giảm 50% giá chuyển nhượng"), Classes = { "chip" }, Height = 26, IsEnabled = askingPriceWritable };
         bioHalvePriceBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             int nextPrice = Math.Max(0, _player.AskingPriceEur / 2);
             if (_state.LiveSession is { } sess && !sess.WritePlayerStatus(_player, _state.Ledger, askingPriceEur: nextPrice))
             {
                 _state.NotifyToast(Loc.T("Asking price offset is unmapped in this FM27 build.", "Offset giá bán chưa ánh xạ cho bản FM27 này."), isWarning: true);
                 return;
             }
-            if (_state.LiveSession is null) AttributeStudioEngine.WriteStatus(_player, null, _state.Ledger, askingPriceEur: nextPrice);
+            if (_state.LiveSession is null && _state.CanEditSandbox) AttributeStudioEngine.WriteStatus(_player, null, _state.Ledger, askingPriceEur: nextPrice);
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Asking price halved.", "Đã giảm 50% giá bán cầu thủ."));
             BuildUi();

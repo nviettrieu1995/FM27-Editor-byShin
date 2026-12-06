@@ -8,7 +8,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#quick-start--build)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#quick-start--build)
 [![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#step-by-step-visual-screen-guide)
-[![Tests](https://img.shields.io/badge/Tests-70%20Passing-22C55E.svg)](#quick-start--build)
+[![Tests](https://img.shields.io/badge/Tests-72%20Passing-22C55E.svg)](#quick-start--build)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 

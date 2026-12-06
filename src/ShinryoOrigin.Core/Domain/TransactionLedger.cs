@@ -44,6 +44,8 @@ public sealed class TransactionLedger
 
     public int PendingCount { get { lock (_gate) return _pending.Count; } }
     public int LastFailedCommitCount { get; private set; }
+    public int LastCommittedRamCount { get; private set; }
+    public int LastCommittedSandboxCount { get; private set; }
     public bool CanUndo { get { lock (_gate) return _undoStack.Count > 0; } }
     public bool CanRedo { get { lock (_gate) return _redoStack.Count > 0; } }
     public string? PeekUndoSummary { get { lock (_gate) return _undoStack.Count > 0 ? _undoStack.Peek().Summary : null; } }
@@ -173,6 +175,8 @@ public sealed class TransactionLedger
         }
 
         int applied = 0;
+        int ramApplied = 0;
+        int sandboxApplied = 0;
         var failed = new List<MemoryPatch>();
         var succeeded = new List<MemoryPatch>(snapshot.Length);
 
@@ -181,18 +185,25 @@ public sealed class TransactionLedger
             if (!p.IsRamBacked)
             {
                 applied++;
+                sandboxApplied++;
                 succeeded.Add(p);
                 continue;
             }
-            if (liveChannel is not null && p.Address >= 0x10000 && ValidateGuard(liveChannel, p.Guard) && liveChannel.TryWriteBytes(p.Address, p.After))
+            if (liveChannel is not null
+                && p.Address >= 0x10000
+                && ValidateGuard(liveChannel, p.Guard)
+                && liveChannel.TryWriteBytes(p.Address, p.After))
             {
-                applied++;
-                succeeded.Add(p);
+                byte[] readBack = new byte[p.After.Length];
+                if (liveChannel.TryReadBytes(p.Address, readBack) && readBack.AsSpan().SequenceEqual(p.After))
+                {
+                    applied++;
+                    ramApplied++;
+                    succeeded.Add(p);
+                    continue;
+                }
             }
-            else
-            {
-                failed.Add(p);
-            }
+            failed.Add(p);
         }
 
         lock (_gate)
@@ -203,6 +214,8 @@ public sealed class TransactionLedger
                 _committedPatches.Add(s);
             }
             LastFailedCommitCount = failed.Count;
+            LastCommittedRamCount = ramApplied;
+            LastCommittedSandboxCount = sandboxApplied;
         }
         NotifyChanged();
         return applied;
@@ -302,6 +315,8 @@ public sealed class TransactionLedger
             _undoStack.Clear();
             _redoStack.Clear();
             LastFailedCommitCount = 0;
+            LastCommittedRamCount = 0;
+            LastCommittedSandboxCount = 0;
         }
         NotifyChanged();
     }

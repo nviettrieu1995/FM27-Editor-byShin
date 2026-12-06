@@ -1955,6 +1955,57 @@ public class DesktopUiTests
         Assert.Equal(11, rects.Count);
     }
 
+    [Fact]
+    public void DisconnectedLiveWorldBlocksFakeSandboxCommitAndReportsHonestStatus()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            const ulong modBase = 0x1_4000_0000UL;
+            using var ram = new SyntheticMemoryChannel(modBase, 0x1000, 0x11223344u);
+            var catalog = Fm27BuildCatalog.LoadDefault();
+            var profile = catalog.LatestSteamOrDefault()
+                ?? new Fm27BuildProfile("test", "Steam", "fm.exe", 0, 0, 0, 0, 0, 0, 0, Array.Empty<uint>(), 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            var session = new Fm27LiveSession(ram, catalog, profile);
+
+            var liveWorld = new WorldSnapshot { SourceLabel = "Live Test", IsLiveProcess = true };
+            var livePlayer = new PlayerEntity { Id = 101, Address = 0x5100_0000UL, FirstName = "Live", LastName = "Player", Ca = 150, Pa = 175 };
+            liveWorld.Players.Add(livePlayer);
+
+            using var ws = new WorkspaceState(liveWorld);
+            ws.ApplyLiveWorld(session, liveWorld);
+            Assert.False(ws.IsSandboxMode);
+            Assert.False(ws.IsDisconnectedLiveWorld);
+
+            // Empty live commit must not falsely report edits saved to game
+            var emptyRes = ws.CommitPendingEditsWithMessage(isVi: true);
+            Assert.Equal(0, emptyRes.RamCommitted);
+            Assert.Contains("Không có thay đổi", emptyRes.Message);
+
+            // Detaching live session enters read-only disconnected state and refuses fake Sandbox writes
+            ws.DetachDeadLiveSession();
+            Assert.True(ws.IsDisconnectedLiveWorld);
+            Assert.False(ws.CanEditSandbox);
+            Assert.False(AttributeStudioEngine.WriteAbilities(livePlayer, 190, 195, ws.LiveSession, ws.Ledger));
+            Assert.Equal(0, ws.Ledger.PendingCount);
+
+            var disRes = ws.CommitPendingEditsWithMessage(isVi: true);
+            Assert.True(disRes.DisconnectedLive);
+            Assert.True(disRes.IsWarning);
+            Assert.Contains("mất kết nối", disRes.Message);
+
+            // Explicit Sandbox world enters Sandbox mode cleanly and distinguishes Demo saves
+            ws.ApplyLiveWorld(null, SandboxWorldGenerator.Create());
+            Assert.False(ws.IsDisconnectedLiveWorld);
+            Assert.True(ws.IsSandboxMode);
+            Assert.True(ws.CanEditSandbox);
+            Assert.True(AttributeStudioEngine.WriteAbilities(ws.World.Players[0], 190, 195, ws.LiveSession, ws.Ledger));
+            var sbxRes = ws.CommitPendingEditsWithMessage(isVi: true);
+            Assert.Equal(0, sbxRes.RamCommitted);
+            Assert.True(sbxRes.SandboxCommitted > 0);
+            Assert.Contains("Sandbox", sbxRes.Message);
+        });
+    }
+
     static void SavePng(Window win, string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
