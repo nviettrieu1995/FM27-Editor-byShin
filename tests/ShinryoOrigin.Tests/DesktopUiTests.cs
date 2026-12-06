@@ -1800,7 +1800,8 @@ public class DesktopUiTests
                 var enBtn = shellEn.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagEnBtn");
                 Assert.NotNull(viBtn);
                 Assert.NotNull(enBtn);
-                Assert.Contains(shellEn.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Choose Your Language"));
+                Assert.Contains(shellEn.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "") == "Tiếng Việt");
+                Assert.Contains(shellEn.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "") == "English");
                 Assert.DoesNotContain(shellEn.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("FIRST-TIME SETUP") || (t.Text ?? "").Contains("HƯỚNG DẪN LẦN ĐẦU"));
 
                 if (Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_CAPTURE_LANG_PICKER") == "1")

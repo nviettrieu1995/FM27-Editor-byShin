@@ -1144,51 +1144,34 @@ public sealed class MainShellWindow : Window
                 string name,
                 Control flag,
                 string title,
-                string subtitle,
-                string badgeText,
                 ISolidColorBrush accent,
                 UiLanguage lang)
             {
-                var cardContent = new StackPanel
-                {
-                    Spacing = 12,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Children =
-                    {
-                        flag,
-                        new TextBlock
-                        {
-                            Text = title,
-                            FontSize = 17,
-                            FontWeight = FontWeight.Bold,
-                            Foreground = OriginTheme.TextPrimary,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                        },
-                        new TextBlock
-                        {
-                            Text = subtitle,
-                            FontSize = 12,
-                            Foreground = OriginTheme.TextSecondary,
-                            TextAlignment = TextAlignment.Center,
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                        new Border
-                        {
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            Child = OriginTheme.Pill(badgeText, accent, 10.5),
-                        },
-                    },
-                };
-
                 var btn = new Button
                 {
                     Name = name,
-                    Content = cardContent,
+                    Content = new StackPanel
+                    {
+                        Spacing = 14,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children =
+                        {
+                            flag,
+                            new TextBlock
+                            {
+                                Text = title,
+                                FontSize = 16,
+                                FontWeight = FontWeight.Bold,
+                                Foreground = OriginTheme.TextPrimary,
+                                HorizontalAlignment = HorizontalAlignment.Center,
+                            },
+                        },
+                    },
                     Background = OriginTheme.CardElevatedBg,
                     BorderBrush = OriginTheme.BorderSubtle,
                     BorderThickness = new Thickness(1.5),
                     CornerRadius = new CornerRadius(14),
-                    Padding = new Thickness(18, 20),
+                    Padding = new Thickness(20, 20),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Stretch,
@@ -1210,16 +1193,12 @@ public sealed class MainShellWindow : Window
                         name: "LangFlagViBtn",
                         flag: FlagBadgeControl.CreateVietnamFlag(180, 120),
                         title: "Tiếng Việt",
-                        subtitle: "Việt Nam · Giao diện & hướng dẫn tiếng Việt",
-                        badgeText: "VIỆT NAM · VI",
                         accent: OriginTheme.AccentAmber,
                         lang: UiLanguage.Vietnamese),
                     SetCol(BuildFlagCard(
                         name: "LangFlagEnBtn",
                         flag: FlagBadgeControl.CreateUsaFlag(180, 120),
-                        title: "English (US)",
-                        subtitle: "United States · Full English UI & guide",
-                        badgeText: "UNITED STATES · EN",
+                        title: "English",
                         accent: OriginTheme.AccentCyan,
                         lang: UiLanguage.English), 1),
                 },
@@ -1228,61 +1207,16 @@ public sealed class MainShellWindow : Window
             var pickerPanel = new Border
             {
                 Background = OriginTheme.CanvasBg,
-                BorderBrush = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.50),
+                BorderBrush = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.45),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(16),
-                Padding = new Thickness(28, 26),
-                MaxWidth = 660,
+                Padding = new Thickness(24),
+                MaxWidth = 520,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(24),
                 BoxShadow = OriginTheme.CardShadow(),
-                Child = new StackPanel
-                {
-                    Spacing = 16,
-                    Children =
-                    {
-                        new StackPanel
-                        {
-                            Orientation = Orientation.Horizontal,
-                            Spacing = 8,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            Children =
-                            {
-                                OriginTheme.Pill("WELCOME · CHÀO MỪNG", OriginTheme.AccentCyan, 10.5),
-                                OriginTheme.Pill("v3.9.6", OriginTheme.TextMuted, 10.5),
-                            },
-                        },
-                        new TextBlock
-                        {
-                            Text = "Choose Your Language  ·  Chọn ngôn ngữ",
-                            FontSize = 20,
-                            FontWeight = FontWeight.Bold,
-                            Foreground = OriginTheme.TextPrimary,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            TextAlignment = TextAlignment.Center,
-                        },
-                        new TextBlock
-                        {
-                            Text = "First-time setup — pick a flag to launch in Vietnamese or English.\nLựa chọn lần đầu mở ứng dụng — bấm vào lá cờ để chọn ngôn ngữ hiển thị.",
-                            FontSize = 12.5,
-                            Foreground = OriginTheme.TextSecondary,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            TextAlignment = TextAlignment.Center,
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                        flagGrid,
-                        new TextBlock
-                        {
-                            Text = "You can switch languages anytime via the VI / EN toggle in the bottom-right footer.",
-                            FontSize = 11.5,
-                            Foreground = OriginTheme.TextMuted,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            TextAlignment = TextAlignment.Center,
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                    },
-                },
+                Child = flagGrid,
             };
 
             _onboardingOverlay.Background = new SolidColorBrush(OriginTheme.IsDark ? Color.FromArgb(224, 6, 8, 12) : Color.FromArgb(190, 15, 23, 42));
