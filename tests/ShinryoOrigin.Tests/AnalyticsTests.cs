@@ -387,5 +387,27 @@ public class AnalyticsTests
         Assert.Equal(TraitFitLevel.Conflict, parkRecs.First(r => r.Trait == TraitFlag.GetsForwardWheneverPossible).Fit);
         var gegRecs = TraitFitEngine.EvaluateAllTraits(fb, PositionSlot.WingBackRight, wbS, TacticalPresetKind.Gegenpress, TeamMentality.Attacking);
         Assert.Equal(TraitFitLevel.Synergistic, gegRecs.First(r => r.Trait == TraitFlag.GetsForwardWheneverPossible).Fit);
+
+        // 4. Cardon QA fixes: pre-existing Conflict does not set DemotedByAttributes; Outfield skips GK Throwing penalty; partial foot (0,18) ignored; Vietnamese "Khéo léo" typo fixed
+        var cbWeakLongShots = new PlayerEntity { Id = 505, FirstName = "Defender", LastName = "Zero" };
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) cbWeakLongShots.SetAttr(a, 14);
+        cbWeakLongShots.SetAttr(Attr.LongShots, 5);
+        cbWeakLongShots.SetAttr(Attr.Agility, 8);
+        cbWeakLongShots.SetAttr(Attr.Throwing, 2);
+        cbWeakLongShots.SetAttr(Attr.LeftFoot, 0);
+        cbWeakLongShots.SetAttr(Attr.RightFoot, 18);
+        var cdD = RoleCatalog.Find("CD_D")!;
+        var cbRecs = TraitFitEngine.EvaluateAllTraits(cbWeakLongShots, PositionSlot.DefenderCentral, cdD, TacticalPresetKind.Balanced);
+        Assert.False(cbRecs.First(r => r.Trait == TraitFlag.ShootsFromDistance).DemotedByAttributes);
+        var gkThrowOnCb = cbRecs.First(r => r.Trait == TraitFlag.UsesLongThrowToStartCounterAttacks);
+        Assert.Equal(TraitFitLevel.Conflict, gkThrowOnCb.Fit);
+        Assert.Null(gkThrowOnCb.AttrNoteEn);
+        var stWeakAgility = new PlayerEntity { Id = 506, FirstName = "Stiff", LastName = "Striker" };
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs) stWeakAgility.SetAttr(a, 14);
+        stWeakAgility.SetAttr(Attr.Agility, 8);
+        var afA = RoleCatalog.Find("AF_A")!;
+        var stRecs = TraitFitEngine.EvaluateAllTraits(stWeakAgility, PositionSlot.Striker, afA, TacticalPresetKind.Balanced);
+        Assert.Contains("Khéo léo", stRecs.First(r => r.Trait == TraitFlag.AttemptsOverheadKicks).AttrNoteVi ?? "");
+        Assert.Null(cbRecs.First(r => r.Trait == TraitFlag.AvoidsUsingWeakerFoot).AttrNoteEn); // partial foot 0/18 ignored
     }
 }

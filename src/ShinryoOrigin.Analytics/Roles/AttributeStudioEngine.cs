@@ -131,11 +131,8 @@ public static class AttributeStudioEngine
         byte oldVal = (byte)p.GetAttr(attr);
         if (oldVal == clamped) return false;
 
-        if (live is not null)
-        {
-            if (live.WritePlayerField(p, ledger, attr, clamped))
-                return true;
-        }
+        if (live is not null && p.Address >= 0x10000)
+            return live.WritePlayerField(p, ledger, attr, clamped);
 
         p.SetAttr(attr, clamped);
         ledger.Record(
@@ -155,11 +152,8 @@ public static class AttributeStudioEngine
         byte oldVal = p.Personality[(int)pt];
         if (oldVal == clamped) return false;
 
-        if (live is not null)
-        {
-            if (live.WritePlayerPersonality(p, ledger, pt, clamped))
-                return true;
-        }
+        if (live is not null && p.Address >= 0x10000)
+            return live.WritePlayerPersonality(p, ledger, pt, clamped);
 
         p.Personality[(int)pt] = clamped;
         ledger.Record(
@@ -178,11 +172,8 @@ public static class AttributeStudioEngine
         TraitFlag oldTraits = p.Traits;
         if (nextTraits == oldTraits) return false;
 
-        if (live is not null)
-        {
-            if (live.WritePlayerTraits(p, ledger, nextTraits))
-                return true;
-        }
+        if (live is not null && (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000))
+            return live.WritePlayerTraits(p, ledger, nextTraits);
 
         p.Traits = nextTraits;
         ledger.Record(
@@ -204,10 +195,17 @@ public static class AttributeStudioEngine
         short pa = Math.Clamp(newPa, (short)1, (short)200);
         if (ca == oldCa && pa == oldPa) return false;
 
-        if (live is not null)
+        if (live is not null && p.Address >= 0x10000)
         {
-            if (live.WritePlayerAbilities(p, ledger, ca, pa))
-                return true;
+            ledger.BeginBatch();
+            try
+            {
+                return live.WritePlayerAbilities(p, ledger, ca, pa);
+            }
+            finally
+            {
+                ledger.EndBatch();
+            }
         }
 
         ledger.BeginBatch();
@@ -251,8 +249,8 @@ public static class AttributeStudioEngine
         byte oldVal = p.Positions[(int)slot];
         if (oldVal == clamped) return false;
 
-        if (live is not null && live.WritePlayerPosition(p, ledger, slot, clamped))
-            return true;
+        if (live is not null && p.Address >= 0x10000)
+            return live.WritePlayerPosition(p, ledger, slot, clamped);
 
         p.Positions[(int)slot] = clamped;
         ledger.Record(
@@ -491,6 +489,7 @@ public static class AttributeStudioEngine
 
                 foreach (Attr a in keyAttrs)
                 {
+                    if (options.Personality && a == Attr.Determination) continue;
                     byte nextVal = (byte)Math.Clamp((int)Math.Round(source.GetAttr(a) * scale), 1, 20);
                     if (WriteAttr(target, a, nextVal, live, ledger))
                         attrsChanged++;

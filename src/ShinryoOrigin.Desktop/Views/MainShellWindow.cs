@@ -306,7 +306,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.9.3", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.9.4", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -889,7 +889,7 @@ public sealed class MainShellWindow : Window
                 RefreshAfterLedgerMutation();
             };
 
-            string addrTag = captured.Address >= 0x10000 ? $"0x{captured.Address:X}" : "SIM";
+            string addrTag = captured.IsRamBacked && captured.Address >= 0x10000 ? $"0x{captured.Address:X}" : "SIM";
             var row = new Border
             {
                 Background = OriginTheme.SurfaceBg,
@@ -1394,14 +1394,23 @@ public sealed class MainShellWindow : Window
                 return;
             }
 
+            bool wasInWorkspace = _hasEnteredWorkspace;
             State.ApplyLiveWorld(session, world);
             _onboardingPausedForLiveTools = false;
             if (!_firstTimeOnboardingActive)
             {
                 _hasEnteredWorkspace = true;
-                _activeSectionIdx = 0;
+                if (!wasInWorkspace)
+                    _activeSectionIdx = 0;
             }
-            SelectSection(_activeSectionIdx);
+            if (_activePlayerId is { } activePid && _playerTabs.ContainsKey(activePid))
+            {
+                UpdateSidebarHighlight();
+            }
+            else
+            {
+                SelectSection(_activeSectionIdx);
+            }
             RefreshStatusBar();
             State.NotifyToast(Loc.T(
                 $"Loaded live FM27: {world.Players.Count:N0} players · {world.Clubs.Count:N0} clubs.",
@@ -1501,7 +1510,10 @@ public sealed class MainShellWindow : Window
             if (_playerTabs.TryGetValue(activePid, out var activeEntry))
                 _sectionHost.Content = activeEntry.View;
             else
+            {
                 _activePlayerId = null;
+                SelectSection(_activeSectionIdx);
+            }
         }
         RebuildPlayerTabStrip();
     }
@@ -1514,6 +1526,10 @@ public sealed class MainShellWindow : Window
             var tabBtn = new Button { Height = 28 };
             entry = (tabBtn, view);
             _playerTabs[player.Id] = entry;
+        }
+        else
+        {
+            entry.View.RefreshFromEntity();
         }
         _activePlayerId = player.Id;
         _sectionHost.Content = entry.View;
@@ -1620,6 +1636,7 @@ public sealed class MainShellWindow : Window
             };
             openBtn.Click += (_, _) =>
             {
+                view.RefreshFromEntity();
                 _activePlayerId = pid;
                 _sectionHost.Content = view;
                 UpdateSidebarHighlight();
@@ -1695,8 +1712,7 @@ public sealed class MainShellWindow : Window
             if (entry.Player is { } p) OpenPlayerProfile(p);
             else if (entry.Club is { } c)
             {
-                State.SelectedClubId = c.Id;
-                State.NotifyTacticsChanged();
+                State.SetTargetClub(c.Id);
                 SelectSection(1);
             }
             dlg.Close();
@@ -1736,7 +1752,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.3", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.4", new StackPanel
         {
             Spacing = 6,
             Children =

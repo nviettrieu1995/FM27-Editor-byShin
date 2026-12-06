@@ -177,6 +177,8 @@ public sealed class PlayersBrowserView : UserControl
             }
             int param = action == MassEditActionKind.SetPotentialAbility ? 195 : 2;
             int count = MassEditEngine.ApplyBatch(targets, action, param, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             ApplyFilter();
             _state.NotifyToast(Loc.T($"Applied mass edit to {count} player(s).", $"Đã áp dụng lên {count} cầu thủ."));
         };
@@ -312,6 +314,7 @@ public sealed class PlayersBrowserView : UserControl
 
     void ApplyFilter()
     {
+        int? prevSelectedPid = (_grid.SelectedItem as PlayerRowVm)?.Player.Id;
         string? club = _clubFilter.SelectedIndex > 0 ? _clubFilter.SelectedItem as string : null;
         PositionSlot? pos = _posFilter.SelectedItem is PositionSlot ps ? ps : null;
         _filtered = QueryParser.Filter(_state.World.Players, _queryBox.Text, _state.World.GameDate, pos, club)
@@ -347,9 +350,12 @@ public sealed class PlayersBrowserView : UserControl
                 ? Loc.T($"{rows.Length} / {_filtered.Count:N0} players", $"Hiện {rows.Length} / {_filtered.Count:N0} cầu thủ")
                 : Loc.T($"{_filtered.Count:N0} players", $"{_filtered.Count:N0} cầu thủ");
         }
-        if (_filtered.Count > 0)
-            _grid.SelectedIndex = 0;
-        UpdateSpotlight(_filtered.FirstOrDefault());
+        int selIdx = prevSelectedPid is { } targetPid
+            ? Array.FindIndex(rows, r => r.Player.Id == targetPid)
+            : -1;
+        if (rows.Length > 0)
+            _grid.SelectedIndex = selIdx >= 0 ? selIdx : 0;
+        UpdateSpotlight(selIdx >= 0 ? rows[selIdx].Player : _filtered.FirstOrDefault());
     }
 
     void UpdateSpotlight(PlayerEntity? player)
@@ -440,6 +446,8 @@ public sealed class PlayerProfileEditorView : UserControl
     TacticalPresetKind? _traitTargetPreset;
     TeamMentality? _traitTargetMentality;
     bool _traitContextCustomized;
+    bool _neutralTraitsExpanded;
+    bool _conflictTraitsExpanded;
     Action? _syncAndRefreshTraits;
     string _traitFitFilter = "all";
     int _traitCategoryIndex;
@@ -487,6 +495,7 @@ public sealed class PlayerProfileEditorView : UserControl
         healBtn.Click += (_, _) =>
         {
             MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             BuildUi();
             _statusLabel.Text = Loc.T("Player condition & sharpness set to 100%.", "Đã hồi 100% thể lực & cảm giác bóng.");
@@ -510,6 +519,7 @@ public sealed class PlayerProfileEditorView : UserControl
             if (dlg.AppliedResult is { } res)
             {
                 _state.NotifyTacticsChanged();
+                _state.NotifyLedgerMutated();
                 BuildUi();
                 _statusLabel.Text = Loc.T(
                     $"Applied Wonderkid Tier {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.",
@@ -837,6 +847,7 @@ public sealed class PlayerProfileEditorView : UserControl
                         }
                         if (captured is Attr.Determination or Attr.Leadership)
                             refreshPersonalityUi?.Invoke();
+                        _state.NotifyTacticsChanged();
                         _state.NotifyLedgerMutated();
                         refreshStudioIndicators?.Invoke();
                     }
@@ -1177,6 +1188,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (_rebuilding || !cb.IsAttachedToVisualTree()) return;
                 TraitFlag next = cb.IsChecked == true ? (_player.Traits | capturedTrait) : (_player.Traits & ~capturedTrait);
                 AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+                _state.NotifyTacticsChanged();
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
                 RenderTraitWorkbench();
@@ -1418,6 +1430,7 @@ public sealed class PlayerProfileEditorView : UserControl
                     {
                         TraitFlag next = _player.Traits & ~capTf;
                         AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+                        _state.NotifyTacticsChanged();
                         _state.NotifyLedgerMutated();
                         refreshStudioIndicators?.Invoke();
                         RenderTraitWorkbench();
@@ -1490,9 +1503,9 @@ public sealed class PlayerProfileEditorView : UserControl
 
                 if (neuList.Length > 0)
                 {
-                    traitsClustersHost.Children.Add(new Expander
+                    var neuExp = new Expander
                     {
-                        IsExpanded = false,
+                        IsExpanded = _neutralTraitsExpanded,
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         Header = new TextBlock
                         {
@@ -1506,14 +1519,20 @@ public sealed class PlayerProfileEditorView : UserControl
                             Padding = new Thickness(0, 8, 0, 0),
                             Child = BuildCardGrid(neuList, r => BuildTraitCard(r, showFitBadge: false)),
                         },
-                    });
+                    };
+                    neuExp.PropertyChanged += (_, ev) =>
+                    {
+                        if (ev.Property == Expander.IsExpandedProperty)
+                            _neutralTraitsExpanded = neuExp.IsExpanded;
+                    };
+                    traitsClustersHost.Children.Add(neuExp);
                 }
 
                 if (conList.Length > 0)
                 {
-                    traitsClustersHost.Children.Add(new Expander
+                    var conExp = new Expander
                     {
-                        IsExpanded = false,
+                        IsExpanded = _conflictTraitsExpanded,
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         Header = new TextBlock
                         {
@@ -1527,7 +1546,13 @@ public sealed class PlayerProfileEditorView : UserControl
                             Padding = new Thickness(0, 8, 0, 0),
                             Child = BuildCardGrid(conList, r => BuildTraitCard(r, showFitBadge: false)),
                         },
-                    });
+                    };
+                    conExp.PropertyChanged += (_, ev) =>
+                    {
+                        if (ev.Property == Expander.IsExpandedProperty)
+                            _conflictTraitsExpanded = conExp.IsExpanded;
+                    };
+                    traitsClustersHost.Children.Add(conExp);
                 }
             }
             else
@@ -1629,6 +1654,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (added >= 4) break;
             }
             AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
             RenderTraitWorkbench();
@@ -1647,6 +1673,7 @@ public sealed class PlayerProfileEditorView : UserControl
                 removed++;
             }
             AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
             RenderTraitWorkbench();
@@ -1656,6 +1683,7 @@ public sealed class PlayerProfileEditorView : UserControl
         clearTraitsBtn.Click += (_, _) =>
         {
             AttributeStudioEngine.WriteTraits(_player, TraitFlag.None, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
             RenderTraitWorkbench();
@@ -1686,6 +1714,10 @@ public sealed class PlayerProfileEditorView : UserControl
                 {
                     updatingTraitSelectors = false;
                 }
+            }
+            else
+            {
+                RebuildRoleDropdown(_traitTargetSlot ?? defaultTraitSlot);
             }
             RenderTraitWorkbench();
         };
@@ -1762,6 +1794,7 @@ public sealed class PlayerProfileEditorView : UserControl
             short ca = (short)(caBox.Value ?? _player.Ca);
             short pa = (short)(paBox.Value ?? _player.Pa);
             AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
         };
@@ -1771,6 +1804,7 @@ public sealed class PlayerProfileEditorView : UserControl
             short ca = (short)(caBox.Value ?? _player.Ca);
             short pa = (short)(paBox.Value ?? _player.Pa);
             AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
         };
@@ -1920,6 +1954,7 @@ public sealed class PlayerProfileEditorView : UserControl
             {
                 byte clamped = Math.Clamp(v, (byte)1, (byte)20);
                 AttributeStudioEngine.WritePosition(_player, slot, clamped, _state.LiveSession, _state.Ledger);
+                _state.NotifyTacticsChanged();
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
                 ApplyVisual(clamped);
@@ -2590,6 +2625,11 @@ public sealed class PlayerProfileEditorView : UserControl
         Grid.SetColumn(bannerWageStack, 2);
         ((Grid)contractBanner.Child).Children.Add(bannerWageStack);
 
+        void RecordSandboxContract(ulong key, byte[] before, byte[] after, string summary, Action onUndo, Action onRedo) =>
+            _state.Ledger.Record(key, before, after, summary, onUndo: onUndo, onRedo: onRedo, isRamBacked: false);
+
+        ulong ContractSynthKey(uint tag) => ((ulong)(uint)_player.Id << 16) | tag;
+
         var wageNud = new NumericUpDown
         {
             Minimum = 0, Maximum = 5_000_000, Increment = 5000, Value = _player.WageWeeklyEur, FormatString = "N0",
@@ -2601,8 +2641,15 @@ public sealed class PlayerProfileEditorView : UserControl
             if (wageNud.Value is decimal d)
             {
                 int v = Math.Max(0, (int)d);
+                if (v == _player.WageWeeklyEur) return;
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: v);
-                else _player.WageWeeklyEur = v;
+                else
+                {
+                    int oldW = _player.WageWeeklyEur;
+                    _player.WageWeeklyEur = v;
+                    RecordSandboxContract(ContractSynthKey(0x601), TransactionLedger.Int32Bytes(oldW), TransactionLedger.Int32Bytes(v),
+                        $"{_player.DisplayName}: Wage €{v:N0}", () => _player.WageWeeklyEur = oldW, () => _player.WageWeeklyEur = v);
+                }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
                 RefreshContractSummaryBanner();
@@ -2620,8 +2667,15 @@ public sealed class PlayerProfileEditorView : UserControl
             if (squadNumNud.Value is decimal d)
             {
                 byte v = (byte)Math.Clamp((int)d, 0, 99);
+                if (v == _player.SquadNumber) return;
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, squadNumber: v);
-                else _player.SquadNumber = v;
+                else
+                {
+                    byte oldN = _player.SquadNumber;
+                    _player.SquadNumber = v;
+                    RecordSandboxContract(ContractSynthKey(0x602), [oldN], [v],
+                        $"{_player.DisplayName}: Squad #{v}", () => _player.SquadNumber = oldN, () => _player.SquadNumber = v);
+                }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
                 RefreshContractSummaryBanner();
@@ -2645,8 +2699,15 @@ public sealed class PlayerProfileEditorView : UserControl
             if (_rebuilding || !contractTypeCombo.IsAttachedToVisualTree()) return;
             if (contractTypeCombo.SelectedItem is ValueTuple<byte, string, string> sel)
             {
+                if (sel.Item1 == _player.ContractTypeCode) return;
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, contractTypeCode: sel.Item1);
-                else _player.ContractTypeCode = sel.Item1;
+                else
+                {
+                    byte oldT = _player.ContractTypeCode;
+                    _player.ContractTypeCode = sel.Item1;
+                    RecordSandboxContract(ContractSynthKey(0x603), [oldT], [sel.Item1],
+                        $"{_player.DisplayName}: Contract Type", () => _player.ContractTypeCode = oldT, () => _player.ContractTypeCode = sel.Item1);
+                }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
@@ -2669,8 +2730,15 @@ public sealed class PlayerProfileEditorView : UserControl
             if (_rebuilding || !playingTimeCombo.IsAttachedToVisualTree()) return;
             if (playingTimeCombo.SelectedItem is ValueTuple<ushort, string, string> sel)
             {
+                if (sel.Item1 == _player.PlayingTimeCode) return;
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, playingTimeCode: sel.Item1);
-                else _player.PlayingTimeCode = sel.Item1;
+                else
+                {
+                    ushort oldPt = _player.PlayingTimeCode;
+                    _player.PlayingTimeCode = sel.Item1;
+                    RecordSandboxContract(ContractSynthKey(0x604), TransactionLedger.Int16Bytes((short)oldPt), TransactionLedger.Int16Bytes((short)sel.Item1),
+                        $"{_player.DisplayName}: Playing Time", () => _player.PlayingTimeCode = oldPt, () => _player.PlayingTimeCode = sel.Item1);
+                }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
             }
@@ -2717,8 +2785,15 @@ public sealed class PlayerProfileEditorView : UserControl
                 int yr = Math.Clamp((int)d, 2025, 2099);
                 int day = Math.Min(_player.ContractExpiry.Day, DateTime.DaysInMonth(yr, _player.ContractExpiry.Month));
                 var nextExp = new DateOnly(yr, _player.ContractExpiry.Month, day);
+                if (nextExp == _player.ContractExpiry) return;
                 if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: nextExp);
-                else _player.ContractExpiry = nextExp;
+                else
+                {
+                    var oldExp = _player.ContractExpiry;
+                    _player.ContractExpiry = nextExp;
+                    RecordSandboxContract(ContractSynthKey(0x605), TransactionLedger.UInt32Bytes((uint)oldExp.DayNumber), TransactionLedger.UInt32Bytes((uint)nextExp.DayNumber),
+                        $"{_player.DisplayName}: Expiry {nextExp:dd/MM/yyyy}", () => _player.ContractExpiry = oldExp, () => _player.ContractExpiry = nextExp);
+                }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
                 RefreshContractSummaryBanner();
@@ -2777,55 +2852,58 @@ public sealed class PlayerProfileEditorView : UserControl
         contractTermsGrid.Children.Add(cStarted);
         contractTermsGrid.Children.Add(cExpiry);
 
-        var ext1YrBtn = new Button { Content = Loc.T("+1 Year", "+1 năm HĐ"), Classes = { "chip" }, Height = 26 };
-        ext1YrBtn.Click += (_, _) =>
+        void ApplyExpiryQuick(DateOnly next, string toastEn, string toastVi)
         {
-            var next = _player.ContractExpiry.AddYears(1);
+            if (next == _player.ContractExpiry) return;
             if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, expiryDate: next))
             {
                 _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
                 return;
             }
-            if (_state.LiveSession is null) _player.ContractExpiry = next;
-            _state.NotifyToast(Loc.T($"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}."));
+            if (_state.LiveSession is null)
+            {
+                var oldExp = _player.ContractExpiry;
+                _player.ContractExpiry = next;
+                RecordSandboxContract(ContractSynthKey(0x605), TransactionLedger.UInt32Bytes((uint)oldExp.DayNumber), TransactionLedger.UInt32Bytes((uint)next.DayNumber),
+                    $"{_player.DisplayName}: Expiry {next:dd/MM/yyyy}", () => _player.ContractExpiry = oldExp, () => _player.ContractExpiry = next);
+            }
+            _state.NotifyLedgerMutated();
+            _state.NotifyToast(Loc.T(toastEn, toastVi));
             BuildUi();
+        }
+
+        var ext1YrBtn = new Button { Content = Loc.T("+1 Year", "+1 năm HĐ"), Classes = { "chip" }, Height = 26 };
+        ext1YrBtn.Click += (_, _) =>
+        {
+            var next = _player.ContractExpiry.AddYears(1);
+            ApplyExpiryQuick(next, $"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}.");
         };
         var ext3YrBtn = new Button { Content = Loc.T("+3 Years", "+3 năm HĐ"), Classes = { "chip" }, Height = 26 };
         ext3YrBtn.Click += (_, _) =>
         {
             var next = _player.ContractExpiry.AddYears(3);
-            if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, expiryDate: next))
-            {
-                _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
-                return;
-            }
-            if (_state.LiveSession is null) _player.ContractExpiry = next;
-            _state.NotifyToast(Loc.T($"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}."));
-            BuildUi();
+            ApplyExpiryQuick(next, $"Contract extended to {next:dd/MM/yyyy}.", $"Đã gia hạn hợp đồng tới {next:dd/MM/yyyy}.");
         };
         var ext2035Btn = new Button { Content = Loc.T("Extend to 2035", "Gia hạn tới 2035"), Classes = { "chip" }, Height = 26 };
-        ext2035Btn.Click += (_, _) =>
-        {
-            var next = new DateOnly(2035, 6, 30);
-            if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, expiryDate: next))
-            {
-                _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
-                return;
-            }
-            if (_state.LiveSession is null) _player.ContractExpiry = next;
-            _state.NotifyToast(Loc.T("Contract set to 30/06/2035.", "Đã đặt thời hạn hợp đồng tới 30/06/2035."));
-            BuildUi();
-        };
+        ext2035Btn.Click += (_, _) => ApplyExpiryQuick(new DateOnly(2035, 6, 30), "Contract set to 30/06/2035.", "Đã đặt thời hạn hợp đồng tới 30/06/2035.");
         var halveWageBtn = new Button { Content = Loc.T("Halve Wage (-50%)", "Giảm 50% lương"), Classes = { "chip" }, Height = 26 };
         halveWageBtn.Click += (_, _) =>
         {
             int nextWage = Math.Max(0, _player.WageWeeklyEur / 2);
+            if (nextWage == _player.WageWeeklyEur) return;
             if (_state.LiveSession is { } sess && !sess.WritePlayerContract(_player, _state.Ledger, wageWeeklyEur: nextWage))
             {
                 _state.NotifyToast(Loc.T("No active Contract RAM address on this player.", "Cầu thủ chưa có hợp đồng trên RAM để sửa."), isWarning: true);
                 return;
             }
-            if (_state.LiveSession is null) _player.WageWeeklyEur = nextWage;
+            if (_state.LiveSession is null)
+            {
+                int oldW = _player.WageWeeklyEur;
+                _player.WageWeeklyEur = nextWage;
+                RecordSandboxContract(ContractSynthKey(0x601), TransactionLedger.Int32Bytes(oldW), TransactionLedger.Int32Bytes(nextWage),
+                    $"{_player.DisplayName}: Wage €{nextWage:N0}", () => _player.WageWeeklyEur = oldW, () => _player.WageWeeklyEur = nextWage);
+            }
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Weekly wage halved.", "Đã giảm 50% lương tuần."));
             BuildUi();
         };
@@ -2860,8 +2938,10 @@ public sealed class PlayerProfileEditorView : UserControl
         }
         else
         {
+            int clauseIdx = 0;
             foreach (ContractClause clause in _player.ContractClauses)
             {
+                uint capturedClauseTag = (uint)(0x620 + clauseIdx++);
                 ContractClause capturedClause = clause;
                 string cTitle = ContractCatalog.ClauseTypeLabel(clause.TypeCode, vi);
                 string cSub = clause.Param > 0
@@ -2889,11 +2969,21 @@ public sealed class PlayerProfileEditorView : UserControl
                     };
                     amtNud.ValueChanged += (_, _) =>
                     {
+                        if (_rebuilding || !amtNud.IsAttachedToVisualTree()) return;
                         if (amtNud.Value is decimal d)
                         {
                             int nextAmt = Math.Max(0, (int)d);
+                            if (nextAmt == capturedClause.AmountEur) return;
                             if (_state.LiveSession is not null) _state.LiveSession.WriteContractClauseAmount(_player, _state.Ledger, capturedClause, nextAmt);
-                            else capturedClause.AmountEur = nextAmt;
+                            else
+                            {
+                                int oldAmt = capturedClause.AmountEur;
+                                capturedClause.AmountEur = nextAmt;
+                                RecordSandboxContract(ContractSynthKey(capturedClauseTag), TransactionLedger.Int32Bytes(oldAmt), TransactionLedger.Int32Bytes(nextAmt),
+                                    $"{_player.DisplayName}: {cTitle} €{nextAmt:N0}", () => capturedClause.AmountEur = oldAmt, () => capturedClause.AmountEur = nextAmt);
+                            }
+                            _state.NotifyLedgerMutated();
+                            refreshStudioIndicators?.Invoke();
                         }
                     };
                     rightValCtrl = new StackPanel

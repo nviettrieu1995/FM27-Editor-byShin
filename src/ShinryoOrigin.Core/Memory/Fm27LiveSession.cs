@@ -1451,18 +1451,11 @@ public sealed class Fm27LiveSession : IDisposable
     MemoryTargetGuard? PlayerGuard(PlayerEntity player)
     {
         if (player.PersonSubobjectAddress >= 0x10000)
-        {
-            uint relId = PersonRelIdOffset();
-            return Memory.ReadInt32(player.PersonSubobjectAddress + relId) == player.Id
-                ? new MemoryTargetGuard(player.PersonSubobjectAddress, relId, player.Id)
-                : null;
-        }
+            return new MemoryTargetGuard(player.PersonSubobjectAddress, PersonRelIdOffset(), player.Id);
+
         if (player.Address >= 0x10000 && Abi.PlayerId > 0)
-        {
-            return Memory.ReadInt32(player.Address + Abi.PlayerId) == player.Id
-                ? new MemoryTargetGuard(player.Address, Abi.PlayerId, player.Id)
-                : null;
-        }
+            return new MemoryTargetGuard(player.Address, Abi.PlayerId, player.Id);
+
         return null;
     }
 
@@ -1470,18 +1463,14 @@ public sealed class Fm27LiveSession : IDisposable
     {
         if (club.Address < 0x10000) return null;
         uint idOff = Abi.ClubId > 0 ? Abi.ClubId : 0x0Cu;
-        return Memory.ReadInt32(club.Address + idOff) == club.Id
-            ? new MemoryTargetGuard(club.Address, idOff, club.Id)
-            : null;
+        return new MemoryTargetGuard(club.Address, idOff, club.Id);
     }
 
     MemoryTargetGuard? NationGuard(NationEntity nation)
     {
         if (nation.Address < 0x10000) return null;
         uint idOff = Abi.NationId > 0 ? Abi.NationId : 0x0Cu;
-        return Memory.ReadInt32(nation.Address + idOff) == nation.Id
-            ? new MemoryTargetGuard(nation.Address, idOff, nation.Id)
-            : null;
+        return new MemoryTargetGuard(nation.Address, idOff, nation.Id);
     }
 
     public bool WritePlayerField(PlayerEntity player, TransactionLedger ledger, Attr attr, byte newValue)
@@ -1589,7 +1578,8 @@ public sealed class Fm27LiveSession : IDisposable
         byte? morale = null,
         int? askingPriceEur = null)
     {
-        bool anyWritten = true;
+        bool anyRecorded = false;
+        bool anyFailed = false;
         var guard = PlayerGuard(player);
         ledger.BeginBatch();
         try
@@ -1605,8 +1595,9 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerCondition, TransactionLedger.Int16Bytes(oldCond), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Condition -> {clamped / 100.0:0.0}%",
                             onUndo: () => player.Condition = oldCond, onRedo: () => player.Condition = clamped, guard: guard);
                         player.Condition = clamped;
+                        anyRecorded = true;
                     }
-                    else anyWritten = false;
+                    else anyFailed = true;
                 }
             }
             if (sharpness is short nextSharp)
@@ -1620,8 +1611,9 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerSharpness, TransactionLedger.Int16Bytes(oldSharp), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Sharpness -> {clamped / 100.0:0.0}%",
                             onUndo: () => player.MatchSharpness = oldSharp, onRedo: () => player.MatchSharpness = clamped, guard: guard);
                         player.MatchSharpness = clamped;
+                        anyRecorded = true;
                     }
-                    else anyWritten = false;
+                    else anyFailed = true;
                 }
             }
             if (morale is byte nextMorale)
@@ -1635,8 +1627,9 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerMorale, [oldMorale], [clamped], $"{player.DisplayName}: Morale -> {clamped}",
                             onUndo: () => player.Morale = oldMorale, onRedo: () => player.Morale = clamped, guard: guard);
                         player.Morale = clamped;
+                        anyRecorded = true;
                     }
-                    else anyWritten = false;
+                    else anyFailed = true;
                 }
             }
             if (askingPriceEur is int nextPrice)
@@ -1650,8 +1643,9 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerAskingPrice, TransactionLedger.Int32Bytes(oldPrice), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Asking Price -> €{clamped:N0}",
                             onUndo: () => player.AskingPriceEur = oldPrice, onRedo: () => player.AskingPriceEur = clamped, guard: guard);
                         player.AskingPriceEur = clamped;
+                        anyRecorded = true;
                     }
-                    else anyWritten = false;
+                    else anyFailed = true;
                 }
             }
         }
@@ -1659,7 +1653,7 @@ public sealed class Fm27LiveSession : IDisposable
         {
             ledger.EndBatch();
         }
-        return anyWritten;
+        return !anyFailed || anyRecorded;
     }
 
     public bool WritePlayerContract(

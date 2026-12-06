@@ -156,7 +156,13 @@ public static class TraitFitEngine
             if (r.Fit == TraitFitLevel.Synergistic) syn++;
             else if (r.Fit == TraitFitLevel.Conflict) con++;
             else neu++;
-            evals.Add(new TraitEvaluation(trait, r.NameEn, r.NameVi, r.Fit, r.ReasonEn, r.ReasonVi, r.FitScore));
+            string reasonEn = r.ReasonEn;
+            string reasonVi = r.ReasonVi;
+            if (r.DemotedByAttributes && !string.IsNullOrEmpty(r.AttrNoteEn))
+                reasonEn = $"{reasonEn} · {r.AttrNoteEn}";
+            if (r.DemotedByAttributes && !string.IsNullOrEmpty(r.AttrNoteVi))
+                reasonVi = $"{reasonVi} · {r.AttrNoteVi}";
+            evals.Add(new TraitEvaluation(trait, r.NameEn, r.NameVi, r.Fit, reasonEn, reasonVi, r.FitScore));
         }
 
         evals.Sort((a, b) =>
@@ -237,19 +243,15 @@ public static class TraitFitEngine
         }
 
         // Player attribute gate overrides (weak core attributes block/demote incompatible recommendations)
+        var preAttrFit = fit;
         if (attrRes.OverrideFit is { } attrOverride)
         {
             if (attrOverride == TraitFitLevel.Conflict)
-            {
                 fit = TraitFitLevel.Conflict;
-                demoted = attrRes.Demoted;
-            }
             else if (attrOverride == TraitFitLevel.Neutral && fit == TraitFitLevel.Synergistic)
-            {
                 fit = TraitFitLevel.Neutral;
-                demoted = attrRes.Demoted;
-            }
         }
+        demoted = attrRes.Demoted && fit != preAttrFit;
 
         int baseScore = fit switch
         {
@@ -318,12 +320,12 @@ public static class TraitFitEngine
 
         int lf = player.GetAttr(Attr.LeftFoot);
         int rf = player.GetAttr(Attr.RightFoot);
-        bool hasFootData = lf > 0 || rf > 0;
+        bool hasFootData = lf > 0 && rf > 0;
         bool isLeftFlank = slot is PositionSlot.DefenderLeft or PositionSlot.WingBackLeft or PositionSlot.MidfielderLeft or PositionSlot.AttackingMidLeft;
         bool isRightFlank = slot is PositionSlot.DefenderRight or PositionSlot.WingBackRight or PositionSlot.MidfielderRight or PositionSlot.AttackingMidRight;
 
-        // Hard GK vs Outfield conflict keeps focus on slot mismatch
-        if (slot == PositionSlot.Goalkeeper && baseFit == TraitFitLevel.Conflict)
+        // Inherent slot/GK/outfield mismatch keeps focus on positional conflict
+        if (baseFit == TraitFitLevel.Conflict)
             return default;
 
         switch (trait)
@@ -613,7 +615,7 @@ public static class TraitFitEngine
                 int d = Delta((agi + flair) / 2.0, 12.5);
                 if (agi < 12 || flair < 12)
                     return new(d, TraitFitLevel.Neutral, baseFit == TraitFitLevel.Synergistic,
-                        "Low Agility/Flair for acrobatic finishes", "Thân thiện/Ngẫu hứng còn thấp để móc bóng");
+                        "Low Agility/Flair for acrobatic finishes", "Khéo léo/Ngẫu hứng còn thấp để móc bóng");
                 return new(d, null, false, null, null);
             }
 
@@ -663,6 +665,13 @@ public static class TraitFitEngine
 
             case TraitFlag.DoesNotDiveIntoTackles:
             {
+                if (slot == PositionSlot.Goalkeeper)
+                {
+                    double gkAvg = Avg(Attr.Positioning, Attr.Concentration, Attr.Decisions);
+                    return new(Delta(gkAvg, 12.0), null, false,
+                        gkAvg >= 14 ? $"Calm GK Positioning {player.GetAttr(Attr.Positioning)} & Decisions" : null,
+                        gkAvg >= 14 ? $"Chọn vị trí {player.GetAttr(Attr.Positioning)} & Quyết định tốt khi xử lý ngoài vòng cấm" : null);
+                }
                 double avg = Avg(Attr.Positioning, Attr.Tackling, Attr.Concentration);
                 return new(Delta(avg, 12.0), null, false,
                     avg >= 14 ? $"Smart Positioning {player.GetAttr(Attr.Positioning)} & Tackling backing" : null,
@@ -739,7 +748,7 @@ public static class TraitFitEngine
                 double avg = (fk + ls) / 2.0;
                 int d = Delta(avg, 13.0);
                 if (fk <= 9 || ls <= 9)
-                    return new(d, TraitFitLevel.Conflict, false,
+                    return new(d, TraitFitLevel.Conflict, true,
                         $"Low Free Kicks ({fk})/Long Shots ({ls})", $"Đá phạt ({fk})/Sút xa ({ls}) còn thấp");
                 if (avg >= 14)
                     return new(d, null, false, $"Strong Free Kicks ({fk}) & Long Shots ({ls})", $"Đá phạt ({fk}) & Sút xa ({ls}) uy lực");
@@ -942,7 +951,8 @@ public static class TraitFitEngine
                     (delta, noteEn, noteVi) = (6, "Attacks crosses inside the penalty box", "Tích cực vào vòng cấm đón tạt từ hai biên");
                 else if (trait == TraitFlag.GetsForwardWheneverPossible && isWide && !isDefendRole)
                     delta += 5;
-                else if (trait is TraitFlag.CutsInsideFromLeftWing or TraitFlag.CutsInsideFromRightWing && role.Code is "FB" or "WB" or "W" or "WM")
+                else if (trait is TraitFlag.CutsInsideFromLeftWing or TraitFlag.CutsInsideFromRightWing or TraitFlag.CutsInsideFromBothWings
+                         && role.Code is "FB" or "WB" or "CWB" or "W" or "WM" or "DW")
                     delta -= 6;
                 break;
 

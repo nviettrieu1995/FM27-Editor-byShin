@@ -1538,6 +1538,41 @@ public class DesktopUiTests
             if (!string.IsNullOrEmpty(previewDir))
                 SavePng(shell, Path.Combine(previewDir, "32-v393-traits-3axis.png"));
 
+            // Cardon QA UX checks: toggling Neutral expander keeps it expanded, and offline Contract edit supports Undo/Redo
+            var neuExp = editor.GetVisualDescendants().OfType<Expander>().First();
+            neuExp.IsExpanded = true;
+            ForceLayout(shell);
+            var firstNeuCb = neuExp.GetVisualDescendants().OfType<CheckBox>().First();
+            bool prevCheck = firstNeuCb.IsChecked == true;
+            firstNeuCb.IsChecked = !prevCheck;
+            ForceLayout(shell);
+            Assert.True(editor.GetVisualDescendants().OfType<Expander>().First().IsExpanded);
+
+            tabCtrl.SelectedIndex = 2; // Hợp đồng & Tính cách
+            ForceLayout(shell);
+            int wageBefore = drPlayer.WageWeeklyEur;
+            var halveBtn = editor.GetVisualDescendants().OfType<Button>().First(b =>
+                (b.Content?.ToString() ?? "") is "Giảm 50% lương" or "Halve Wage (-50%)");
+            halveBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ForceLayout(shell);
+            if (wageBefore > 1)
+            {
+                Assert.NotEqual(wageBefore, drPlayer.WageWeeklyEur);
+                var undoBtn = shell.GetVisualDescendants().OfType<Button>().First(b =>
+                    (b.Content?.ToString() ?? "").StartsWith("Hoàn tác", StringComparison.Ordinal));
+                undoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(wageBefore, drPlayer.WageWeeklyEur);
+            }
+
+            // Cardon QA WorkspaceState integrity: StartSimulateInXi never duplicates an already-pinned starter & SetFormation clears stale pins/roles
+            ws.StartSimulateInXi(drPlayer);
+            Assert.Single(ws.PinnedStarters.Values, p => p.Id == drPlayer.Id);
+            ws.ExitSimulateInXi();
+            ws.SetFormation("3-4-3");
+            Assert.Empty(ws.PinnedStarters);
+            Assert.Empty(ws.CustomSlotRoles);
+
             shell.Close();
             HeadlessDispatcher.Pump();
         });

@@ -149,7 +149,9 @@ public static class TacticsEngine
         {
             if (picks[i] is not null) continue;
             var slot = formation.Slots[i];
-            RoleDefinition baseRole = customRoles is not null && customRoles.TryGetValue(i, out var r) ? r : slot.DefaultRole;
+            RoleDefinition? r = null;
+            bool hasValidCustom = customRoles is not null && customRoles.TryGetValue(i, out r) && r.ValidSlots.Contains(slot.Position);
+            RoleDefinition baseRole = hasValidCustom ? r! : slot.DefaultRole;
 
             PlayerEntity? best = null;
             double bestScore = -1;
@@ -158,7 +160,7 @@ public static class TacticsEngine
             foreach (var p in squad)
             {
                 if (usedIds.Contains(p.Id)) continue;
-                RoleDefinition candidateRole = optimizeRolePerSlot && customRoles?.ContainsKey(i) != true
+                RoleDefinition candidateRole = optimizeRolePerSlot && !hasValidCustom
                     ? RoleEvaluator.BestRoleForSlot(p, slot.Position)
                     : baseRole;
                 double s = RoleEvaluator.ScoreForSlot(p, slot.Position, candidateRole);
@@ -224,7 +226,7 @@ public static class TacticsEngine
 
     static RoleDefinition ResolveRole(FormationSlot slot, PlayerEntity p, bool optimize, IReadOnlyDictionary<int, RoleDefinition>? custom)
     {
-        if (custom is not null && custom.TryGetValue(slot.Index, out var r)) return r;
+        if (custom is not null && custom.TryGetValue(slot.Index, out var r) && r.ValidSlots.Contains(slot.Position)) return r;
         return optimize ? RoleEvaluator.BestRoleForSlot(p, slot.Position) : slot.DefaultRole;
     }
 

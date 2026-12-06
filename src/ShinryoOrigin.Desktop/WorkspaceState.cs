@@ -57,6 +57,7 @@ public sealed class WorkspaceState : IDisposable
     public PlayerEntity? SimulatedReplacedPlayer { get; private set; }
     public double? SimulatedDeltaOverall { get; private set; }
     PlayerEntity? _preSimPinnedPlayer;
+    int? _preSimRemovedTargetSlot;
 
     public event Action? WorldReloaded;
     public event Action? TacticsStateChanged;
@@ -140,11 +141,34 @@ public sealed class WorkspaceState : IDisposable
         PinnedCompareB = null;
         World = world;
         Freezes.RebindToWorld(world, next?.Abi);
+        if (next is null || Freezes.Entries.Count == 0)
+            SetAutoFreeze(false);
+        else if (AutoFreezeEnabled)
+            Freezes.Enforce(next.Memory);
         SelectDefaultClubsFromWorld();
         WorldReloaded?.Invoke();
         FreezeStateChanged?.Invoke();
         CompareTrayChanged?.Invoke();
         return true;
+    }
+
+    public void SetFormation(string formationName)
+    {
+        if (string.Equals(SelectedFormationName, formationName, StringComparison.OrdinalIgnoreCase))
+            return;
+        SelectedFormationName = formationName;
+        CustomSlotRoles.Clear();
+        PinnedStarters.Clear();
+        ExitSimulateInXi(silent: true);
+        NotifyTacticsChanged();
+    }
+
+    public void SetTargetClub(int clubId)
+    {
+        SelectedClubId = clubId;
+        PinnedStarters.Clear();
+        ExitSimulateInXi(silent: true);
+        NotifyTacticsChanged();
     }
 
     public void SetAutoFreeze(bool enabled)
@@ -303,13 +327,27 @@ public sealed class WorkspaceState : IDisposable
         {
             var pick = baseSum.Picks[i];
             int fam = target.GetPos(pick.Slot.Position);
-            double score = RoleEvaluator.ScoreForSlot(target, pick.Slot.Position, pick.Role);
+            RoleDefinition evalRole = OptimizeRolesPerSlot && !CustomSlotRoles.ContainsKey(i)
+                ? RoleEvaluator.BestRoleForSlot(target, pick.Slot.Position)
+                : pick.Role;
+            double score = RoleEvaluator.ScoreForSlot(target, pick.Slot.Position, evalRole);
             double gain = score - pick.StarterScore;
             double rankKey = (fam >= 13 ? 1000.0 : fam * 10.0) + gain + score * 0.25;
             if (rankKey > bestKey)
             {
                 bestKey = rankKey;
                 bestSlotIdx = i;
+            }
+        }
+
+        _preSimRemovedTargetSlot = null;
+        foreach (var kv in PinnedStarters.ToArray())
+        {
+            if (kv.Key != bestSlotIdx && kv.Value.Id == target.Id)
+            {
+                _preSimRemovedTargetSlot = kv.Key;
+                PinnedStarters.Remove(kv.Key);
+                break;
             }
         }
 
@@ -332,6 +370,7 @@ public sealed class WorkspaceState : IDisposable
     public void ExitSimulateInXi(bool silent = false)
     {
         bool hadSim = SimulatedPlayer is not null || SimulatedSlotIndex is not null;
+        var simPlayer = SimulatedPlayer;
         if (SimulatedSlotIndex is { } idx)
         {
             if (_preSimPinnedPlayer is { } prev)
@@ -339,11 +378,14 @@ public sealed class WorkspaceState : IDisposable
             else
                 PinnedStarters.Remove(idx);
         }
+        if (_preSimRemovedTargetSlot is { } oldSlot && simPlayer is not null && !PinnedStarters.ContainsKey(oldSlot))
+            PinnedStarters[oldSlot] = simPlayer;
         SimulatedSlotIndex = null;
         SimulatedPlayer = null;
         SimulatedReplacedPlayer = null;
         SimulatedDeltaOverall = null;
         _preSimPinnedPlayer = null;
+        _preSimRemovedTargetSlot = null;
         if (!silent && hadSim)
             NotifyTacticsChanged();
     }
@@ -461,7 +503,10 @@ public sealed class WorkspaceState : IDisposable
                 frozen++;
             }
             if (LiveSession is { } sess)
+            {
+                Ledger.CommitAll(sess.Memory);
                 Freezes.Enforce(sess.Memory);
+            }
             SetAutoFreeze(true);
         }
 

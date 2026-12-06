@@ -1033,6 +1033,8 @@ public sealed class ClubsAndWorldView : UserControl
         void HealWholeSquad()
         {
             MassEditEngine.ApplyBatch(squad, MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T($"Restored 100% fitness for {squad.Count} players.", $"Đã hồi phục 100% thể lực cho {squad.Count} cầu thủ."));
             ShowClub(club);
         }
@@ -1456,6 +1458,8 @@ public sealed class ClubsAndWorldView : UserControl
         massMaxMoraleSquadBtn.Click += (_, _) =>
         {
             MassEditEngine.ApplyBatch(squad, MassEditActionKind.MaxMoraleAndFreshness, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T($"Maximized morale & freshness for {squad.Count} players.", $"Đã đặt tinh thần 20/20 cho {squad.Count} cầu thủ."));
             ShowClub(club);
         };
@@ -1498,6 +1502,8 @@ public sealed class ClubsAndWorldView : UserControl
             {
                 _state.Ledger.EndBatch();
             }
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T($"Extended {count} expiring contracts by +2 years.", $"Đã gia hạn +2 năm cho {count} cầu thủ sắp hết hợp đồng."));
             ShowClub(club);
         };
@@ -1507,6 +1513,8 @@ public sealed class ClubsAndWorldView : UserControl
         {
             var u21 = squad.Where(p => p.AgeAt(_state.World.GameDate) <= 21).ToArray();
             MassEditEngine.ApplyBatch(u21, MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger);
+            _state.NotifyTacticsChanged();
+            _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T($"Matched CA=PA for {u21.Length} U21 players.", $"Đã đẩy CA = PA cho {u21.Length} cầu thủ U21."));
             ShowClub(club);
         };

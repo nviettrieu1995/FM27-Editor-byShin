@@ -759,8 +759,8 @@ public sealed class SquadBuilderView : UserControl
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms);
         var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
-        if (probe.FormationName is not null) _state.SelectedFormationName = probe.FormationName;
         if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
+        if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
         _fmfStatus.Text = $"{probe.FileName} -> {probe.FormationName ?? _state.SelectedFormationName} · {TacticalPresets.NameOf(_state.SelectedPreset, Loc.IsVi)}";
         _state.NotifyTacticsChanged();
     }

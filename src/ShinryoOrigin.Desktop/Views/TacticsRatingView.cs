@@ -105,8 +105,8 @@ public sealed class TacticsRatingView : UserControl
             UpdateOpponentPillText();
         });
 
-        _myClubBox.SelectionChanged += (_, _) => { if (!_suppress && _myClubBox.SelectedItem is ClubEntity c) { _state.SelectedClubId = c.Id; _state.PinnedStarters.Clear(); _state.ExitSimulateInXi(silent: true); _state.NotifyTacticsChanged(); } };
-        _myFormationBox.SelectionChanged += (_, _) => { if (!_suppress && _myFormationBox.SelectedItem is string f) { _state.SelectedFormationName = f; _state.CustomSlotRoles.Clear(); _state.ExitSimulateInXi(silent: true); _state.NotifyTacticsChanged(); } };
+        _myClubBox.SelectionChanged += (_, _) => { if (!_suppress && _myClubBox.SelectedItem is ClubEntity c) _state.SetTargetClub(c.Id); };
+        _myFormationBox.SelectionChanged += (_, _) => { if (!_suppress && _myFormationBox.SelectedItem is string f) _state.SetFormation(f); };
         _myPresetBox.SelectionChanged += (_, _) => { if (!_suppress && _myPresetBox.SelectedItem is TacticalPresetKind k) { _state.SelectedPreset = k; _state.NotifyTacticsChanged(); } };
         _myMentalityBox.SelectionChanged += (_, _) => { if (!_suppress && _myMentalityBox.SelectedItem is TeamMentality m) { _state.SelectedMentality = m; _state.NotifyTacticsChanged(); } };
         _optRoleCheck.IsCheckedChanged += (_, _) => { if (!_suppress) { _state.OptimizeRolesPerSlot = _optRoleCheck.IsChecked == true; _state.NotifyTacticsChanged(); } };
@@ -1684,8 +1684,8 @@ public sealed class TacticsRatingView : UserControl
         applyBtn.Click += (_, _) =>
         {
             if (list.SelectedItem is not StoredTacticEntry entry) return;
-            _state.SelectedFormationName = entry.Formation;
             if (Enum.TryParse<TacticalPresetKind>(entry.Preset, out var pk)) _state.SelectedPreset = pk;
+            _state.SetFormation(entry.Formation);
             _state.NotifyTacticsChanged();
         };
 
@@ -1742,8 +1742,8 @@ public sealed class TacticsRatingView : UserControl
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms);
         var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
-        if (probe.FormationName is not null) _state.SelectedFormationName = probe.FormationName;
         if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
+        if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
         _state.NotifyTacticsChanged();
     }
 

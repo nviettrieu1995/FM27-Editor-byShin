@@ -146,22 +146,20 @@ public sealed class TransactionLedger
                 var prev = _undoStack.Pop();
                 _pending.RemoveAt(_pending.Count - 1);
                 _redoStack.Clear();
-                if (prev.Before.AsSpan().SequenceEqual(after))
+                if (!prev.Before.AsSpan().SequenceEqual(after))
                 {
-                    NotifyChanged();
-                    return;
+                    var merged = new MemoryPatch(address, prev.Before, after.ToArray(), summary, DateTimeOffset.UtcNow, prev.OnUndo, onRedo, isRamBacked, guard ?? prev.Guard, _activeBatchId);
+                    _pending.Add(merged);
+                    _undoStack.Push(merged);
                 }
-                var merged = new MemoryPatch(address, prev.Before, after.ToArray(), summary, DateTimeOffset.UtcNow, prev.OnUndo, onRedo, isRamBacked, guard ?? prev.Guard, _activeBatchId);
-                _pending.Add(merged);
-                _undoStack.Push(merged);
-                NotifyChanged();
-                return;
             }
-
-            var patch = new MemoryPatch(address, before.ToArray(), after.ToArray(), summary, DateTimeOffset.UtcNow, onUndo, onRedo, isRamBacked, guard, _activeBatchId);
-            _pending.Add(patch);
-            _undoStack.Push(patch);
-            _redoStack.Clear();
+            else
+            {
+                var patch = new MemoryPatch(address, before.ToArray(), after.ToArray(), summary, DateTimeOffset.UtcNow, onUndo, onRedo, isRamBacked, guard, _activeBatchId);
+                _pending.Add(patch);
+                _undoStack.Push(patch);
+                _redoStack.Clear();
+            }
         }
         NotifyChanged();
     }
@@ -178,31 +176,23 @@ public sealed class TransactionLedger
         var failed = new List<MemoryPatch>();
         var succeeded = new List<MemoryPatch>(snapshot.Length);
 
-        if (liveChannel is not null)
+        foreach (var p in snapshot)
         {
-            foreach (var p in snapshot)
+            if (!p.IsRamBacked)
             {
-                if (!p.IsRamBacked)
-                {
-                    applied++;
-                    succeeded.Add(p);
-                    continue;
-                }
-                if (p.Address >= 0x10000 && ValidateGuard(liveChannel, p.Guard) && liveChannel.TryWriteBytes(p.Address, p.After))
-                {
-                    applied++;
-                    succeeded.Add(p);
-                }
-                else
-                {
-                    failed.Add(p);
-                }
+                applied++;
+                succeeded.Add(p);
+                continue;
             }
-        }
-        else
-        {
-            applied = snapshot.Length;
-            succeeded.AddRange(snapshot);
+            if (liveChannel is not null && p.Address >= 0x10000 && ValidateGuard(liveChannel, p.Guard) && liveChannel.TryWriteBytes(p.Address, p.After))
+            {
+                applied++;
+                succeeded.Add(p);
+            }
+            else
+            {
+                failed.Add(p);
+            }
         }
 
         lock (_gate)
@@ -276,11 +266,28 @@ public sealed class TransactionLedger
             }
         }
 
+        var demotedToPending = new List<MemoryPatch>();
         foreach (var (patch, wasCommitted) in reapplied)
         {
-            if (wasCommitted && liveChannel is not null && patch.IsRamBacked && patch.Address >= 0x10000 && ValidateGuard(liveChannel, patch.Guard))
-                liveChannel.TryWriteBytes(patch.Address, patch.After);
+            if (wasCommitted && patch.IsRamBacked)
+            {
+                bool wrote = liveChannel is not null && patch.Address >= 0x10000 && ValidateGuard(liveChannel, patch.Guard) && liveChannel.TryWriteBytes(patch.Address, patch.After);
+                if (!wrote)
+                    demotedToPending.Add(patch);
+            }
             patch.OnRedo?.Invoke();
+        }
+        if (demotedToPending.Count > 0)
+        {
+            lock (_gate)
+            {
+                foreach (var dp in demotedToPending)
+                {
+                    _committedPatches.Remove(dp);
+                    if (!_pending.Contains(dp))
+                        _pending.Add(dp);
+                }
+            }
         }
         NotifyChanged();
         return reapplied[0].Patch;
@@ -319,17 +326,27 @@ public sealed class TransactionLedger
             }
 
             _pending.RemoveAt(idx);
+            _redoStack.Clear();
             MemoryPatch? replacement = null;
             MemoryPatch? replacedOrig = null;
+            MemoryPatch? removedNoOp = null;
             if (nextSameIdx >= 0)
             {
                 replacedOrig = _pending[nextSameIdx - 1];
-                replacement = replacedOrig with
+                if (target.Before.AsSpan().SequenceEqual(replacedOrig.After))
                 {
-                    Before = (byte[])target.Before.Clone(),
-                    OnUndo = target.OnUndo ?? replacedOrig.OnUndo,
-                };
-                _pending[nextSameIdx - 1] = replacement;
+                    removedNoOp = replacedOrig;
+                    _pending.RemoveAt(nextSameIdx - 1);
+                }
+                else
+                {
+                    replacement = replacedOrig with
+                    {
+                        Before = (byte[])target.Before.Clone(),
+                        OnUndo = target.OnUndo ?? replacedOrig.OnUndo,
+                    };
+                    _pending[nextSameIdx - 1] = replacement;
+                }
                 shouldInvokeUndo = false;
             }
 
@@ -339,7 +356,7 @@ public sealed class TransactionLedger
                 _undoStack.Clear();
                 for (int i = remaining.Length - 1; i >= 0; i--)
                 {
-                    if (ReferenceEquals(remaining[i], target)) continue;
+                    if (ReferenceEquals(remaining[i], target) || (removedNoOp is not null && ReferenceEquals(remaining[i], removedNoOp))) continue;
                     _undoStack.Push(replacedOrig is not null && ReferenceEquals(remaining[i], replacedOrig) && replacement is not null
                         ? replacement
                         : remaining[i]);
@@ -475,7 +492,12 @@ public sealed class FreezeRegistry
                 uint off = ResolveFieldOffset(e.FieldKey, e.FieldLabel, abi);
                 ulong nextAddr = live && off > 0 ? p.Address + off : (ulong)(0x100000L + p.Id);
                 bool nextRamBacked = live && off > 0;
-                var nextGuard = nextRamBacked ? new MemoryTargetGuard(p.Address, abi!.PlayerId, p.Id) : null;
+                uint relId = abi!.PersonSubobjectIdOffset > 0 ? abi.PersonSubobjectIdOffset : 0x0Cu;
+                MemoryTargetGuard? nextGuard = !nextRamBacked
+                    ? null
+                    : (p.PersonSubobjectAddress >= 0x10000
+                        ? new MemoryTargetGuard(p.PersonSubobjectAddress, relId, p.Id)
+                        : (abi.PlayerId > 0 ? new MemoryTargetGuard(p.Address, abi.PlayerId, p.Id) : null));
                 rebound.Add(e with { PlayerName = p.DisplayName, Address = nextAddr, IsRamBacked = nextRamBacked, Guard = nextGuard });
             }
             _entries.Clear();
@@ -603,35 +625,36 @@ public static class MassEditEngine
                         p.Jadedness = 0;
                     }
 
-                    bool anyRam = false;
+                    bool anyRamRecorded = false;
                     if (abi is not null && ledger is not null && p.Address >= 0x10000)
                     {
-                        if (abi.PlayerCondition > 0)
+                        if (abi.PlayerCondition > 0 && oldCond != 10000)
                         {
-                            anyRam = true;
+                            anyRamRecorded = true;
                             ledger.Record(p.Address + abi.PlayerCondition, TransactionLedger.Int16Bytes(oldCond), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Condition=100%",
                                 onUndo: () => { p.InjuryName = oldInjury; p.InjuryDays = oldInjDays; p.IsBanned = oldBanned; p.Condition = oldCond; },
                                 onRedo: () => { p.InjuryName = null; p.InjuryDays = 0; p.IsBanned = false; p.Condition = 10000; },
                                 guard: pGuard);
                         }
-                        if (abi.PlayerSharpness > 0)
+                        if (abi.PlayerSharpness > 0 && oldSharp != 10000)
                         {
-                            anyRam = true;
+                            anyRamRecorded = true;
                             ledger.Record(p.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(oldSharp), TransactionLedger.Int16Bytes(10000), $"{p.DisplayName}: Sharpness=100%",
                                 onUndo: () => p.MatchSharpness = oldSharp, onRedo: () => p.MatchSharpness = 10000, guard: pGuard);
                         }
-                        if (abi.PlayerJadedness > 0)
+                        if (abi.PlayerJadedness > 0 && oldJade != 0)
                         {
-                            anyRam = true;
+                            anyRamRecorded = true;
                             ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(oldJade), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Jadedness=0",
                                 onUndo: () => p.Jadedness = oldJade, onRedo: () => p.Jadedness = 0, guard: pGuard);
                         }
                     }
-                    if (!anyRam)
+                    bool hadHealEffect = oldInjury != null || oldInjDays > 0 || oldBanned || oldCond != 10000 || oldSharp != 10000 || oldJade != 0;
+                    if (hadHealEffect && (!anyRamRecorded || ((oldInjury != null || oldInjDays > 0 || oldBanned) && (oldCond == 10000 || abi is null || abi.PlayerCondition == 0))))
                     {
                         ledger?.Record(SyntheticKey(p.Id, 0x01), [0], [1], $"{p.DisplayName}: Heal & 100% Fit", onUndo: UndoHeal, onRedo: RedoHeal, isRamBacked: false);
                     }
-                    modified++;
+                    if (hadHealEffect) modified++;
                     break;
                 }
 
@@ -644,27 +667,27 @@ public static class MassEditEngine
                     bool anyRam = false;
                     if (abi is not null && ledger is not null && p.Address >= 0x10000)
                     {
-                        if (abi.PlayerMorale > 0)
+                        if (abi.PlayerMorale > 0 && oldMorale != 20)
                         {
                             anyRam = true;
                             ledger.Record(p.Address + abi.PlayerMorale, [oldMorale], [20], $"{p.DisplayName}: Morale=20",
                                 onUndo: () => p.Morale = oldMorale, onRedo: () => p.Morale = 20, guard: pGuard);
                         }
-                        if (abi.PlayerJadedness > 0)
+                        if (abi.PlayerJadedness > 0 && oldJade != 0)
                         {
                             anyRam = true;
                             ledger.Record(p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(oldJade), TransactionLedger.Int16Bytes(0), $"{p.DisplayName}: Fresh",
                                 onUndo: () => p.Jadedness = oldJade, onRedo: () => p.Jadedness = 0, guard: pGuard);
                         }
                     }
-                    if (!anyRam)
+                    if ((oldMorale != 20 || oldJade != 0) && !anyRam)
                     {
                         ledger?.Record(SyntheticKey(p.Id, 0x02), [0], [1], $"{p.DisplayName}: Max Morale & Fresh",
                             onUndo: () => { p.Morale = oldMorale; p.Jadedness = oldJade; },
                             onRedo: () => { p.Morale = 20; p.Jadedness = 0; },
                             isRamBacked: false);
                     }
-                    modified++;
+                    if (oldMorale != 20 || oldJade != 0) modified++;
                     break;
                 }
 
@@ -681,8 +704,8 @@ public static class MassEditEngine
                         else
                             ledger?.Record(SyntheticKey(p.Id, 0x03), [0], [1], $"{p.DisplayName}: CA={targetCa}",
                                 onUndo: () => p.Ca = oldCa, onRedo: () => p.Ca = targetCa, isRamBacked: false);
+                        modified++;
                     }
-                    modified++;
                     break;
                 }
 
@@ -699,8 +722,8 @@ public static class MassEditEngine
                         else
                             ledger?.Record(SyntheticKey(p.Id, 0x04), [0], [1], $"{p.DisplayName}: PA={newPa}",
                                 onUndo: () => p.Pa = oldPa, onRedo: () => p.Pa = newPa, isRamBacked: false);
+                        modified++;
                     }
-                    modified++;
                     break;
                 }
 
@@ -741,7 +764,7 @@ public static class MassEditEngine
                             onRedo: () => Array.Copy(afterSnap, p.Attributes, p.Attributes.Length),
                             isRamBacked: false);
                     }
-                    modified++;
+                    if (anyChanged) modified++;
                     break;
                 }
 

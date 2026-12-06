@@ -429,6 +429,7 @@ public class MemoryEngineTests
         ram.AllocateRegion(contractAddr, 0x100);
         ram.AllocateRegion(clauseAddr, 0x40);
 
+        ram.WriteInt32(playerAddr + 0x0Cu, 7);
         ram.WriteInt16(playerAddr + catalog.Abi.PlayerCondition, 9200);
         ram.WriteByte(playerAddr + catalog.Abi.PlayerMorale, 14);
         ram.WriteByte(playerAddr + catalog.Abi.PlayerPersonalityOffsets[PersonalityTrait.Professionalism], 12);
@@ -492,6 +493,7 @@ public class MemoryEngineTests
         ram.AllocateRegion(detAddr, 0x160);
         ram.AllocateRegion(attAddr, 0x80);
         ram.AllocateRegion(stadAddr, 0x80);
+        ram.WriteInt32(clubAddr + catalog.Abi.ClubId, 1099);
 
         var club = new ClubEntity
         {
@@ -609,6 +611,8 @@ public class MemoryEngineTests
         ulong p2Sub = p2Base + 0x380UL;
         ram.AllocateRegion(p1Base, 0x500);
         ram.AllocateRegion(p2Base, 0x500);
+        ram.WriteInt32(p1Sub + 0x0Cu, 29179241);
+        ram.WriteInt32(p2Sub + 0x0Cu, 7458500);
 
         var haaland = new PlayerEntity
         {
@@ -686,5 +690,52 @@ public class MemoryEngineTests
 
         var joshuaAbe = new PlayerEntity { Id = 1, FirstName = "Joshua", LastName = "Abe", DateOfBirth = new DateOnly(2010, 7, 17) };
         Assert.Equal(18, joshuaAbe.AgeAt(new DateOnly(2029, 4, 28)));
+    }
+
+    [Fact]
+    public void V394CardonCoreGuardsRejectCorruptRamAndDetachCommitAndPreserveSubobjectFreezes()
+    {
+        const ulong ModBase = 0x7FF6_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(ModBase, 0x200000, 0x77778888u);
+        ulong pAddr = 0x5200_0000UL;
+        ulong pSub = 0x5200_2000UL;
+        ram.AllocateRegion(pAddr, 0x200);
+        ram.AllocateRegion(pSub, 0x100);
+        ram.WriteInt32(pAddr + 0x10UL, 77);
+        ram.WriteInt32(pSub + 0x0CUL, 77);
+        ram.WriteByte(pAddr + 0x80UL, 60); // 12 * 5
+
+        var cat = Fm27BuildCatalog.Parse(SyntheticProfileJson);
+        using var session = new Fm27LiveSession(ram, cat, cat.Builds[0]);
+        var player = new PlayerEntity { Address = pAddr, Id = 77, FirstName = "Guard", LastName = "Test" };
+        player.SetAttr(Attr.Finishing, 12);
+
+        // 1. Fail-closed PlayerGuard: even if RAM ID already changed before WritePlayerField, CommitAll must fail and NOT overwrite corrupted memory
+        ram.WriteInt32(pAddr + 0x10UL, 999);
+        var ledger = new TransactionLedger();
+        Assert.True(session.WritePlayerField(player, ledger, Attr.Finishing, 19));
+        Assert.Equal(0, ledger.CommitAll(ram));
+        Assert.Equal(1, ledger.LastFailedCommitCount);
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.Equal((byte)60, ram.ReadByte(pAddr + 0x80UL));
+
+        // 2. CommitAll(null) refuses RAM-backed patches (keeps pending) while applying synthetic patches
+        ram.WriteInt32(pAddr + 0x10UL, 77);
+        var detachLedger = new TransactionLedger();
+        Assert.True(session.WritePlayerField(player, detachLedger, Attr.Finishing, 18));
+        detachLedger.Record(0xDEADUL, [1], [2], "Synthetic", isRamBacked: false);
+        Assert.Equal(1, detachLedger.CommitAll(null)); // only synthetic applied
+        Assert.Equal(1, detachLedger.LastFailedCommitCount);
+        Assert.Equal(1, detachLedger.PendingCount); // RAM patch still pending
+
+        // 3. FreezeRegistry.RebindToWorld uses PersonSubobjectAddress when present so Enforce keeps it alive
+        var freezes = new FreezeRegistry();
+        freezes.AddOrReplace(new FreezeEntry(77, player.DisplayName, pAddr + 0x4A, TransactionLedger.Int16Bytes(10000), "100% Fit", "Condition", true, new MemoryTargetGuard(pSub, 0x0C, 77)));
+        var world = new WorldSnapshot { IsLiveProcess = true };
+        world.Players.Add(new PlayerEntity { Id = 77, Address = pAddr, PersonSubobjectAddress = pSub, FirstName = "Guard", LastName = "Test" });
+        Assert.Equal(1, freezes.RebindToWorld(world, session.Abi));
+        ram.WriteInt16(pAddr + 0x4A, 7500);
+        Assert.Equal(1, freezes.Enforce(ram));
+        Assert.Equal((short)10000, ram.ReadInt16(pAddr + 0x4A));
     }
 }
