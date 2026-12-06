@@ -1,14 +1,14 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.9.4`
+# ShinryoFM27-Origin `v3.9.5`
 
-**Bộ công cụ Chỉnh sửa RAM Trực tiếp (Live Editor), Tư vấn Chiến thuật & Traits 3 Trục, Tuyển trạch, Data Hub & Lò Đào tạo Wonderkid cho Football Manager 27**
+**Bộ công cụ Chỉnh sửa RAM Trực tiếp (Live Editor), Tư vấn Chiến thuật & Traits 3 Trục, Tuyển trạch, Data Hub & Hướng dẫn Từng bước Song ngữ (VI / EN) cho Football Manager 27**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0EA5E9.svg)](#cài-đặt-build--chạy-thử)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#cài-đặt-build--chạy-thử)
-[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#toàn-bộ-màn-hình-của-bản-v394)
-[![Tests](https://img.shields.io/badge/Tests-54%20Passing-22C55E.svg)](#cài-đặt-build--chạy-thử)
+[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#hướng-dẫn-chi-tiết-từng-màn-hình-v395)
+[![Tests](https://img.shields.io/badge/Tests-55%20Passing-22C55E.svg)](#cài-đặt-build--chạy-thử)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -18,74 +18,150 @@
 
 ## Tổng quan
 
-Phần lớn các công cụ hỗ trợ Football Manager truyền thống thường tách rời từng mảng (muốn soi cầu thủ dùng 1 app, muốn chỉnh chỉ số dùng 1 app, muốn thử chiến thuật phải tự tính ngoài), chỉnh chỉ số kiểu điền tay rời rạc thiếu kiểm soát CA, và tiềm ẩn rủi ro ghi nhầm vùng nhớ khi dữ liệu game thay đổi.
+Phần lớn các công cụ hỗ trợ Football Manager truyền thống thường tách rời từng mảng (muốn soi cầu thủ dùng một phần mềm, muốn chỉnh chỉ số mở phần mềm khác, muốn thử chiến thuật phải tự tính ngoài), sửa chỉ số kiểu nhập tay rời rạc không kiểm soát CA, thiếu hướng dẫn trực quan cho người mới và tiềm ẩn rủi ro ghi nhầm vùng nhớ khi game qua ngày.
 
-**ShinryoFM27-Origin v3.9.4** được xây dựng **mới hoàn toàn 100% từ đầu** theo giấy phép **MIT**, gom toàn bộ quy trình **Chỉnh sửa Live RAM an toàn – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Regen/Wonderkid** vào một file `.exe` duy nhất chạy ngay trên Windows x64 (có sẵn chế độ **Sandbox Demo 20 CLB** để dùng thử và phân tích kể cả khi chưa bật FM27).
+**ShinryoFM27-Origin v3.9.5** được xây dựng **mới hoàn toàn 100% từ đầu** theo giấy phép **MIT**, gom toàn bộ quy trình **Chỉnh sửa Live RAM đóng-an-toàn – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Regen/Wonderkid – kèm Hướng dẫn tương tác từng bước 10 màn hình ngay trong app** vào một file `.exe` duy nhất chạy trên Windows x64 (có sẵn chế độ **Sandbox Demo 20 CLB** để trải nghiệm cả khi chưa mở game).
 
 ---
 
 ## Những điểm khác biệt vượt trội so với các công cụ khác
 
-| Tiêu chí | Các công cụ chỉnh sửa / soi FM thông thường | **ShinryoFM27-Origin v3.9.4** |
+| Tiêu chí | Các công cụ chỉnh sửa / soi FM thông thường | **ShinryoFM27-Origin v3.9.5** |
 | :--- | :--- | :--- |
 | **Chỉnh chỉ số & Kiểm soát CA** | Nhập số từng ô thủ công, dễ làm lệch CA hoặc mất cân bằng vai trò | **Pure-Editor Studio**: có đồng hồ **CA gợi ý (RCA)** tính theo thời gian thực, **Dồn điểm chuẩn Role** (tối ưu đúng chỉ số chính của 1 trong 98 vai trò mà không đẩy lố CA), **Chép DNA thông minh**, hiển thị **Delta Ghosting (`+N`/`-N`)**, chấm số lượng thay đổi trên từng tab (`•N`) và **Chuột phải để khôi phục từng ô** |
-| **Chỉnh độ thuận Chân Trái / Phải** | Chỉ hiển thị đọc hoặc chọn sơ sài | Chỉnh trực tiếp mức **1–20 riêng biệt cho cả Chân Trái và Chân Phải**, kèm 4 mẫu bấm 1 chạm (`Thuận 2 chân 20/20`, `Chân trái 20/12`, `Chân phải 12/20`, `Đổi L ↔ R`), đồng bộ thẳng lên Hero badge và gợi ý Traits |
-| **Gợi ý 63 Tuyệt kỹ (Traits) thông minh 3 Trục** | Danh sách checkbox tĩnh hoặc gợi ý máy móc theo tên vị trí chung | **Tự động đồng bộ theo Tactics đang xếp** (`Đá chính XI` / `Dự bị` / `Khớp sơ đồ`), có **Cổng chỉ số (Attribute Gate)** & **Kiểm tra chân thuận** tự hạ hạng trait nếu cầu thủ không đủ lực (vd: `Ném biên xa căng` bị hạ nếu `Ném biên dài < 13`), chấm điểm theo **đủ 11 Lối đá + 7 Tâm lý**, sắp xếp theo **`FitScore` (0–99đ)** để nút **`+ Gợi ý Top 4 hợp`** luôn chọn 4 trait xịn nhất |
-| **Giả lập lắp vào XI & Khay so sánh toàn cục** | Phải tự chỉnh chuyển nhượng hoặc ghi nhớ bằng tay | **Thử vào XI (What-If Simulation)**: nhấc bất kỳ cầu thủ nào (kể cả mục tiêu chuyển nhượng ngoài CLB) lắp thử vào sơ đồ hiện tại để xem ngay mức tăng/giảm **`+Nđ` Tổng XI / Công / Thủ** mà không đụng tới file save; tích hợp khay **`Ghim A/B` (`Ctrl+D`)** so sánh 1v1 mọi lúc |
-| **Cơ chế an toàn RAM & Hoàn tác theo giao dịch** | Ghi đè trực tiếp xuống RAM ngay khi gõ; khó hoàn tác đồng thời nhiều ô; rủi ro ghi nhầm khi game giải phóng vùng nhớ hoặc ngắt kết nối | **Staging Ledger + Live Diff Inspector**: mọi sửa đổi được xếp hàng kiểm tra từng địa chỉ trước khi nhấn `Ctrl+S`; mỗi patch đều kèm **`MemoryTargetGuard` đóng-an-toàn** đối chiếu đúng Player/Club ID trước khi ghi; từ chối commit ảo nếu game đã tắt; **Hoàn tác / Làm lại nguyên cụm (`Ctrl+Z` / `Ctrl+Y`)** chỉ với 1 bấm cho các thao tác nhiều trường |
-| **Chuẩn bị Top 18 trận đấu & Đóng băng tự động** | Phải chỉnh hồi thể lực từng người; freeze hay hỏng sau khi qua ngày / reload | **Sẵn sàng Top 18 + Đóng băng tự bắt lại địa chỉ**: 1 click hồi 100% Thể lực / Cảm giác bóng / Tinh thần cho 11 đá chính + 7 dự bị mạnh nhất và đóng băng tự động; khi bấm `F5` nạp lại game, địa chỉ đóng băng tự động ánh xạ lại qua `PersonSubobjectAddress` và **không đá người dùng khỏi tab cầu thủ đang mở** |
-| **Tự dò tìm cấu trúc bộ nhớ (Auto-Calibrator)** | Phụ thuộc bảng offset đóng gói cứng từ bên thứ ba, dễ gãy khi game cập nhật | `Fm27RuntimeScanner` phân tích **PE32+ / MSVC x64 RTTI & Vtable** tự động ngay lúc chạy + thuật toán **tự khôi phục ngày trong game (`GameDate`)** theo cụm ngày hợp đồng, hoàn toàn không chứa bảng offset bên thứ ba |
-| **Tactics 98 Role + Data Hub + Scouting + Regen** | Tách rời từng phần mềm hoặc phụ thuộc biểu đồ hạn chế trong game | **98 vai trò FM27 riêng biệt**, 12 sơ đồ + đọc file `.fmf`, phân tích **4 Giai đoạn / 23 Chỉ đạo**, xuất **Báo cáo chiến thuật `.md`**, **3 biểu đồ Radar CLB vs Giải đấu**, biểu đồ **Phân tán Công/Thủ toàn giải**, bộ lọc **Tuyển trạch (chỉ số thật + ẩn + 63 Traits + HĐ)**, sửa **CLB/Tài chính/Cơ sở vật chất/Staff**, và **Lò Wonderkid** |
-| **Giao diện Tiếng Việt bản địa & Tối/Sáng chuẩn** | Giao diện cũ chật hẹp, thiếu tiếng Việt tự nhiên | Thiết kế **Avalonia 11.3** hiện đại, chuyển đổi **Tiếng Việt / English** và **Tối / Sáng (WCAG)** tức thì, tự nhận diện bộ **Ảnh cầu thủ / Logo CLB (Facepack / Logopack)** sẵn có trên máy, bảng tìm nhanh **`Ctrl+K`** |
-| **Miễn phí 100%, Portable & Mã nguồn mở (MIT)** | Khóa tính năng trả phí, gắn quảng cáo hoặc đóng mã nguồn | Chạy thẳng bằng 1 file `.exe` độc lập, sạch sẽ, dữ liệu cá nhân lưu riêng tại `%LocalApplicationData%\ShinryoFM27-Origin\` |
+| **Vị trí & Chân Trái / Phải** | Gõ tay từng số cho 14 vị trí; chỉnh chân thuận sơ sài | **Bấm 1 chạm nút Mã vị trí (`ST`, `AMC`, `DR`…) để BẬT/TẮT tức thì `20 ↔ 1`**, bản đồ **Sân 2D tương tác**, và thanh **Chân Trái / Phải 1–20 riêng biệt** kèm 4 preset nhanh (`Thuận 2 chân 20/20`, `Chân trái 20/12`, `Chân phải 12/20`, `Đổi L ↔ R`) |
+| **Gợi ý 63 Tuyệt kỹ (Traits) 3 Trục** | Danh sách checkbox tĩnh hoặc gợi ý máy móc theo vị trí chung | **Tự động đồng bộ theo Tactics đang xếp** (`Đá chính XI` / `Dự bị` / `Khớp sơ đồ`), có **Cổng chỉ số (Attribute Gate)** & **Kiểm tra chân thuận** tự hạ hạng trait nếu cầu thủ thiếu lực (vd: `Ném biên xa căng` hạ nếu `Ném biên dài < 13`), chấm điểm theo **đủ 11 Lối đá + 7 Tâm lý**, sắp xếp theo **`FitScore` (0–99đ)** cho nút **`+ Gợi ý Top 4 hợp`** |
+| **Giả lập lắp vào XI & Khay so sánh** | Phải tự chỉnh chuyển nhượng hoặc ghi nhớ bằng tay | **Thử vào XI (What-If Simulation)**: nhấc bất kỳ cầu thủ nào (kể cả mục tiêu chuyển nhượng ngoài CLB) lắp thử vào sơ đồ để xem ngay mức tăng/giảm **`+Nđ` Tổng XI / Công / Thủ** mà không đụng tới save; tích hợp khay **`Ghim A/B` (`Ctrl+D`)** so sánh 1v1 mọi nơi |
+| **Cơ chế an toàn RAM & Hoàn tác** | Ghi đè trực tiếp xuống RAM ngay khi gõ; khó hoàn tác đồng thời nhiều ô; rủi ro ghi nhầm khi game giải phóng vùng nhớ hoặc ngắt kết nối | **Staging Ledger + Live Diff Inspector**: mọi sửa đổi được xếp hàng kiểm tra từng byte trước khi nhấn `Ctrl+S`; mỗi patch kèm **`MemoryTargetGuard` đóng-an-toàn** đối chiếu Player/Club ID; từ chối lưu ảo nếu game đã tắt; **Hoàn tác / Làm lại nguyên cụm (`Ctrl+Z` / `Ctrl+Y`)** |
+| **Chuẩn bị Top 18 & Tự nối Freeze** | Hồi thể lực từng người; freeze hay hỏng sau khi qua ngày / F5 | **Sẵn sàng Top 18 + Đóng băng tự bắt lại địa chỉ**: 1 click hồi 100% Thể lực / Cảm giác bóng / Tinh thần cho 11 đá chính + 7 dự bị mạnh nhất; nhấn `F5` tự động nối lại địa chỉ freeze qua `PersonSubobjectAddress` và **không đá người dùng khỏi tab đang mở** |
+| **Tự dò bộ nhớ (Auto-Calibrator)** | Phụ thuộc bảng offset đóng gói cứng từ bên thứ ba | `Fm27RuntimeScanner` phân tích **PE32+ / MSVC x64 RTTI & Vtable** ngay lúc chạy + tự khôi phục `GameDate` theo cụm ngày hợp đồng, 0% bảng offset bên thứ ba |
+| **Tactics 98 Role + Data Hub + Regen** | Tách rời từng app hoặc thiếu biểu đồ tổng quan giải đấu | **98 vai trò FM27**, 12 sơ đồ + đọc `.fmf`, **4 Giai đoạn / 23 Chỉ đạo**, xuất `.md`, **3 Radar CLB vs Giải**, **Phân tán Công/Thủ toàn giải**, lọc **Tuyển trạch đa điều kiện**, sửa **CLB/Staff**, và **Lò Wonderkid** |
+| **Onboarding Từng bước Song ngữ** | Khó biết hết tính năng ẩn & phím tắt hữu ích | Tích hợp sẵn **Hướng dẫn Từng bước cho 10 Màn hình** ngay trong app (nút **Hướng dẫn** / `F1`), cho phép **đổi live VI ↔ EN**, kèm **Mẹo thao tác nhanh** và nút **Mở màn hình này →** |
+| **Miễn phí 100%, Portable & MIT** | Khóa tính năng trả phí, gắn quảng cáo hoặc đóng mã nguồn | Chạy thẳng bằng 1 file `.exe` độc lập, dữ liệu lưu riêng tại `%LocalApplicationData%\ShinryoFM27-Origin\` |
 
 ---
 
-## Toàn bộ màn hình của bản v3.9.4
+## Hướng dẫn Chi tiết Từng màn hình (`v3.9.5`)
 
-### 1. Danh sách Cầu thủ, Tìm kiếm thông minh & Spotlight Radar
-Hỗ trợ cú pháp lọc nhanh (`st u21 ca>140 milan`), xem ngay biểu đồ lục giác 6 trục + Top 3 vai trò ở khung Chi tiết bên phải, ghim so sánh `A/B`, thử vào XI hoặc sửa hàng loạt.
-![Danh sách cầu thủ](docs/screenshots/01-players-browser.png)
+*(Toàn bộ ảnh giao diện dưới đây chụp trực tiếp từ bản **tiếng Anh** của `v3.9.5` để đồng bộ cho cộng đồng GitHub; bạn có thể chuyển tự do giữa **VI** và **EN** ngay ở góc dưới bên phải app hoặc trong cửa sổ Hướng dẫn.)*
 
-### 2. Pure-Editor Studio (`CA/PA`, Dồn điểm Role, Delta Ghosting & Khay so sánh)
-Theo dõi **CA gợi ý**, nút **Khớp CA → Gợi ý**, đánh dấu thay đổi trực quan trên từng chỉ số (`+3`) và tiêu đề tab (`•1`), khay **`So sánh: A vs B`** trên thanh công cụ, cùng nút **Hoàn tác / Lưu vào Game**.
-![Pure Editor Studio](docs/screenshots/02-player-studio-editor.png)
+### 1. Danh sách Cầu thủ, Lọc thông minh & Sửa hàng loạt
+![Players Browser](docs/screenshots/01-players-browser.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Gõ cú pháp lọc thông minh vào thanh tìm kiếm (vd: `st u21 ca>140 milan`) hoặc bấm nhanh các chip lọc (**U21 Wonderkids**, **Superstars CA ≥ 165**, **PA ≥ 175**).
+2. **Bấm 1 lần** vào một dòng bất kỳ để xem ngay **Radar 6 trục** và **Top 3 vai trò hợp nhất** ở cột Spotlight bên phải.
+3. **Nhấp đúp** vào dòng (hoặc bấm **Open Profile**) để mở Tab Hồ sơ cầu thủ; giữ `Ctrl` / `Shift` chọn nhiều dòng rồi chọn tác vụ ở ô Hàng loạt và bấm **Áp dụng**.
+
+---
+
+### 2. Pure-Editor Studio (`Chỉ số`, `CA gợi ý`, `Dồn điểm Role` & `Chép DNA`)
+![Player Studio Editor](docs/screenshots/02-player-studio-editor.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Chỉnh các chỉ số trực tiếp và quan sát **Rec CA** (CA gợi ý) tự cập nhật; bấm **Sync CA → Rec** để khớp lại CA chính thức đúng với lực thực tế.
+2. Bấm nút tối ưu theo vai trò (vd: **Focus Role Budget (AF (A))**) để hệ thống tự rút bớt điểm thừa ở các chỉ số phụ và bù sang chỉ số chính mà không đẩy lố CA.
+3. Mọi ô đã sửa đều hiện **`+N` / `-N` (Delta Ghosting)** và tăng số đếm trên tiêu đề tab (`•1`). **Chuột phải vào bất kỳ dòng chỉ số nào** → **Revert Field** để khôi phục riêng ô đó, hoặc bấm **Clone DNA…** để chép DNA từ hình mẫu.
+
+---
 
 ### 3. Bản đồ 14 Vị trí trên sân & Chỉnh độ thuận Chân Trái / Phải (1–20)
-Chạm trực tiếp vào node vị trí trên sân hoặc kéo số 1–20 cho 14 vị trí và **Độ thuận chân Trái / Phải** (có 4 preset nhanh `Thuận 2 chân 20/20`, `Chân trái 20/12`, `Chân phải 12/20`, `Đổi L ↔ R` hỗ trợ Hoàn tác trong 1 bước).
-![Vị trí và Chân thuận](docs/screenshots/03-positions-and-feet.png)
+![Positions and Feet](docs/screenshots/03-positions-and-feet.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. **Bấm thẳng vào nút Mã vị trí (`ST`, `AMC`, `DR`, `WBR`, `MC`…)** trong bảng 4 tuyến để **BẬT/TẮT tức thì `20 ↔ 1`** (`Tự nhiên ↔ Chưa quen`) — bấm vào vị trí đang `20` để tắt nhanh về `1`, hoặc bấm lại lần nữa để bật lên `20`!
+2. Ngoài ra có thể chạm trực tiếp lên các chấm tròn trên **Sân 2D bên trái**, gõ số `1–20` vào ô, hoặc dùng Bộ mẫu nhanh (**Front 3**, **Midfield Trio**, **Back Line**, **Wingbacks**, **All 14 = 20**).
+3. Ở thanh **PREFERRED FEET (1–20)**, kéo mức **Chân Trái / Phải** riêng biệt (tự nhân hệ số x5 xuống RAM) hoặc bấm 4 nút nhanh (**Both Feet 20/20**, **Left 20/12**, **Right 12/20**, **Swap L ↔ R**)—mọi thay đổi cặp chân đều hoàn tác gọn trong 1 bước **`Ctrl+Z`**.
+
+---
 
 ### 4. Tư vấn 63 Tuyệt kỹ (Traits) thông minh 3 Trục
-Tự đồng bộ đúng vị trí & vai trò trên sơ đồ (`⚡ Theo Tactics (4-2-3-1) · Đá chính XI: DR · FB (S) · Gegenpress · Tích cực`), lọc chéo **Chỉ số thật + Chân thuận + Lối đá + Tâm lý**, và xếp hạng giảm dần theo **`FitScore` (`99đ -> 84đ`)**.
-![Tư vấn Traits 3 trục](docs/screenshots/04-traits-3axis-advisor.png)
+![3-Axis Trait Advisor](docs/screenshots/04-traits-3axis-advisor.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Quan sát thanh xanh **`⚡ Synced Tactics`** — màn hình tự động nhận đúng ô Đá chính / Dự bị, Vai trò, Lối đá và Tâm lý thực tế từ sơ đồ đang xếp (vd: `4-2-3-1 · Starter XI · DR · FB (S) · Gegenpress · Positive`).
+2. Xem điểm tổng hợp **`FitScore` (0–99)** trên từng thẻ và các dòng giải thích chỉ số nền (những trait thiếu chỉ số hoặc trái chân thuận sẽ tự động bị hạ hạng kèm dòng cảnh báo màu vàng **`↓ Attribute gate`** thay vì gợi ý bừa).
+3. Bấm **`+ Add Top 4 Fitting`** để gắn ngay 4 tuyệt kỹ điểm cao nhất không xung đột, bấm **Remove Conflicts** để gỡ trait trái vai trò, hoặc tự chỉnh bộ lọc rồi bấm **`↺ Sync Active Tactics`** để quay về sơ đồ thật.
+
+---
 
 ### 5. Xếp đội hình 98 Vai trò & Mô phỏng "Thử vào XI"
-Xây dựng đội hình tối ưu theo từng sơ đồ / vai trò, kiểm tra chiều sâu 11 vị trí, nạp file `.fmf`, bấm **Sẵn sàng Top 18**, hoặc **Thử lắp cầu thủ bất kỳ vào XI** để đo chênh lệch điểm tổng XI theo thời gian thực.
-![Xếp đội hình và Mô phỏng XI](docs/screenshots/05-squad-builder-sim.png)
+![Squad Builder Sim](docs/screenshots/05-squad-builder-sim.png)
 
-### 6. Phân tích Chiến thuật FM27 chuyên sâu (4 Giai đoạn & 23 Chỉ đạo)
-Đánh giá điểm nghẽn từng tuyến, cảnh báo cầu thủ hụt thể lực / bình tĩnh / trái sở trường / trait xung đột ngay theo vai trò thực tế, và xuất báo cáo `.md`.
-![Phân tích chiến thuật sâu](docs/screenshots/06-tactics-deep-analysis.png)
+**Hướng dẫn thao tác từng bước:**
+1. Bấm trực tiếp vào bất kỳ cầu thủ nào trên **Sân 2D** để xem danh sách ứng viên thay thế, chip đánh giá Traits và đổi Role/Nhiệm vụ trong **98 vai trò FM27**.
+2. Chuyển sang **Squad Depth Matrix (11 Slots)** ở góc trên phải để kiểm tra độ dày Đá chính + Dự bị ở đủ 11 vị trí, hoặc nạp file chiến thuật `.fmf`.
+3. Bấm **Matchday Top 18** trước trận lớn (có thể bật kèm Đóng băng), hoặc bấm **Test in XI** từ bất kỳ hồ sơ nào để xem banner **WHAT-IF XI SIM** đo ngay mức tăng/giảm `+Δ` tổng XI mà không đụng vào file save.
+
+---
+
+### 6. Đánh giá Chiến thuật & Phân tích sâu FM27 (4 Giai đoạn & 23 Chỉ đạo)
+![Tactics Deep Analysis](docs/screenshots/06-tactics-deep-analysis.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Chọn CLB, Sơ đồ, Lối đá và Tâm lý đội bạn ở thanh trên rồi chọn bất kỳ **Đối thủ** nào để soi tương quan từng tuyến và Radar trong tab **Head to Head**.
+2. Kiểm tra tab **Improvements** và **Full XI & Bench** (mỗi ô tự rà soát Traits theo cả Lối đá lẫn Tâm lý; vị trí thiếu dự bị có nút **`+ Find backup →`** nhảy thẳng sang Tuyển trạch).
+3. Mở **FM27 Deep Analysis** để đọc chẩn đoán **4 Giai đoạn**, bấm xem chi tiết **23 Chỉ đạo chiến thuật**, rồi bấm **Export Dossier (`.md`)** để xuất báo cáo Markdown hoàn chỉnh.
+
+---
 
 ### 7. Data Hub FM27 — 3 Radar CLB & Biểu đồ Phân tán Toàn giải
-Đối chiếu trực tiếp sức mạnh **Tổng thể · Tấn công · Phòng ngự** của CLB bạn với mặt bằng giải đấu, kèm biểu đồ phân tán 4 góc phần tư Công vs Thủ toàn giải.
-![Data Hub Giải đấu](docs/screenshots/07-datahub-league-visuals.png)
+![Data Hub League Visuals](docs/screenshots/07-datahub-league-visuals.png)
 
-### 8. Trung tâm Tuyển trạch & Kế hoạch thay thế XI
-Chấm điểm **Hạng A / B / C / D** cho mọi mục tiêu theo từng ô đội hình hiện tại, kết hợp lọc đa điều kiện (chỉ số thật, chỉ số ẩn *Ổn định / Trận lớn / Chấn thương*, 63 Traits, thời hạn HĐ) và lưu chiến dịch tìm kiếm.
-![Trung tâm Tuyển trạch](docs/screenshots/08-scouting-workbench.png)
+**Hướng dẫn thao tác từng bước:**
+1. Trong mục **Tactics & Data Hub**, mở tab **FM27 Deep Analysis & Data Hub → Data Hub · League Visuals**.
+2. Đối chiếu **3 biểu đồ Radar** (**Team Overview**, **Team Attack**, **Team Defence**) đặt sức mạnh đội bạn chồng trực tiếp lên đường **Trung bình giải đấu**.
+3. Xem biểu đồ **Phân tán Công vs Thủ toàn giải** phía dưới để biết vị thế CLB, hoặc chuyển sang **Data Hub · Player Analysis** để so sánh cầu thủ với mặt bằng cùng vị trí toàn giải.
+
+---
+
+### 8. Trung tâm Tuyển trạch & Khay So sánh 1v1 (`Pin A/B`, `Ctrl+D`)
+![Scouting Workbench](docs/screenshots/08-scouting-workbench.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Chọn các bộ lọc 1 chạm (**U21 Wonderkids**, **Expiring ≤ 6m**, **Pressing Monsters**, **Big Match Stars**) hoặc mở **Advanced Filters** để lọc sâu chỉ số ẩn (**Consistency / Important Matches / Injury Proneness**), **63 Traits** và thời hạn HĐ.
+2. Chọn 1 mục tiêu để đọc **Phiếu báo cáo Tuyển trạch** bên phải chấm điểm trực tiếp so với trụ cột đá chính hiện tại ở vị trí đó (`+Δ`, danh sách Ưu/Nhược điểm).
+3. Dùng các tab **Squad Planner**, **Analytics & Scatter**, **Shortlists**, hoặc bấm **Pin A/B** (`Ctrl+D`) ở bất kỳ đâu để bật cửa sổ so sánh 1v1 hai cầu thủ.
+
+---
 
 ### 9. Quản lý CLB, Tài chính, Cơ sở vật chất & Staff
-Chỉnh sửa số dư, ngân sách chuyển nhượng/quỹ lương, giá vé, hệ thống sân tập, đào tạo trẻ, danh tiếng và kiểm tra các rủi ro hợp đồng / tài chính trong CLB.
-![CLB và Thế giới](docs/screenshots/09-clubs-and-world.png)
+![Clubs and World](docs/screenshots/09-clubs-and-world.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Chọn CLB bất kỳ ở cột trái (hoặc nhấn `Ctrl+K` tìm CLB) để xem báo cáo tài chính, quỹ lương và các hợp đồng sắp hết hạn.
+2. Chỉnh trực tiếp Số dư, Quỹ chuyển nhượng, Quỹ lương, Giá vé và điểm **Cơ sở tập luyện / Đào tạo trẻ / Tuyển mộ (1–20)**.
+3. Sử dụng các nút tác vụ hàng loạt cho cả CLB (**Heal Whole Squad**, **Max Morale Squad**, **Extend Expiring (+2y)**, **Match CA = PA (U21)**)—tự động đồng bộ sang mọi tab đang mở.
+
+---
 
 ### 10. Lò Đào tạo Regen & Nâng cấp Wonderkid
-Theo dõi lứa cầu thủ trẻ U18/U21, đối chiếu Thế hệ vàng và áp dụng nhanh các mẫu **Biến thành Wonderkid / Hình mẫu Huyền thoại**.
-![Lò Đào tạo và Regen](docs/screenshots/10-regen-wonderkid-studio.png)
+![Regen Wonderkid Studio](docs/screenshots/10-regen-wonderkid-studio.png)
 
-### 11. Giao diện Sáng (Light WCAG) & Đổi ngôn ngữ VI / EN tức thì
-Hỗ trợ cả giao diện **Tối (Dark)** dịu mắt lẫn **Sáng (Light)** tương phản cao, chuyển đổi mượt mà mà không mất trạng thái chỉnh sửa.
-![Giao diện Sáng](docs/screenshots/11-light-theme.png)
+**Hướng dẫn thao tác từng bước:**
+1. Theo dõi danh sách cầu thủ trẻ **U18 / U21** toàn thế giới hoặc chạy quét thử **Golden Generation** cho lò đào tạo CLB.
+2. Chuyển sang tab **Make Wonderkid…** (hoặc bấm trực tiếp trên thanh tiêu đề hồ sơ cầu thủ) để áp dụng nhanh khung tiềm năng / DNA huyền thoại.
+3. Trước khi lưu chính thức, bấm vào thanh **`N unsaved patch(es) ▴`** ở góc dưới trái để kiểm tra từng byte thay đổi trong **Live Diff Inspector** rồi nhấn **`Ctrl+S`**.
+
+---
+
+### 11. Giao diện Sáng (Light WCAG) & Đổi ngôn ngữ `VI / EN` tức thì
+![Light Theme](docs/screenshots/11-light-theme.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Bấm **Dark / Light** (hoặc **Tối / Sáng**) ở góc dưới phải thanh trạng thái để chuyển đổi mượt mà giữa 2 giao diện độ tương phản chuẩn WCAG.
+2. Bấm nút **EN / VI** ngay bên cạnh để chuyển toàn bộ ứng dụng (bao gồm tên 98 vai trò, 63 Traits, báo cáo chiến thuật) giữa Tiếng Việt và Tiếng Anh ngay lập tức.
+3. Bấm **Faces/Logos…** để trỏ tới thư mục ảnh/logo FM có sẵn trên máy—hệ thống tự nhận diện và hiển thị đồng bộ trên toàn bộ sân đấu và bảng danh sách.
+
+---
+
+### 12. Cửa sổ Hướng dẫn Từng bước Song ngữ (10 Màn hình) ngay trong App
+![Onboarding Screen Guide](docs/screenshots/12-onboarding-screen-guide.png)
+
+**Hướng dẫn thao tác từng bước:**
+1. Bấm nút **Hướng dẫn (`Guide`)** ở góc dưới phải (hoặc nhấn **`F1` → Mở Hướng dẫn 10 Màn hình**) bất cứ lúc nào khi đang dùng app.
+2. Bấm nút **`🌐 Tiếng Việt → EN`** (hoặc **`🌐 English → VI`**) ngay trên tiêu đề cửa sổ Hướng dẫn để đọc hướng dẫn chi tiết bằng cả hai ngôn ngữ.
+3. Bấm chọn lần lượt **10 chip màn hình**, xem các bước đánh số `1-2-3-4` kèm **💡 Mẹo thao tác nhanh**, rồi bấm **Mở màn hình này →** để nhảy thẳng tới khu vực tương ứng.
 
 ---
 
@@ -93,8 +169,8 @@ Hỗ trợ cả giao diện **Tối (Dark)** dịu mắt lẫn **Sáng (Light)**
 
 - **`ShinryoOrigin.Core`**: Mô hình domain (54 chỉ số, 63 Traits, 14 vị trí, 8 chỉ số tính cách ẩn, điều khoản hợp đồng, CLB, Staff, SVĐ, Giải đấu), kênh đọc/ghi Win32 (`Win32MemoryChannel` + `VirtualQueryEx`), `Fm27RuntimeScanner` tự dò PE32+ / MSVC x64 RTTI & Vtable, `Fm27LiveSession` kèm **`MemoryTargetGuard` đóng-an-toàn**, `TransactionLedger` (Hoàn tác/Làm lại theo Batch, Diff staging, `MassEditEngine`), `FreezeRegistry`, và kho lưu trữ cục bộ tách biệt tại `%LocalApplicationData%\ShinryoFM27-Origin\`.
 - **`ShinryoOrigin.Analytics`**: `RoleCatalog` (98 vai trò FM27 riêng biệt), `TraitFitEngine` (3 trục: chỉ số thật/chân thuận + 11 lối đá + 7 tâm lý + đồng bộ Tactics), `AttributeStudioEngine` (RCA, Dồn điểm Role, Chép DNA), `FormationCatalog` (12 sơ đồ + đọc `.fmf`), `TacticsEngine`, `LeagueDataHubEngine`, `TacticsDossierExporter` (`.md`), và `ScoutingWorkbenchEngine`.
-- **`ShinryoOrigin.Desktop`**: Ứng dụng Windows x64 Avalonia 11.3, đồ họa vector gốc (`HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `MetricBar`, `DuelBar`), tự nhận diện bộ ảnh/logo FM tại máy người dùng, song ngữ VI/EN và 2 giao diện Dark/Light.
-- **`ShinryoOrigin.Tests`**: Bộ 54 bài test xUnit kiểm chứng logic phân tích, ghi/hoàn tác RAM giả lập và render giao diện headless.
+- **`ShinryoOrigin.Desktop`**: Ứng dụng Windows x64 Avalonia 11.3, đồ họa vector gốc (`HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `MetricBar`, `DuelBar`), tự nhận diện bộ ảnh/logo FM tại máy người dùng, cửa sổ `OnboardingDialog` 10 màn hình song ngữ, và giao diện Dark/Light.
+- **`ShinryoOrigin.Tests`**: Bộ 55 bài test xUnit kiểm chứng logic phân tích, ghi/hoàn tác RAM giả lập và render giao diện headless.
 
 ---
 
@@ -107,8 +183,8 @@ Hỗ trợ cả giao diện **Tối (Dark)** dịu mắt lẫn **Sáng (Light)**
 | `Ctrl+Z` / `Ctrl+Y` | **Hoàn tác / Làm lại** nguyên cụm thao tác |
 | `Ctrl+D` | **Ghim / So sánh nhanh** cầu thủ đang xem vào Khay A/B |
 | `Ctrl+1` – `Ctrl+7` | Chuyển nhanh giữa 7 màn hình chức năng |
-| `F5` | **Tải lại dữ liệu FM27 sống** (vẫn giữ nguyên tab cầu thủ & màn hình hiện tại) |
-| `F1` | Mở hộp thoại Hướng dẫn & Phím tắt |
+| `F5` | **Tải lại dữ liệu FM27 sống** (giữ nguyên tab cầu thủ & màn hình hiện tại) |
+| `F1` | Mở hộp thoại Phím tắt & Hướng dẫn 10 Màn hình |
 
 ---
 
@@ -118,7 +194,7 @@ Hỗ trợ cả giao diện **Tối (Dark)** dịu mắt lẫn **Sáng (Light)**
 - Windows 10 / 11 (x64)
 - [.NET 10 SDK](https://dotnet.microsoft.com/) *(bản `.exe` phát hành sẵn là bản độc lập tự chứa runtime, người dùng cuối không cần cài thêm .NET)*
 
-### Chạy bộ kiểm thử Release (54 tests)
+### Chạy bộ kiểm thử Release (55 tests)
 ```powershell
 dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release
@@ -126,9 +202,9 @@ dotnet test ShinryoOrigin.slnx -c Release
 
 ### Đóng gói bản Portable phát hành
 ```powershell
-.\scripts\build-release.ps1 -Version 3.9.4
+.\scripts\build-release.ps1 -Version 3.9.5
 ```
-Xuất ra file chạy độc lập tại `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (hoặc `dist\ShinryoFM27-Origin-v3.9.4\`) kèm gói `dist\ShinryoFM27-Origin-v3.9.4-win-x64.zip` và `SHA256SUMS.txt`.
+Xuất ra file chạy độc lập tại `dist\ShinryoFM27-Origin\ShinryoFM27-Origin.exe` (hoặc `dist\ShinryoFM27-Origin-v3.9.5\`) kèm gói `dist\ShinryoFM27-Origin-v3.9.5-win-x64.zip` và `SHA256SUMS.txt`.
 
 ---
 

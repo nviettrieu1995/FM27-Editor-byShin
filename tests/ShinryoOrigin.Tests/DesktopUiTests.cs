@@ -1578,6 +1578,170 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void V395EnglishScreenshotsAndScreenByScreenOnboardingVerifyCleanly()
+    {
+        string? enOutDir = Environment.GetEnvironmentVariable("SHINRYO_ORIGIN_README_EN_DIR");
+
+        HeadlessDispatcher.Run(() =>
+        {
+            var prevLang = Loc.IsVi ? UiLanguage.Vietnamese : UiLanguage.English;
+            var prevTheme = OriginTheme.IsDark ? UiThemeMode.Dark : UiThemeMode.Light;
+            try
+            {
+                using var ws = new WorkspaceState(SandboxWorldGenerator.Create());
+                var club = ws.TargetClub!;
+                ws.SelectedFormationName = "4-2-3-1";
+                ws.SelectedPreset = TacticalPresetKind.Gegenpress;
+                ws.SelectedMentality = TeamMentality.Positive;
+
+                // 1. Verify Step 2 (10 Screen Guides) in BOTH Vietnamese and English
+                Loc.SetLanguage(UiLanguage.Vietnamese);
+                OriginTheme.SetMode(UiThemeMode.Dark);
+                var dlg = new OnboardingDialog(ws, _ => { }, initialStep: 2);
+                dlg.Show();
+                dlg.SelectScreenGuide(2); // Positions & Feet
+                ForceLayout(dlg);
+                var viTexts = dlg.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+                Assert.Contains(viTexts, t => t.Contains("20 ↔ 1"));
+                Assert.Contains(viTexts, t => t.Contains("Chân Trái / Phải"));
+
+                // Switch live via the bilingual EN/VI header toggle
+                Loc.SetLanguage(UiLanguage.English);
+                dlg.SelectStep(2);
+                dlg.SelectScreenGuide(2);
+                ForceLayout(dlg);
+                var enTexts = dlg.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+                Assert.Contains(enTexts, t => t.Contains("20 ↔ 1"));
+                Assert.Contains(enTexts, t => t.Contains("Left / Right Foot"));
+                if (!string.IsNullOrEmpty(enOutDir))
+                    SavePng(dlg, Path.Combine(enOutDir, "12-onboarding-screen-guide.png"));
+                dlg.Close();
+                HeadlessDispatcher.Pump();
+
+                // 2. Render all English UI workspace screenshots cleanly when requested
+                if (!string.IsNullOrEmpty(enOutDir))
+                {
+                    ws.Preferences.Language = UiLanguage.English;
+                    ws.Preferences.Theme = UiThemeMode.Dark;
+                    Loc.SetLanguage(UiLanguage.English);
+                    OriginTheme.SetMode(UiThemeMode.Dark);
+
+                    var formation = FormationCatalog.FindOrDefault("4-2-3-1");
+                    int drIdx = Enumerable.Range(0, formation.Slots.Count).First(i => formation.Slots[i].Position == PositionSlot.DefenderRight);
+                    ws.CustomSlotRoles[drIdx] = RoleCatalog.Find("FB_S")!;
+
+                    var squad = ws.SquadOf(club);
+                    var drStar = squad.First(p => p.GetPos(PositionSlot.Goalkeeper) < 15);
+                    drStar.Positions[(int)PositionSlot.DefenderRight] = 20;
+                    drStar.Positions[(int)PositionSlot.WingBackRight] = 17;
+                    drStar.SetAttr(Attr.Crossing, 17);
+                    drStar.SetAttr(Attr.Passing, 16);
+                    drStar.SetAttr(Attr.Vision, 15);
+                    drStar.SetAttr(Attr.LongThrows, 5);
+                    drStar.SetAttr(Attr.LeftFoot, 11);
+                    drStar.SetAttr(Attr.RightFoot, 19);
+                    ws.PinnedStarters[drIdx] = drStar;
+
+                    var outsider = ws.World.Players.First(p => p.ClubId != club.Id && p.Ca >= 170);
+                    ws.PinForCompare(outsider);
+                    ws.PinForCompare(drStar);
+
+                    var shell = new MainShellWindow(ws, suppressAutoOnboarding: true, autoConnectLive: false)
+                    {
+                        Width = 1480,
+                        Height = 920,
+                    };
+                    shell.Show();
+
+                    // 01: Players Browser
+                    shell.EnterSection(0);
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "01-players-browser.png"));
+
+                    // 02: Pure-Editor Studio (Tab 0 with +3 delta & RCA)
+                    AttributeStudioEngine.WriteAttr(drStar, Attr.Finishing, (byte)Math.Clamp(drStar.GetAttr(Attr.Finishing) + 3, 1, 20), null, ws.Ledger);
+                    shell.OpenPlayerProfile(drStar);
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "02-player-studio-editor.png"));
+
+                    var editor = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().First();
+                    var tabCtrl = editor.GetVisualDescendants().OfType<TabControl>().First();
+
+                    // 03: Positions & Left/Right Feet (after clicking Both Feet 20/20)
+                    tabCtrl.SelectedIndex = 1;
+                    ForceLayout(shell);
+                    var bothBtn = editor.GetVisualDescendants().OfType<Button>().First(b =>
+                        (b.Content?.ToString() ?? "") == "Both Feet (20/20)");
+                    bothBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "03-positions-and-feet.png"));
+
+                    // 04: 3-Axis Traits Advisor synced to active tactics
+                    tabCtrl.SelectedIndex = 3;
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "04-traits-3axis-advisor.png"));
+
+                    // 05: Squad Builder + Test in XI Simulation Banner
+                    ws.StartSimulateInXi(outsider);
+                    shell.EnterSection(2);
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "05-squad-builder-sim.png"));
+                    ws.ExitSimulateInXi(silent: true);
+
+                    // 06 & 07: Deep FM27 Tactics & Data Hub
+                    shell.EnterSection(3);
+                    ForceLayout(shell);
+                    var tactics = shell.GetVisualDescendants().OfType<TacticsRatingView>().First();
+                    var tacTabs = tactics.GetVisualDescendants().OfType<TabControl>().First();
+                    tacTabs.SelectedIndex = 4;
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "06-tactics-deep-analysis.png"));
+
+                    var dataHubBtn = tactics.GetVisualDescendants().OfType<Button>()
+                        .First(b => (b.Content?.ToString() ?? "").Contains("League Visuals"));
+                    dataHubBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "07-datahub-league-visuals.png"));
+
+                    // 08: Scouting Workbench
+                    shell.EnterSection(4);
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "08-scouting-workbench.png"));
+
+                    // 09: Clubs & Finances
+                    shell.EnterSection(1);
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "09-clubs-and-world.png"));
+
+                    // 10: Regen & Wonderkid Studio
+                    shell.EnterSection(6);
+                    ForceLayout(shell);
+                    var regenView = shell.GetVisualDescendants().OfType<RegenLabView>().First();
+                    var forgeBtn = regenView.GetVisualDescendants().OfType<Button>()
+                        .First(b => (b.Content?.ToString() ?? "").Contains("Golden Generation"));
+                    forgeBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "10-regen-wonderkid-studio.png"));
+
+                    // 11: Light WCAG Theme (Tactics & Data Hub in English Light mode)
+                    OriginTheme.SetMode(UiThemeMode.Light);
+                    shell.EnterSection(3);
+                    ForceLayout(shell);
+                    SavePng(shell, Path.Combine(enOutDir, "11-light-theme.png"));
+
+                    shell.Close();
+                    HeadlessDispatcher.Pump();
+                }
+            }
+            finally
+            {
+                Loc.SetLanguage(prevLang);
+                OriginTheme.SetMode(prevTheme);
+            }
+        });
+    }
+
     static void ForceLayout(Window win)
     {
         HeadlessDispatcher.Pump();

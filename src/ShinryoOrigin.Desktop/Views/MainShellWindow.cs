@@ -306,7 +306,7 @@ public sealed class MainShellWindow : Window
                     LetterSpacing = 0.6,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
-                OriginTheme.Pill("v3.9.4", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.9.5", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -437,7 +437,7 @@ public sealed class MainShellWindow : Window
             graphicsBtn.Content = Loc.T("Faces/Logos…", "Ảnh/Logo…");
             guideBtn.Content = Loc.T("Guide", "Hướng dẫn");
         });
-        guideBtn.Click += async (_, _) => await OpenOnboardingAsync(0);
+        guideBtn.Click += async (_, _) => await OpenOnboardingAsync(State.World.Players.Count > 0 ? 2 : 0);
         graphicsBtn.Click += async (_, _) => await PickGraphicsFolderAsync();
 
         var helpBtn = new Button { Content = "?", Height = 26, Width = 28, Padding = new Thickness(0), FontSize = 11.5, Classes = { "ghost" } };
@@ -1752,7 +1752,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.4", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.9.5", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -1769,7 +1769,7 @@ public sealed class MainShellWindow : Window
             },
         }, OriginTheme.AccentCyan);
 
-        var openGuideBtn = new Button { Content = Loc.T("Open 2-Step Quick Guide", "Mở Hướng dẫn khởi động 2 bước"), Classes = { "ghost" }, Height = 30 };
+        var openGuideBtn = new Button { Content = Loc.T("Open Interactive Guide (10 Screens)", "Mở Hướng dẫn 10 Màn hình"), Classes = { "ghost" }, Height = 30 };
         var closeBtn = new Button { Content = Loc.T("Close", "Đóng"), Classes = { "accent" }, Height = 30 };
         var footerActions = new StackPanel
         {
@@ -1800,7 +1800,7 @@ public sealed class MainShellWindow : Window
         openGuideBtn.Click += async (_, _) =>
         {
             dlg.Close();
-            await OpenOnboardingAsync(0);
+            await OpenOnboardingAsync(2);
         };
         closeBtn.Click += (_, _) => dlg.Close();
         dlg.KeyDown += (_, ke) => { if (ke.Key == Key.Escape) { dlg.Close(); ke.Handled = true; } };
