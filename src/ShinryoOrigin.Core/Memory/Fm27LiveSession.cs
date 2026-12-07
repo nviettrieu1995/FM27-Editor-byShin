@@ -982,11 +982,75 @@ public sealed class Fm27LiveSession : IDisposable
                 snapshot.UserActiveMentalityIndex = mentalityRaw - 1;
 
             Span<ushort> masks = stackalloc ushort[11];
+            Span<ushort> sides = stackalloc ushort[11];
             for (int s = 0; s < 11; s++)
+            {
                 masks[s] = BinaryPrimitives.ReadUInt16LittleEndian(tacBuf.AsSpan(0x110 + s * 0x48 + 8, 2));
+                sides[s] = BinaryPrimitives.ReadUInt16LittleEndian(tacBuf.AsSpan(0x110 + s * 0x48 + 10, 2));
+            }
 
             snapshot.UserActiveFormation = ClassifyFormationFromMasks(masks, rawName) ?? snapshot.UserActiveFormation;
+            ReadUserActiveStartingXi(userFirstTeamAddr, masks, sides, snapshot);
             return;
+        }
+    }
+
+    void ReadUserActiveStartingXi(ulong userFirstTeamAddr, ReadOnlySpan<ushort> masks, ReadOnlySpan<ushort> sides, WorldSnapshot snapshot)
+    {
+        try
+        {
+            if (userFirstTeamAddr < 0x10000UL || userFirstTeamAddr > 0x7FFF_FFFF_FFFFUL) return;
+            ulong pA0 = Memory.ReadUInt64(userFirstTeamAddr + 0xA0);
+            if (pA0 < 0x10000UL || pA0 > 0x7FFF_FFFF_FFFFUL) return;
+            ulong pD0 = Memory.ReadUInt64(pA0 + 0xD0);
+            if (pD0 < 0x10000UL || pD0 > 0x7FFF_FFFF_FFFFUL) return;
+            if (Memory.ReadUInt64(pD0 + 0xA0) != userFirstTeamAddr) return;
+
+            byte[] selBuf = new byte[0x60];
+            if (!Memory.TryReadBytes(pD0, selBuf)) return;
+
+            Span<uint> rks = stackalloc uint[11];
+            var needed = new HashSet<uint>(11);
+            for (int s = 0; s < 11; s++)
+            {
+                uint rk = BinaryPrimitives.ReadUInt32LittleEndian(selBuf.AsSpan(0x30 + s * 4, 4));
+                rks[s] = rk;
+                if (rk > 0 && rk != uint.MaxValue)
+                    needed.Add(rk);
+            }
+            if (needed.Count == 0) return;
+
+            var rkToPlayerId = new Dictionary<uint, int>(needed.Count);
+            int userClubId = snapshot.Clubs.FirstOrDefault(c => c.IsUserControlled)?.Id ?? 0;
+
+            void IndexFromPool(IEnumerable<PlayerEntity> pool)
+            {
+                foreach (var p in pool)
+                {
+                    if (rkToPlayerId.Count >= needed.Count) break;
+                    if (p.PersonSubobjectAddress < 0x1_0000_0000UL) continue;
+                    uint rk = Memory.ReadUInt32(p.PersonSubobjectAddress + 8);
+                    if (rk > 0 && needed.Contains(rk))
+                        rkToPlayerId[rk] = p.Id;
+                }
+            }
+
+            if (userClubId > 0)
+                IndexFromPool(snapshot.Players.Where(p => p.ClubId == userClubId));
+            if (rkToPlayerId.Count < needed.Count)
+                IndexFromPool(snapshot.Players.Where(p => p.ClubId != userClubId));
+
+            snapshot.UserActiveLineup.Clear();
+            for (int s = 0; s < 11; s++)
+            {
+                uint rk = rks[s];
+                if (rk > 0 && rk != uint.MaxValue && rkToPlayerId.TryGetValue(rk, out int pid))
+                    snapshot.UserActiveLineup.Add(new LiveTacticSlotPick(s, masks[s], sides[s], pid));
+            }
+        }
+        catch
+        {
+            // Keep WorldSnapshot load resilient if team selection pointers differ on an unsupported build.
         }
     }
 
@@ -1587,6 +1651,72 @@ public sealed class Fm27LiveSession : IDisposable
         return true;
     }
 
+    public bool WritePlayerReputation(
+        PlayerEntity player,
+        TransactionLedger ledger,
+        short? homeRep = null,
+        short? currentRep = null,
+        short? worldRep = null)
+    {
+        if (player.Address < 0x10000) return false;
+        var guard = PlayerGuard(player);
+        bool allOk = true;
+        ledger.BeginBatch();
+        try
+        {
+            if (homeRep is short nextHome)
+            {
+                short clamped = Math.Clamp(nextHome, (short)0, (short)10000);
+                short oldVal = player.HomeRep;
+                if (clamped != oldVal)
+                {
+                    if (Abi.PlayerHomeRep > 0)
+                    {
+                        ledger.Record(player.Address + Abi.PlayerHomeRep, TransactionLedger.Int16Bytes(oldVal), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Home Rep -> {clamped}",
+                            onUndo: () => player.HomeRep = oldVal, onRedo: () => player.HomeRep = clamped, guard: guard);
+                        player.HomeRep = clamped;
+                    }
+                    else allOk = false;
+                }
+            }
+            if (currentRep is short nextCur)
+            {
+                short clamped = Math.Clamp(nextCur, (short)0, (short)10000);
+                short oldVal = player.CurrentRep;
+                if (clamped != oldVal)
+                {
+                    if (Abi.PlayerCurRep > 0)
+                    {
+                        ledger.Record(player.Address + Abi.PlayerCurRep, TransactionLedger.Int16Bytes(oldVal), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Current Rep -> {clamped}",
+                            onUndo: () => player.CurrentRep = oldVal, onRedo: () => player.CurrentRep = clamped, guard: guard);
+                        player.CurrentRep = clamped;
+                    }
+                    else allOk = false;
+                }
+            }
+            if (worldRep is short nextWorld)
+            {
+                short clamped = Math.Clamp(nextWorld, (short)0, (short)10000);
+                short oldVal = player.WorldRep;
+                if (clamped != oldVal)
+                {
+                    if (Abi.PlayerWorldRep > 0)
+                    {
+                        ledger.Record(player.Address + Abi.PlayerWorldRep, TransactionLedger.Int16Bytes(oldVal), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: World Rep -> {clamped}",
+                            onUndo: () => player.WorldRep = oldVal, onRedo: () => player.WorldRep = clamped, guard: guard);
+                        player.WorldRep = clamped;
+                    }
+                    else allOk = false;
+                }
+            }
+        }
+        finally
+        {
+            ledger.EndBatch();
+        }
+        return allOk;
+    }
+
     public bool WritePlayerTraits(PlayerEntity player, TransactionLedger ledger, TraitFlag newTraits)
     {
         TraitFlag oldTraits = player.Traits;
@@ -1613,8 +1743,10 @@ public sealed class Fm27LiveSession : IDisposable
         if (!Abi.PlayerPersonalityOffsets.TryGetValue(trait, out uint off) || off == 0) return false;
 
         uint basePlayerSubOff = Build.PlayerSubobjectOffsets?.Values.Where(v => v > 0).DefaultIfEmpty(0u).Min() ?? 0u;
-        ulong addr = player.PersonSubobjectAddress >= 0x10000 && basePlayerSubOff > 0 && off >= basePlayerSubOff
-            ? player.PersonSubobjectAddress + (off - basePlayerSubOff)
+        ulong addr = player.PersonSubobjectAddress >= 0x10000
+            ? (basePlayerSubOff > 0 && off >= basePlayerSubOff
+                ? player.PersonSubobjectAddress + (off - basePlayerSubOff)
+                : player.PersonSubobjectAddress + off)
             : (player.Address >= 0x10000 ? player.Address + off : 0);
         if (addr < 0x10000) return false;
 
@@ -1649,7 +1781,6 @@ public sealed class Fm27LiveSession : IDisposable
         byte? morale = null,
         int? askingPriceEur = null)
     {
-        bool anyRecorded = false;
         bool anyFailed = false;
         var guard = PlayerGuard(player);
         ledger.BeginBatch();
@@ -1666,7 +1797,6 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerCondition, TransactionLedger.Int16Bytes(oldCond), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Condition -> {clamped / 100.0:0.0}%",
                             onUndo: () => player.Condition = oldCond, onRedo: () => player.Condition = clamped, guard: guard);
                         player.Condition = clamped;
-                        anyRecorded = true;
                     }
                     else anyFailed = true;
                 }
@@ -1682,7 +1812,6 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerSharpness, TransactionLedger.Int16Bytes(oldSharp), TransactionLedger.Int16Bytes(clamped), $"{player.DisplayName}: Sharpness -> {clamped / 100.0:0.0}%",
                             onUndo: () => player.MatchSharpness = oldSharp, onRedo: () => player.MatchSharpness = clamped, guard: guard);
                         player.MatchSharpness = clamped;
-                        anyRecorded = true;
                     }
                     else anyFailed = true;
                 }
@@ -1698,7 +1827,6 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerMorale, [oldMorale], [clamped], $"{player.DisplayName}: Morale -> {clamped}",
                             onUndo: () => player.Morale = oldMorale, onRedo: () => player.Morale = clamped, guard: guard);
                         player.Morale = clamped;
-                        anyRecorded = true;
                     }
                     else anyFailed = true;
                 }
@@ -1714,7 +1842,6 @@ public sealed class Fm27LiveSession : IDisposable
                         ledger.Record(player.Address + Abi.PlayerAskingPrice, TransactionLedger.Int32Bytes(oldPrice), TransactionLedger.Int32Bytes(clamped), $"{player.DisplayName}: Asking Price -> €{clamped:N0}",
                             onUndo: () => player.AskingPriceEur = oldPrice, onRedo: () => player.AskingPriceEur = clamped, guard: guard);
                         player.AskingPriceEur = clamped;
-                        anyRecorded = true;
                     }
                     else anyFailed = true;
                 }
@@ -1724,7 +1851,7 @@ public sealed class Fm27LiveSession : IDisposable
         {
             ledger.EndBatch();
         }
-        return !anyFailed || anyRecorded;
+        return !anyFailed;
     }
 
     public bool WritePlayerContract(
@@ -1800,13 +1927,18 @@ public sealed class Fm27LiveSession : IDisposable
                 uint squadOff = Abi.ContractSquadNumber > 0 ? Abi.ContractSquadNumber : (Abi.ContractExpiryDate >= 0x40 ? Abi.ContractExpiryDate + 0x15u : 0u);
                 if (clamped != oldNum)
                 {
-                    if (squadOff > 0)
+                    if (squadOff > 0 && Memory.IsAlive)
                     {
-                        byte beforeByte = oldNum == 0 ? Memory.ReadByte(cAddr + squadOff) : oldNum;
-                        byte afterByte = clamped == 0 ? (byte)255 : clamped;
-                        ledger.Record(cAddr + squadOff, [beforeByte], [afterByte], $"{player.DisplayName}: Squad # -> {clamped}",
-                            onUndo: () => player.SquadNumber = oldNum, onRedo: () => player.SquadNumber = clamped, guard: guard);
-                        player.SquadNumber = clamped;
+                        byte[] sqBuf = new byte[1];
+                        if (oldNum != 0 || Memory.TryReadBytes(cAddr + squadOff, sqBuf))
+                        {
+                            byte beforeByte = oldNum == 0 ? sqBuf[0] : oldNum;
+                            byte afterByte = clamped == 0 ? (byte)255 : clamped;
+                            ledger.Record(cAddr + squadOff, [beforeByte], [afterByte], $"{player.DisplayName}: Squad # -> {clamped}",
+                                onUndo: () => player.SquadNumber = oldNum, onRedo: () => player.SquadNumber = clamped, guard: guard);
+                            player.SquadNumber = clamped;
+                        }
+                        else anyWritten = false;
                     }
                     else anyWritten = false;
                 }
@@ -1817,10 +1949,13 @@ public sealed class Fm27LiveSession : IDisposable
                 ushort clamped = Math.Clamp(nextPt, (ushort)1, (ushort)0x20);
                 if (clamped != oldPt)
                 {
-                    if (Abi.ContractExpiryDate >= 0x40)
+                    if (Abi.ContractExpiryDate >= 0x40 && Memory.IsAlive)
                     {
                         ulong ptAddr = cAddr + Abi.ContractExpiryDate + 0x0C;
-                        ushort liveSecond = Memory.ReadUInt16(ptAddr + 2);
+                        byte[] pt2Buf = new byte[2];
+                        ushort liveSecond = Memory.TryReadBytes(ptAddr + 2, pt2Buf)
+                            ? System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(pt2Buf)
+                            : ushort.MaxValue;
                         ledger.Record(ptAddr, TransactionLedger.UInt16Bytes(oldPt), TransactionLedger.UInt16Bytes(clamped), $"{player.DisplayName}: Playing Time -> 0x{clamped:X}",
                             onUndo: () => player.PlayingTimeCode = oldPt, onRedo: () => player.PlayingTimeCode = clamped, guard: guard);
                         if (liveSecond == oldPt)

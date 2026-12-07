@@ -48,6 +48,7 @@ public sealed class WorkspaceState : IDisposable
     public int? OpponentClubId { get; set; }
     public Dictionary<int, RoleDefinition> CustomSlotRoles { get; } = [];
     public Dictionary<int, PlayerEntity> PinnedStarters { get; } = [];
+    public bool IsUsingLiveInGameLineup { get; private set; }
     public FmfProbeResult? LoadedFmf { get; private set; }
 
     // Global 2-Slot Compare Tray
@@ -142,15 +143,23 @@ public sealed class WorkspaceState : IDisposable
         Ledger.Clear();
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
-        ExitSimulateInXi(silent: true);
+        ExitSimulateInXi(silent: true, restorePreviousPins: false);
         PinnedCompareA = null;
         PinnedCompareB = null;
         World = world;
         Freezes.RebindToWorld(world, next?.Abi);
         if (next is null || Freezes.Entries.Count == 0)
+        {
             SetAutoFreeze(false);
+        }
         else if (AutoFreezeEnabled)
+        {
             Freezes.Enforce(next.Memory);
+            if (Freezes.Entries.Count == 0)
+                SetAutoFreeze(false);
+            else
+                SyncFrozenEntitiesFromRegistry();
+        }
         SelectDefaultClubsFromWorld();
         WorldReloaded?.Invoke();
         FreezeStateChanged?.Invoke();
@@ -165,8 +174,46 @@ public sealed class WorkspaceState : IDisposable
         SelectedFormationName = formationName;
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
-        ExitSimulateInXi(silent: true);
+        IsUsingLiveInGameLineup = false;
+        ExitSimulateInXi(silent: true, restorePreviousPins: false);
         NotifyTacticsChanged();
+    }
+
+    public int ApplyLiveInGameLineup(bool notify = true)
+    {
+        var club = TargetClub;
+        if (club is null || !club.IsUserControlled || World.UserActiveLineup.Count < 6)
+        {
+            IsUsingLiveInGameLineup = false;
+            return 0;
+        }
+
+        var playerById = new Dictionary<int, PlayerEntity>(World.Players.Count);
+        foreach (var pl in World.Players)
+            playerById.TryAdd(pl.Id, pl);
+        var formation = FormationCatalog.FindOrDefault(SelectedFormationName);
+        var mapped = FormationCatalog.MapLiveLineupToFormationSlots(World.UserActiveLineup, playerById, formation);
+
+        PinnedStarters.Clear();
+        foreach (var kv in mapped)
+            PinnedStarters[kv.Key] = kv.Value;
+
+        IsUsingLiveInGameLineup = mapped.Count >= 6;
+        ExitSimulateInXi(silent: true, restorePreviousPins: false);
+        if (notify)
+            NotifyTacticsChanged();
+        return mapped.Count;
+    }
+
+    public void ClearLiveInGameLineupFlag() => IsUsingLiveInGameLineup = false;
+
+    public void ClearPinnedStartersToAutoBestXi(bool notify = true)
+    {
+        PinnedStarters.Clear();
+        IsUsingLiveInGameLineup = false;
+        ExitSimulateInXi(silent: true, restorePreviousPins: false);
+        if (notify)
+            NotifyTacticsChanged();
     }
 
     public void ApplyLoadedFmf(FmfProbeResult probe)
@@ -193,12 +240,15 @@ public sealed class WorkspaceState : IDisposable
     {
         SelectedClubId = clubId;
         PinnedStarters.Clear();
-        ExitSimulateInXi(silent: true);
+        IsUsingLiveInGameLineup = false;
+        ExitSimulateInXi(silent: true, restorePreviousPins: false);
         NotifyTacticsChanged();
     }
 
     public void SetAutoFreeze(bool enabled)
     {
+        if (enabled && (IsDisconnectedLiveWorld || (!IsSandboxMode && LiveSession is null)))
+            enabled = false;
         AutoFreezeEnabled = enabled;
         if (enabled)
         {
@@ -217,7 +267,7 @@ public sealed class WorkspaceState : IDisposable
                     Freezes.Enforce(sess.Memory);
                     if (Freezes.LastStaleRemovedCount > removedBefore)
                     {
-                        if (Freezes.Entries.Count == 0) AutoFreezeEnabled = false;
+                        if (Freezes.Entries.Count == 0) SetAutoFreeze(false);
                         bool vi = Preferences.Language == UiLanguage.Vietnamese;
                         string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
                         NotifyToast(
@@ -287,7 +337,7 @@ public sealed class WorkspaceState : IDisposable
                 false);
         }
 
-        if (IsSandboxMode || (ram == 0 && sbx > 0))
+        if (IsSandboxMode)
         {
             return (ram, sbx, 0, false,
                 isVi
@@ -296,10 +346,23 @@ public sealed class WorkspaceState : IDisposable
                 false);
         }
 
+        if (ram == 0 && sbx > 0)
+        {
+            return (0, sbx, 0, false,
+                isVi
+                    ? $"Không ghi được byte nào xuống RAM FM27 ({sbx} thay đổi chỉ nằm tạm trên giao diện — thiếu địa chỉ bộ nhớ FM27)."
+                    : $"0 live RAM bytes written ({sbx} UI-only entry/entries lacked live FM27 memory addresses).",
+                true);
+        }
+
+        string skippedNote = sbx > 0
+            ? (isVi ? $" ({sbx} mục không có địa chỉ RAM đã bị bỏ qua)." : $" ({sbx} unmapped non-RAM item(s) skipped).")
+            : "";
+
         return (ram, sbx, 0, false,
-            isVi
+            (isVi
                 ? $"Đã ghi & xác minh {ram} thay đổi vào RAM FM27 — chuyển màn hình trong game để thấy cập nhật (KHÔNG Load lại save)."
-                : $"Verified {ram} live RAM edit(s) in FM27 — switch screen in-game to refresh (do NOT reload save).",
+                : $"Verified {ram} live RAM edit(s) in FM27 — switch screen in-game to refresh (do NOT reload save).") + skippedNote,
             false);
     }
 
@@ -340,6 +403,12 @@ public sealed class WorkspaceState : IDisposable
             SelectedPreset = mappedPreset;
         if (World.UserActiveMentalityIndex is >= 0 and <= 6 && Enum.IsDefined(typeof(TeamMentality), World.UserActiveMentalityIndex.Value))
             SelectedMentality = (TeamMentality)World.UserActiveMentalityIndex.Value;
+
+        if (ApplyLiveInGameLineup(notify: false) == 0)
+        {
+            PinnedStarters.Clear();
+            IsUsingLiveInGameLineup = false;
+        }
 
         if (World.NextOpponentClubId is { } nextOppId
             && nextOppId != SelectedClubId
@@ -449,19 +518,22 @@ public sealed class WorkspaceState : IDisposable
         return (true, bestSlotIdx, delta, formation.Slots[bestSlotIdx].Label);
     }
 
-    public void ExitSimulateInXi(bool silent = false)
+    public void ExitSimulateInXi(bool silent = false, bool restorePreviousPins = true)
     {
         bool hadSim = SimulatedPlayer is not null || SimulatedSlotIndex is not null;
         var simPlayer = SimulatedPlayer;
-        if (SimulatedSlotIndex is { } idx)
+        if (restorePreviousPins)
         {
-            if (_preSimPinnedPlayer is { } prev)
-                PinnedStarters[idx] = prev;
-            else
-                PinnedStarters.Remove(idx);
+            if (SimulatedSlotIndex is { } idx)
+            {
+                if (_preSimPinnedPlayer is { } prev)
+                    PinnedStarters[idx] = prev;
+                else
+                    PinnedStarters.Remove(idx);
+            }
+            if (_preSimRemovedTargetSlot is { } oldSlot && simPlayer is not null && !PinnedStarters.ContainsKey(oldSlot))
+                PinnedStarters[oldSlot] = simPlayer;
         }
-        if (_preSimRemovedTargetSlot is { } oldSlot && simPlayer is not null && !PinnedStarters.ContainsKey(oldSlot))
-            PinnedStarters[oldSlot] = simPlayer;
         SimulatedSlotIndex = null;
         SimulatedPlayer = null;
         SimulatedReplacedPlayer = null;
@@ -526,6 +598,7 @@ public sealed class WorkspaceState : IDisposable
 
     public (int Modified, int Frozen) ApplyMatchdayReadyTop18(bool alsoFreeze = false)
     {
+        if (IsDisconnectedLiveWorld) return (0, 0);
         var club = TargetClub;
         var squad = SquadOf(club);
         if (squad.Count == 0) return (0, 0);
@@ -550,10 +623,13 @@ public sealed class WorkspaceState : IDisposable
         if (top18.Count == 0) return (0, 0);
 
         Ledger.BeginBatch();
+        int matchdayBatchId = Ledger.ActiveBatchId;
+        int modifiedCount = 0;
         try
         {
-            MassEditEngine.ApplyBatch(top18, MassEditActionKind.HealAndPeakCondition, 0, LiveSession?.Abi, Ledger);
-            MassEditEngine.ApplyBatch(top18, MassEditActionKind.MaxMoraleAndFreshness, 0, LiveSession?.Abi, Ledger);
+            int c1 = MassEditEngine.ApplyBatch(top18, MassEditActionKind.HealAndPeakCondition, 0, LiveSession?.Abi, Ledger, allowSandboxFallback: CanEditSandbox);
+            int c2 = MassEditEngine.ApplyBatch(top18, MassEditActionKind.MaxMoraleAndFreshness, 0, LiveSession?.Abi, Ledger, allowSandboxFallback: CanEditSandbox);
+            modifiedCount = Math.Clamp(Math.Max(c1, c2), 0, top18.Count);
         }
         finally
         {
@@ -564,15 +640,19 @@ public sealed class WorkspaceState : IDisposable
         if (alsoFreeze)
         {
             var abi = LiveSession?.Abi;
-            uint relId = abi is not null && abi.PersonSubobjectIdOffset > 0 ? abi.PersonSubobjectIdOffset : 0x0Cu;
+            uint relId = LiveSession is { } ls
+                ? FreezeRegistry.ResolvePersonIdOffset(ls.Abi, ls.Build.PlayerSubobjectOffsets?.Values.Where(v => v > 0).DefaultIfEmpty(0x288u).Min() ?? 0x288u)
+                : FreezeRegistry.ResolvePersonIdOffset(abi);
             foreach (var p in top18)
             {
+                bool canCondRam = World.IsLiveProcess && p.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
+                if (!canCondRam && !CanEditSandbox) continue;
+
                 var guard = abi is not null
                     ? (p.PersonSubobjectAddress >= 0x10000
                         ? new MemoryTargetGuard(p.PersonSubobjectAddress, relId, p.Id)
                         : (p.Address >= 0x10000 && abi.PlayerId > 0 ? new MemoryTargetGuard(p.Address, abi.PlayerId, p.Id) : null))
                     : null;
-                bool canCondRam = World.IsLiveProcess && p.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
                 ulong condAddr = canCondRam ? p.Address + abi!.PlayerCondition : (ulong)(0x100000L + p.Id);
                 Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, condAddr, TransactionLedger.Int16Bytes(10000), "100% Fitness", "Condition", canCondRam, guard));
                 if (World.IsLiveProcess && p.Address >= 0x10000 && abi is not null)
@@ -584,19 +664,40 @@ public sealed class WorkspaceState : IDisposable
                 }
                 frozen++;
             }
-            if (LiveSession is { } sess)
+            if (frozen > 0)
             {
-                Ledger.CommitAll(sess.Memory);
-                Freezes.Enforce(sess.Memory);
+                if (LiveSession is { } sess)
+                {
+                    Ledger.CommitBatch(sess.Memory, matchdayBatchId);
+                    Freezes.Enforce(sess.Memory);
+                }
+                SetAutoFreeze(true);
             }
-            SetAutoFreeze(true);
         }
 
         NotifyTacticsChanged();
         NotifyLedgerMutated();
         if (alsoFreeze)
             NotifyFreezeChanged();
-        return (top18.Count, frozen);
+        return (Math.Max(modifiedCount, frozen), frozen);
+    }
+
+    void SyncFrozenEntitiesFromRegistry()
+    {
+        if (Freezes.Entries.Count == 0) return;
+        var byId = new Dictionary<int, PlayerEntity>(World.Players.Count);
+        foreach (var pl in World.Players)
+            byId.TryAdd(pl.Id, pl);
+        foreach (var e in Freezes.Entries)
+        {
+            if (!e.IsRamBacked || !byId.TryGetValue(e.PlayerId, out var p)) continue;
+            if (string.Equals(e.FieldKey, "Condition", StringComparison.OrdinalIgnoreCase))
+                p.Condition = 10000;
+            else if (string.Equals(e.FieldKey, "Sharpness", StringComparison.OrdinalIgnoreCase))
+                p.MatchSharpness = 10000;
+            else if (string.Equals(e.FieldKey, "Jadedness", StringComparison.OrdinalIgnoreCase))
+                p.Jadedness = 0;
+        }
     }
 
     public void SaveAllEdits()

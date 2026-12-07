@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using ShinryoOrigin.Analytics.Regen;
+using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
 using Xunit;
@@ -198,6 +199,14 @@ public sealed class WonderkidAndRegenTests
                 maxCount: 6);
             Assert.Equal(6, injectRes.InjectedCount);
             Assert.Equal(6, ledger.PendingCount);
+            Assert.NotNull(injectRes.Mappings);
+            Assert.Equal(6, injectRes.Mappings!.Count);
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.Equal(loaded[i].FullName, injectRes.Mappings[i].SourceNewgen.FullName);
+                Assert.True(injectRes.Mappings[i].HostPlayer.Id > 0);
+                Assert.Contains(injectRes.Mappings[i].HostPlayer.DisplayName, injectRes.Mappings[i].Summary);
+            }
         }
         finally
         {
@@ -261,5 +270,274 @@ public sealed class WonderkidAndRegenTests
         var strictGk = LegendCatalog.RecommendForPlayer(gk, strictPositionOnly: true);
         Assert.NotEmpty(strictGk);
         Assert.All(strictGk, l => Assert.Equal(PositionSlot.Goalkeeper, l.PrimaryPosition));
+    }
+
+    [Fact]
+    public void StrictQaRegression_WonderkidDisallowsNullLiveMutationAndNewgenDoesNotCrossTypeInject()
+    {
+        var world = SandboxWorldGenerator.Create();
+
+        // 1. WonderkidForge refuses silent mutation on a live-addressed player when liveSession is null
+        var liveAddressed = world.Players[0].Clone();
+        liveAddressed.Address = 0x2000_1234UL;
+        short origCa = liveAddressed.Ca;
+        short origPa = liveAddressed.Pa;
+        var refused = WonderkidForge.ApplyToPlayer(
+            liveAddressed,
+            new MakeWonderkidOptions(WonderkidTier.SS),
+            liveSession: null,
+            ledger: new TransactionLedger());
+        Assert.Equal(origCa, liveAddressed.Ca);
+        Assert.Equal(origPa, liveAddressed.Pa);
+        Assert.Equal(origCa, refused.CaAfter);
+        Assert.Equal(origPa, refused.PaAfter);
+
+        // 2. InjectIntoLiveYouth never injects a GK Newgen onto an outfielder or an outfield Newgen onto a GK
+        var youthClub = world.Clubs.First();
+        var outfieldOnlyWorld = new WorldSnapshot { GameDate = world.GameDate };
+        outfieldOnlyWorld.Clubs.Add(youthClub);
+        var hostSt = new PlayerEntity
+        {
+            Id = 9001,
+            ClubId = youthClub.Id,
+            ClubName = youthClub.Name,
+            DateOfBirth = world.GameDate.AddYears(-17),
+            Ca = 95,
+            Pa = 120,
+        };
+        hostSt.Positions[(int)PositionSlot.Striker] = 20;
+        outfieldOnlyWorld.Players.Add(hostSt);
+
+        var gkEntry = new NewgenEntry
+        {
+            Id = 1,
+            FirstName = "Gianluigi",
+            LastName = "Young",
+            DateOfBirth = world.GameDate.AddYears(-17),
+            PrimaryPosition = PositionSlot.Goalkeeper,
+            Ca = 120,
+            Pa = 185,
+        };
+        gkEntry.Positions[(int)PositionSlot.Goalkeeper] = 20;
+        var gkRes = NewgenDatabaseGenerator.InjectIntoLiveYouth(
+            [gkEntry],
+            outfieldOnlyWorld,
+            youthClub.Id,
+            liveSession: null,
+            ledger: new TransactionLedger(),
+            maxCount: 5);
+        Assert.Equal(0, gkRes.InjectedCount);
+        Assert.Equal(120, hostSt.Pa);
+
+        var gkOnlyWorld = new WorldSnapshot { GameDate = world.GameDate };
+        gkOnlyWorld.Clubs.Add(youthClub);
+        var hostGk = new PlayerEntity
+        {
+            Id = 9002,
+            ClubId = youthClub.Id,
+            ClubName = youthClub.Name,
+            DateOfBirth = world.GameDate.AddYears(-17),
+            Ca = 90,
+            Pa = 115,
+        };
+        hostGk.Positions[(int)PositionSlot.Goalkeeper] = 20;
+        gkOnlyWorld.Players.Add(hostGk);
+
+        var stEntry = new NewgenEntry
+        {
+            Id = 2,
+            FirstName = "Marco",
+            LastName = "Regen",
+            DateOfBirth = world.GameDate.AddYears(-17),
+            PrimaryPosition = PositionSlot.Striker,
+            Ca = 125,
+            Pa = 188,
+        };
+        stEntry.Positions[(int)PositionSlot.Striker] = 20;
+        var stRes = NewgenDatabaseGenerator.InjectIntoLiveYouth(
+            [stEntry],
+            gkOnlyWorld,
+            youthClub.Id,
+            liveSession: null,
+            ledger: new TransactionLedger(),
+            maxCount: 5);
+        Assert.Equal(0, stRes.InjectedCount);
+        Assert.Equal(115, hostGk.Pa);
+
+        // 3. GenerateGoldenGeneration reports ModifiedCount == 0 when targeting live-addressed entities offline
+        var liveYouthWorld = new WorldSnapshot { GameDate = world.GameDate, IsLiveProcess = true };
+        var liveClub = world.Clubs.First();
+        liveYouthWorld.Clubs.Add(liveClub);
+        var liveYouth = new PlayerEntity
+        {
+            Id = 9501,
+            FirstName = "Live",
+            LastName = "Prospect",
+            ClubId = liveClub.Id,
+            ClubName = liveClub.Name,
+            DateOfBirth = world.GameDate.AddYears(-17),
+            Ca = 95,
+            Pa = 125,
+            Address = 0x2000_5555UL,
+        };
+        liveYouth.Positions[(int)PositionSlot.MidfielderCentral] = 20;
+        liveYouthWorld.Players.Add(liveYouth);
+
+        var gg = WonderkidForge.GenerateGoldenGeneration(
+            liveYouthWorld,
+            new GoldenGenOptions(GoldenGenScope.Club, liveClub.Id, null, Count: 3, MaxAge: 21),
+            liveSession: null,
+            ledger: new TransactionLedger());
+        Assert.Equal(0, gg.ModifiedCount);
+        Assert.Equal((short)125, liveYouth.Pa);
+    }
+
+    [Fact]
+    public void WonderkidForge_BalancesComplementaryAttributesAndInjectSkipsFreeAgents()
+    {
+        // 1. Weak-baseline DM prospect upgraded via MakeWonderkid (Makelele SS) gets balanced physical/technical/mental floors without 5-8 holes
+        var world = SandboxWorldGenerator.Create();
+        var template = world.Players.First().Clone();
+        template.Address = 0;
+        template.PersonSubobjectAddress = 0;
+        template.Ca = 92;
+        template.Pa = 120;
+        Array.Fill(template.Positions, (byte)1);
+        template.Positions[(int)PositionSlot.DefensiveMidfielder] = 20;
+        template.Positions[(int)PositionSlot.MidfielderCentral] = 17;
+        template.Positions[(int)PositionSlot.AttackingMidCentral] = 14;
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs)
+            template.SetAttr(a, 7);
+        template.SetAttr(Attr.Strength, 5);
+        template.SetAttr(Attr.Balance, 6);
+        template.SetAttr(Attr.Vision, 6);
+        template.SetAttr(Attr.FirstTouch, 7);
+        template.SetAttr(Attr.Pace, 8);
+
+        var res = WonderkidForge.ApplyToPlayer(
+            template,
+            new MakeWonderkidOptions(
+                Tier: WonderkidTier.SS,
+                LegendKey: "makelele",
+                KeepOriginalPositions: true,
+                ApplyTraits: true,
+                OptimizePersonality: true,
+                TwoFooted: false,
+                ImmediateStarterCa: true),
+            liveSession: null,
+            ledger: new TransactionLedger(),
+            rng: new Random(77));
+
+        Assert.True(template.GetAttr(Attr.Strength) >= 14);
+        Assert.True(template.GetAttr(Attr.Balance) >= 14);
+        Assert.True(template.GetAttr(Attr.Vision) >= 13);
+        Assert.True(template.GetAttr(Attr.FirstTouch) >= 14);
+        Assert.True(template.GetAttr(Attr.Pace) >= 13);
+        int recCa = AttributeStudioEngine.EstimateRecommendedCa(template);
+        Assert.InRange(recCa, res.CaAfter - 12, res.CaAfter + 12);
+        Assert.True(RoleEvaluator.TopRoles(template, 1)[0].Score >= 78.0);
+
+        // 2. Generated Newgen Legend descendants also avoid 7-8 physical craters
+        var newgens = NewgenDatabaseGenerator.GenerateBatch(
+            new NewgenBatchOptions(Count: 20, LegendDescendantPct: 50, GoldenEraDistribution: true, Seed: 321),
+            world.GameDate);
+        Assert.All(newgens.Where(n => n.Tier >= WonderkidTier.S && n.PrimaryPosition != PositionSlot.Goalkeeper), ng =>
+        {
+            var pe = ng.ToPlayerEntity();
+            Assert.True(pe.GetAttr(Attr.Pace) >= 11);
+            Assert.True(pe.GetAttr(Attr.Stamina) >= 12);
+            Assert.True(pe.GetAttr(Attr.FirstTouch) >= 11);
+        });
+
+        // 3. InjectIntoLiveYouth excludes ClubId == 0 free agents when clubbed players exist
+        var club = world.Clubs.First();
+        var mixedWorld = new WorldSnapshot { GameDate = world.GameDate };
+        mixedWorld.Clubs.Add(club);
+        var clubYouth = new PlayerEntity
+        {
+            Id = 5001,
+            ClubId = club.Id,
+            ClubName = club.Name,
+            DateOfBirth = world.GameDate.AddYears(-17),
+            Ca = 95,
+            Pa = 125,
+        };
+        clubYouth.Positions[(int)PositionSlot.MidfielderCentral] = 20;
+        var freeAgentYouth = new PlayerEntity
+        {
+            Id = 5002,
+            ClubId = 0,
+            ClubName = "Free Agent",
+            DateOfBirth = world.GameDate.AddYears(-17),
+            Ca = 40,
+            Pa = 55,
+        };
+        freeAgentYouth.Positions[(int)PositionSlot.MidfielderCentral] = 20;
+        mixedWorld.Players.Add(clubYouth);
+        mixedWorld.Players.Add(freeAgentYouth);
+
+        var inj = NewgenDatabaseGenerator.InjectIntoLiveYouth(
+            newgens.Where(n => n.PrimaryPosition != PositionSlot.Goalkeeper).Take(5).ToArray(),
+            mixedWorld,
+            club.Id,
+            liveSession: null,
+            ledger: new TransactionLedger(),
+            maxCount: 5);
+        Assert.Equal(1, inj.InjectedCount);
+        Assert.Equal(55, freeAgentYouth.Pa);
+    }
+
+    [Fact]
+    public void WonderkidForge_OrganicReputationGradualModeAndOriginLore()
+    {
+        var world = SandboxWorldGenerator.Create();
+        var prospect = world.Players.First().Clone();
+        prospect.Address = 0;
+        prospect.PersonSubobjectAddress = 0;
+        prospect.Ca = 102;
+        prospect.Pa = 128;
+        prospect.HomeRep = 2200;
+        prospect.CurrentRep = 2000;
+        prospect.WorldRep = 1500;
+        prospect.ClubName = "Milan";
+        Array.Fill(prospect.Positions, (byte)1);
+        prospect.Positions[(int)PositionSlot.DefensiveMidfielder] = 20;
+
+        var ledger = new TransactionLedger();
+        var resGradual = WonderkidForge.ApplyToPlayer(
+            prospect,
+            new MakeWonderkidOptions(
+                Tier: WonderkidTier.SS,
+                LegendKey: "makelele",
+                KeepOriginalPositions: true,
+                ApplyTraits: true,
+                OptimizePersonality: true,
+                TwoFooted: false,
+                ImmediateStarterCa: false,
+                GradualPotentialOnly: true),
+            liveSession: null,
+            ledger: ledger,
+            rng: new Random(99));
+
+        Assert.InRange(resGradual.PaAfter, 190, 200);
+        Assert.InRange(resGradual.CaAfter, 102, 120); // stays gradual rather than spiking to 170+
+        Assert.InRange(prospect.HomeRep, (short)4500, (short)5600);
+        Assert.True((prospect.Traits & TraitFlag.MarksOpponentTightly) == TraitFlag.MarksOpponentTightly);
+
+        var makelele = LegendCatalog.Find("makelele");
+        string lore = WonderkidForge.BuildOriginLoreText(prospect, WonderkidTier.SS, makelele, world.GameDate, gradualPotentialOnly: true);
+        Assert.Contains("Claude Makélélé", lore);
+        Assert.Contains("Milan", lore);
+
+        // Undo restores reputation alongside CA/PA
+        Assert.NotNull(ledger.Undo(null));
+        Assert.Equal((short)2200, prospect.HomeRep);
+        Assert.Equal((short)102, prospect.Ca);
+
+        // Export XML carries reputation & backstory tags
+        var entries = NewgenDatabaseGenerator.GenerateBatch(new NewgenBatchOptions(Count: 4, LegendDescendantPct: 50, Seed: 7), world.GameDate);
+        string xml = NewgenDatabaseGenerator.ExportFmEditorXml(entries, world.GameDate);
+        Assert.Contains("home_reputation", xml);
+        Assert.Contains("career_backstory", xml);
     }
 }

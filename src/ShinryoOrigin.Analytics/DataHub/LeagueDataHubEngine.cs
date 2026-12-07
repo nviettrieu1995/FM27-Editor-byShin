@@ -1,3 +1,4 @@
+using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Tactics;
 using ShinryoOrigin.Core.Domain;
 
@@ -57,7 +58,12 @@ public static class LeagueDataHubEngine
         ClubEntity targetClub,
         ClubEntity? opponentClub,
         FormationTemplate formation,
-        TacticalPresetKind preset)
+        TacticalPresetKind preset,
+        TeamMentality mentality = TeamMentality.Balanced,
+        IReadOnlyList<PlayerEntity>? targetClubSquadOverride = null,
+        IReadOnlyDictionary<int, PlayerEntity>? pinnedStarters = null,
+        IReadOnlyDictionary<int, RoleDefinition>? customSlotRoles = null,
+        bool optimizeRolesPerSlot = false)
     {
         string leagueName = string.IsNullOrWhiteSpace(targetClub.CompetitionName) ? "League" : targetClub.CompetitionName;
         var leagueClubs = targetClub.CompetitionId > 0
@@ -91,8 +97,14 @@ public static class LeagueDataHubEngine
 
         foreach (var c in leagueClubs)
         {
-            if (!playersByClub.TryGetValue(c.Id, out var squad) || squad.Count == 0) continue;
-            var summary = TacticsEngine.EvaluateSquad(squad, formation, preset);
+            IReadOnlyList<PlayerEntity>? squad = c.Id == targetClub.Id && targetClubSquadOverride is { Count: > 0 }
+                ? targetClubSquadOverride
+                : (playersByClub.TryGetValue(c.Id, out var clubSquad) ? clubSquad : null);
+            if (squad is null || squad.Count == 0) continue;
+
+            var summary = c.Id == targetClub.Id
+                ? TacticsEngine.EvaluateSquad(squad, formation, preset, mentality, optimizeRolesPerSlot, customSlotRoles, pinnedStarters)
+                : TacticsEngine.EvaluateSquad(squad, formation, preset);
             clubSummaries[c.Id] = summary;
 
             var xi = summary.Picks.Where(x => x.Starter is not null).Select(x => x.Starter!).ToArray();
@@ -184,8 +196,10 @@ public static class LeagueDataHubEngine
         double avgAtk = scatter.Length == 0 ? 70 : Math.Round(scatter.Average(s => s.AttackScore), 1);
         double avgDef = scatter.Length == 0 ? 70 : Math.Round(scatter.Average(s => s.DefenceScore), 1);
 
-        var mySquad = playersByClub.GetValueOrDefault(targetClub.Id) as PlayerEntity[]
-            ?? (playersByClub.TryGetValue(targetClub.Id, out var ms) ? ms.ToArray() : []);
+        var mySquad = targetClubSquadOverride is { Count: > 0 }
+            ? targetClubSquadOverride.ToArray()
+            : (playersByClub.GetValueOrDefault(targetClub.Id) as PlayerEntity[]
+                ?? (playersByClub.TryGetValue(targetClub.Id, out var ms) ? ms.ToArray() : []));
         var leaguePlayers = world.Players.Where(p => targetClubIds.Contains(p.ClubId)).ToArray();
         var standouts = BuildStandouts(mySquad, leaguePlayers);
 

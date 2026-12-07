@@ -62,6 +62,9 @@ public sealed class SquadBuilderView : UserControl
     readonly TextBlock _fmfBannerText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly ContentControl _fmfBannerPillHost = new() { VerticalAlignment = VerticalAlignment.Center };
     Border _fmfBanner = null!;
+    Button _autoXiBtn = null!;
+    Button _syncLiveXiBtn = null!;
+    Button _compareBtn = null!;
     Grid _mainGrid = null!;
     Button _modePitchBtn = null!;
     Button _modeDepthBtn = null!;
@@ -126,7 +129,8 @@ public sealed class SquadBuilderView : UserControl
             _state.SelectedFormationName = fName;
             _state.CustomSlotRoles.Clear();
             _state.PinnedStarters.Clear();
-            _state.ExitSimulateInXi(silent: true);
+            _state.ClearLiveInGameLineupFlag();
+            _state.ExitSimulateInXi(silent: true, restorePreviousPins: false);
             _selectedSlotIndex = 10;
             _state.NotifyTacticsChanged();
         };
@@ -141,7 +145,8 @@ public sealed class SquadBuilderView : UserControl
             if (_suppress || _clubCombo.SelectedItem is not ClubEntity c) return;
             _state.SelectedClubId = c.Id;
             _state.PinnedStarters.Clear();
-            _state.ExitSimulateInXi(silent: true);
+            _state.ClearLiveInGameLineupFlag();
+            _state.ExitSimulateInXi(silent: true, restorePreviousPins: false);
             _state.NotifyTacticsChanged();
         };
         _optRoleCheck.IsCheckedChanged += (_, _) =>
@@ -170,11 +175,7 @@ public sealed class SquadBuilderView : UserControl
         });
         _maxAgeBox.ValueChanged += (_, _) => RefreshCandidates();
         _minCaBox.ValueChanged += (_, _) => RefreshCandidates();
-        _clearPinsBtn.Click += (_, _) =>
-        {
-            _state.PinnedStarters.Clear();
-            _state.NotifyTacticsChanged();
-        };
+        _clearPinsBtn.Click += (_, _) => _state.ClearPinnedStartersToAutoBestXi();
         _slotRoleCombo.SelectionChanged += (_, _) =>
         {
             if (_suppress || _slotRoleCombo.SelectedItem is not RoleDefinition role) return;
@@ -185,22 +186,24 @@ public sealed class SquadBuilderView : UserControl
         var loadFmfBtn = new Button { Content = Loc.T("Load .fmf tactic…", "Nạp file .fmf…"), Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
         loadFmfBtn.Click += async (_, _) => await LoadFmfAsync();
 
-        var autoXiBtn = new Button { Content = Loc.T("Auto Best XI", "Tự xếp đội hình mạnh nhất"), Height = 30, Classes = { "accent" } };
-        autoXiBtn.Click += (_, _) =>
+        _syncLiveXiBtn = new Button { Content = Loc.T("Sync FM27 XI", "Khớp đội hình FM27"), Height = 30, IsVisible = false };
+        _syncLiveXiBtn.Click += (_, _) =>
         {
-            _state.ExitSimulateInXi(silent: true);
-            _state.PinnedStarters.Clear();
-            _state.NotifyTacticsChanged();
+            if (!string.IsNullOrWhiteSpace(_state.World.UserActiveFormation)
+                && !string.Equals(_state.SelectedFormationName, _state.World.UserActiveFormation, StringComparison.OrdinalIgnoreCase))
+            {
+                _state.SelectedFormationName = _state.World.UserActiveFormation!;
+                _state.CustomSlotRoles.Clear();
+            }
+            int synced = _state.ApplyLiveInGameLineup();
+            _state.NotifyToast(synced > 0
+                ? Loc.T($"Synced exact {synced}/11 starters currently selected in FM27.", $"Đã đồng bộ đúng {synced}/11 cầu thủ đang đá trong FM27.")
+                : Loc.T("Could not read live Starting XI from FM27.", "Chưa đọc được đội hình đang chọn từ FM27."),
+                isWarning: synced == 0);
         };
 
-        var matchdayReadyBtn = new Button { Content = Loc.T("Matchday Top 18", "Sẵn sàng Top 18"), Height = 30 };
-        matchdayReadyBtn.Click += (_, _) =>
-        {
-            var (mod, _) = _state.ApplyMatchdayReadyTop18(alsoFreeze: false);
-            _state.NotifyToast(Loc.T(
-                $"Healed & peaked morale/sharpness for top {mod} matchday players (100% Fit · Morale 20).",
-                $"Đã hồi 100% thể lực, cảm giác bóng & tinh thần cho Top {mod} cầu thủ ra sân."));
-        };
+        _autoXiBtn = new Button { Content = Loc.T("Auto Best XI", "Tự xếp đội hình mạnh nhất"), Height = 30, Classes = { "accent" } };
+        _autoXiBtn.Click += (_, _) => _state.ClearPinnedStartersToAutoBestXi();
 
         var syncTacticsBtn = new Button { Content = Loc.T("Analyze in Tactics & Data Hub ->", "Sang Đánh giá chiến thuật ->"), Height = 30 };
         syncTacticsBtn.Click += (_, _) => _navigateToTactics();
@@ -308,8 +311,10 @@ public sealed class SquadBuilderView : UserControl
         candCtxMenu.Items.Add(candProfileMenuItem);
         _candidatesList.ContextMenu = candCtxMenu;
 
-        var compareBtn = new Button { Content = Loc.T("Review Selected Candidate…", "So sánh & Xếp ứng viên…"), Height = 30, Classes = { "accent" } };
-        compareBtn.Click += async (_, _) =>
+        _candidatesList.SelectionChanged += (_, _) => UpdateCompareButtonLabel();
+
+        _compareBtn = new Button { Content = Loc.T("Compare Candidate…", "So sánh ứng viên…"), Height = 30, Classes = { "accent" } };
+        _compareBtn.Click += async (_, _) =>
         {
             var target = (_candidatesList.SelectedItem as CandidateRankItem) ?? _lastCandidates.FirstOrDefault();
             if (target is null)
@@ -359,12 +364,10 @@ public sealed class SquadBuilderView : UserControl
             string capturedForm = fname;
             fb.Click += (_, _) =>
             {
-                _state.SelectedFormationName = capturedForm;
-                _state.CustomSlotRoles.Clear();
-                _state.PinnedStarters.Clear();
-                _state.ExitSimulateInXi(silent: true);
+                if (string.Equals(_state.SelectedFormationName, capturedForm, StringComparison.OrdinalIgnoreCase))
+                    return;
                 _selectedSlotIndex = 10;
-                _state.NotifyTacticsChanged();
+                _state.SetFormation(capturedForm);
             };
             _quickFormationBtns.Add((capturedForm, fb));
             quickFormStrip.Children.Add(fb);
@@ -376,7 +379,7 @@ public sealed class SquadBuilderView : UserControl
             Children =
             {
                 quickFormStrip,
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { autoXiBtn, matchdayReadyBtn, syncTacticsBtn, _summaryHeader } },
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _syncLiveXiBtn, _autoXiBtn, syncTacticsBtn, _summaryHeader } },
                 _lineTelemetryGrid,
                 _pitch,
                 _pitchInteractionHint,
@@ -482,7 +485,7 @@ public sealed class SquadBuilderView : UserControl
                     {
                         scopeToggleStrip,
                         _candidateScopeHint,
-                        new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _candidateSearch, compareBtn, openCandProfileBtn } },
+                        new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _candidateSearch, _compareBtn, openCandProfileBtn } },
                         _candidateEmptyPanel,
                         new StackPanel { Spacing = 0, Children = { candHeader, _candidatesList } },
                     },
@@ -672,7 +675,27 @@ public sealed class SquadBuilderView : UserControl
             {
                 _leftClubBriefHost.Content = null;
             }
-            _pinCountHint.Text = Loc.T($"{_state.PinnedStarters.Count}/11 slot(s) pinned", $"Đã chốt {_state.PinnedStarters.Count}/11 vị trí");
+            bool hasLiveLineup = _state.World.UserActiveLineup.Count >= 6 && _state.TargetClub?.IsUserControlled == true;
+            _syncLiveXiBtn.IsVisible = hasLiveLineup;
+            _syncLiveXiBtn.Classes.Remove("accent");
+            _autoXiBtn.Classes.Remove("accent");
+            if (_state.IsUsingLiveInGameLineup && hasLiveLineup)
+                _syncLiveXiBtn.Classes.Add("accent");
+            else
+                _autoXiBtn.Classes.Add("accent");
+
+            if (_state.IsUsingLiveInGameLineup && hasLiveLineup)
+            {
+                _pinCountHint.Foreground = OriginTheme.AccentEmerald;
+                _pinCountHint.Text = Loc.T(
+                    $"⚡ Live FM27 XI synced ({_state.World.UserActiveTacticName ?? _state.SelectedFormationName})",
+                    $"⚡ Đang khớp XI thật trong FM27 ({_state.World.UserActiveTacticName ?? _state.SelectedFormationName})");
+            }
+            else
+            {
+                _pinCountHint.Foreground = OriginTheme.TextMuted;
+                _pinCountHint.Text = Loc.T($"{_state.PinnedStarters.Count}/11 slot(s) pinned", $"Đã chốt {_state.PinnedStarters.Count}/11 vị trí");
+            }
             _currentSummary = TacticsEngine.EvaluateSquad(
                 squad,
                 formation,
@@ -993,6 +1016,28 @@ public sealed class SquadBuilderView : UserControl
             _candidateEmptyPanel.IsVisible = false;
             _switchWorldEmptyBtn.IsVisible = false;
         }
+        UpdateCompareButtonLabel();
+    }
+
+    void UpdateCompareButtonLabel()
+    {
+        if (_compareBtn is null) return;
+        var target = (_candidatesList.SelectedItem as CandidateRankItem) ?? _lastCandidates.FirstOrDefault();
+        if (target is null)
+        {
+            _compareBtn.Content = Loc.T("Compare Candidate…", "So sánh ứng viên…");
+            return;
+        }
+        string candName = string.IsNullOrWhiteSpace(target.Player.LastName) ? target.Player.DisplayName : target.Player.LastName;
+        if (_activeStarter is { } starter && starter.Id != target.Player.Id)
+        {
+            string stName = string.IsNullOrWhiteSpace(starter.LastName) ? starter.DisplayName : starter.LastName;
+            _compareBtn.Content = Loc.T($"Compare: {stName} vs {candName}…", $"So sánh: {stName} vs {candName}…");
+        }
+        else
+        {
+            _compareBtn.Content = Loc.T($"Inspect {candName}…", $"So sánh {candName}…");
+        }
     }
 
     async Task OpenCandidateReviewAsync(PlayerEntity candidate)
@@ -1008,10 +1053,24 @@ public sealed class SquadBuilderView : UserControl
                 await dlg.ShowDialog(owner);
             if (dlg.Accepted)
             {
-                foreach (var dupSlot in _state.PinnedStarters.Where(kv => kv.Value.Id == candidate.Id).Select(kv => kv.Key).ToArray())
-                    _state.PinnedStarters.Remove(dupSlot);
-                _state.PinnedStarters[_selectedSlotIndex] = candidate;
-                _state.NotifyTacticsChanged();
+                if (_state.TargetClub is { } club && candidate.ClubId != club.Id)
+                {
+                    var res = _state.StartSimulateInXi(candidate);
+                    if (res.Ok)
+                    {
+                        _state.NotifyToast(Loc.T(
+                            $"Simulating external player {candidate.DisplayName} at {res.SlotLabel} ({res.DeltaOverall:+0.0;-0.0;0.0} pts Overall).",
+                            $"Đang thử lắp cầu thủ CLB khác {candidate.DisplayName} vào {res.SlotLabel} ({res.DeltaOverall:+0.0;-0.0;0.0}đ tổng XI)."));
+                    }
+                }
+                else
+                {
+                    foreach (var dupSlot in _state.PinnedStarters.Where(kv => kv.Value.Id == candidate.Id).Select(kv => kv.Key).ToArray())
+                        _state.PinnedStarters.Remove(dupSlot);
+                    _state.PinnedStarters[_selectedSlotIndex] = candidate;
+                    _state.ClearLiveInGameLineupFlag();
+                    _state.NotifyTacticsChanged();
+                }
             }
         }
         catch (Exception ex)

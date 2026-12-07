@@ -17,7 +17,8 @@ public sealed record MakeWonderkidOptions(
     bool ApplyTraits = true,
     bool OptimizePersonality = true,
     bool TwoFooted = false,
-    bool ImmediateStarterCa = false);
+    bool ImmediateStarterCa = false,
+    bool GradualPotentialOnly = false);
 
 public sealed record MakeWonderkidResult(
     PlayerEntity Player,
@@ -81,6 +82,78 @@ public static class WonderkidForge
         [PositionSlot.Striker] = TraitFlag.PlacesShots | TraitFlag.MovesIntoChannels | TraitFlag.GetsIntoOppositionArea,
     };
 
+    static readonly Attr[] UniversalOutfieldCore =
+    [
+        Attr.FirstTouch, Attr.Technique, Attr.Passing,
+        Attr.Decisions, Attr.Composure, Attr.Concentration, Attr.Anticipation, Attr.Teamwork, Attr.WorkRate,
+        Attr.Acceleration, Attr.Pace, Attr.Agility, Attr.Balance, Attr.Stamina, Attr.Strength, Attr.NaturalFitness,
+    ];
+
+    static readonly Attr[] GeneralOutfieldBaseline =
+    [
+        Attr.Passing, Attr.FirstTouch, Attr.Technique, Attr.Dribbling, Attr.Heading,
+        Attr.Decisions, Attr.Composure, Attr.Concentration, Attr.Anticipation, Attr.Teamwork, Attr.WorkRate, Attr.Vision,
+        Attr.Aggression, Attr.Bravery, Attr.OffTheBall, Attr.Positioning, Attr.Tackling, Attr.Marking,
+        Attr.Acceleration, Attr.Pace, Attr.Agility, Attr.Balance, Attr.Stamina, Attr.Strength, Attr.JumpingReach, Attr.NaturalFitness,
+    ];
+
+    static Attr[] ComplementaryAttrsForPosition(PositionSlot slot, int heightCm) => slot switch
+    {
+        PositionSlot.Goalkeeper =>
+        [
+            Attr.Reflexes, Attr.Handling, Attr.AerialReach, Attr.CommandOfArea, Attr.OneOnOnes,
+            Attr.Communication, Attr.Kicking, Attr.Throwing, Attr.RushingOut, Attr.Agility,
+            Attr.Positioning, Attr.Concentration, Attr.Decisions, Attr.Composure, Attr.Anticipation,
+            Attr.Bravery, Attr.Strength, Attr.JumpingReach,
+        ],
+        PositionSlot.DefenderCentral =>
+        [
+            Attr.Tackling, Attr.Marking, Attr.Heading, Attr.JumpingReach, Attr.Strength,
+            Attr.Positioning, Attr.Concentration, Attr.Bravery, Attr.Balance, Attr.Composure,
+            Attr.Decisions, Attr.Anticipation, Attr.Passing, Attr.FirstTouch, Attr.Pace, Attr.Acceleration, Attr.Agility, Attr.Stamina,
+        ],
+        PositionSlot.DefenderLeft or PositionSlot.DefenderRight or PositionSlot.WingBackLeft or PositionSlot.WingBackRight =>
+        [
+            Attr.Pace, Attr.Acceleration, Attr.Stamina, Attr.Crossing, Attr.Tackling, Attr.Marking,
+            Attr.Positioning, Attr.WorkRate, Attr.Teamwork, Attr.Agility, Attr.Balance, Attr.Dribbling,
+            Attr.FirstTouch, Attr.Technique, Attr.Decisions, Attr.Anticipation, Attr.Passing, Attr.Strength,
+        ],
+        PositionSlot.DefensiveMidfielder =>
+        [
+            Attr.Tackling, Attr.Marking, Attr.Positioning, Attr.Passing, Attr.FirstTouch, Attr.Technique,
+            Attr.Strength, Attr.Balance, Attr.Stamina, Attr.Teamwork, Attr.WorkRate, Attr.Decisions,
+            Attr.Composure, Attr.Concentration, Attr.Anticipation, Attr.Vision, Attr.Aggression, Attr.Bravery,
+            Attr.Pace, Attr.Acceleration, Attr.Agility,
+        ],
+        PositionSlot.MidfielderCentral =>
+        [
+            Attr.Passing, Attr.Vision, Attr.FirstTouch, Attr.Technique, Attr.Decisions, Attr.Composure,
+            Attr.OffTheBall, Attr.Teamwork, Attr.WorkRate, Attr.Stamina, Attr.Agility, Attr.Balance,
+            Attr.Pace, Attr.Acceleration, Attr.Tackling, Attr.Dribbling, Attr.Anticipation, Attr.Strength,
+        ],
+        PositionSlot.MidfielderLeft or PositionSlot.MidfielderRight =>
+        [
+            Attr.Pace, Attr.Acceleration, Attr.Stamina, Attr.Crossing, Attr.Dribbling, Attr.FirstTouch,
+            Attr.Technique, Attr.Passing, Attr.Vision, Attr.OffTheBall, Attr.WorkRate, Attr.Teamwork,
+            Attr.Agility, Attr.Balance, Attr.Decisions, Attr.Composure,
+        ],
+        PositionSlot.AttackingMidLeft or PositionSlot.AttackingMidRight =>
+        [
+            Attr.Pace, Attr.Acceleration, Attr.Agility, Attr.Balance, Attr.Dribbling, Attr.FirstTouch,
+            Attr.Technique, Attr.Crossing, Attr.Passing, Attr.Vision, Attr.OffTheBall, Attr.Flair,
+            Attr.Composure, Attr.Decisions, Attr.Finishing, Attr.Anticipation, Attr.Stamina,
+        ],
+        PositionSlot.AttackingMidCentral =>
+        [
+            Attr.Passing, Attr.Vision, Attr.Technique, Attr.FirstTouch, Attr.Dribbling, Attr.OffTheBall,
+            Attr.Flair, Attr.Composure, Attr.Decisions, Attr.Finishing, Attr.Anticipation, Attr.Agility,
+            Attr.Balance, Attr.Pace, Attr.Acceleration, Attr.Stamina,
+        ],
+        _ => heightCm >= 182
+            ? [Attr.Finishing, Attr.OffTheBall, Attr.Composure, Attr.Anticipation, Attr.FirstTouch, Attr.Technique, Attr.Dribbling, Attr.Pace, Attr.Acceleration, Attr.Agility, Attr.Balance, Attr.Strength, Attr.Heading, Attr.JumpingReach, Attr.Decisions, Attr.Stamina]
+            : [Attr.Finishing, Attr.OffTheBall, Attr.Composure, Attr.Anticipation, Attr.FirstTouch, Attr.Technique, Attr.Dribbling, Attr.Pace, Attr.Acceleration, Attr.Agility, Attr.Balance, Attr.Strength, Attr.Decisions, Attr.Passing, Attr.Stamina],
+    };
+
     internal static bool ShouldSkipAttrForRole(Attr attr, bool isGk)
     {
         var cat = EnumCatalog.CategoryOf(attr);
@@ -101,11 +174,23 @@ public static class WonderkidForge
 
         short caBefore = player.Ca;
         short paBefore = player.Pa;
+        PositionSlot primarySlot = DeterminePrimarySlot(player);
+        bool isLiveEntity = player.Address >= 0x10000 || player.PersonSubobjectAddress >= 0x10000;
+        if (isLiveEntity && (liveSession is null || ledger is null))
+        {
+            var idleFit = RoleEvaluator.TopRoles(player, 1).FirstOrDefault();
+            return new MakeWonderkidResult(
+                player, spec.Tier, legend?.Name, caBefore, player.Ca, paBefore, player.Pa,
+                idleFit?.Role.ShortLabel ?? EnumCatalog.ShortPosCode(primarySlot), idleFit?.Score ?? 0, player.OwnedTraits().Count);
+        }
+
         byte[]? posSnap = liveSession is null && ledger is not null ? (byte[])player.Positions.Clone() : null;
         byte[]? attrSnap = liveSession is null && ledger is not null ? (byte[])player.Attributes.Clone() : null;
         byte[]? persSnap = liveSession is null && ledger is not null ? (byte[])player.Personality.Clone() : null;
+        short homeRepBefore = player.HomeRep;
+        short curRepBefore = player.CurrentRep;
+        short worldRepBefore = player.WorldRep;
         TraitFlag traitsBefore = player.Traits;
-        PositionSlot primarySlot = DeterminePrimarySlot(player);
 
         ledger?.BeginBatch();
         try
@@ -116,15 +201,20 @@ public static class WonderkidForge
             if (player.Ca > newPa)
                 newPa = (short)Math.Clamp(Math.Max((int)player.Ca, spec.PaMin), 1, 200);
 
+            bool gradual = options.GradualPotentialOnly && !options.ImmediateStarterCa;
             short minCa = options.ImmediateStarterCa ? spec.StarterCaMin : spec.YouthCaMin;
             short maxCa = options.ImmediateStarterCa ? spec.StarterCaMax : spec.YouthCaMax;
             short minBound = Math.Clamp(Math.Min(player.Ca, newPa), (short)1, newPa);
-            short rawCa = (short)rng.Next(minCa, maxCa + 1);
+            short rawCa = gradual
+                ? (short)Math.Clamp(player.Ca + rng.Next(4, 11), Math.Min(minBound, player.Ca), Math.Min((int)newPa, (int)spec.YouthCaMax))
+                : (short)rng.Next(minCa, maxCa + 1);
             short targetCa = (short)Math.Clamp(rawCa, minBound, newPa);
 
-            WriteAbilities(player, targetCa, newPa, liveSession, ledger);
+            var planned = new Dictionary<Attr, byte>();
+            foreach (Attr a in Enum.GetValues<Attr>())
+                planned[a] = (byte)player.GetAttr(a);
 
-            // Positions
+            // Positions & Feet
             if (legend is not null && !options.KeepOriginalPositions)
             {
                 primarySlot = legend.PrimaryPosition;
@@ -140,70 +230,228 @@ public static class WonderkidForge
                 }
                 if (options.TwoFooted)
                 {
-                    WriteAttr(player, Attr.LeftFoot, 20, liveSession, ledger);
-                    WriteAttr(player, Attr.RightFoot, 20, liveSession, ledger);
+                    planned[Attr.LeftFoot] = 20;
+                    planned[Attr.RightFoot] = 20;
                 }
                 else
                 {
-                    WriteAttr(player, Attr.LeftFoot, legend.LeftFoot, liveSession, ledger);
-                    WriteAttr(player, Attr.RightFoot, legend.RightFoot, liveSession, ledger);
+                    planned[Attr.LeftFoot] = Math.Max(planned[Attr.LeftFoot], legend.LeftFoot);
+                    planned[Attr.RightFoot] = Math.Max(planned[Attr.RightFoot], legend.RightFoot);
                 }
             }
             else if (options.TwoFooted)
             {
-                WriteAttr(player, Attr.LeftFoot, 20, liveSession, ledger);
-                WriteAttr(player, Attr.RightFoot, 20, liveSession, ledger);
+                planned[Attr.LeftFoot] = 20;
+                planned[Attr.RightFoot] = 20;
             }
 
             bool playerIsGk = primarySlot == PositionSlot.Goalkeeper || player.GetPos(PositionSlot.Goalkeeper) >= 15;
+            int tierRank = (int)spec.Tier; // 0=C .. 4=SS
 
-            // Attributes
-            if (legend is not null)
+            void RaiseFloor(Attr attr, int minVal, int cap = 20)
             {
-                double tierScale = spec.Tier switch
-                {
-                    WonderkidTier.C => 0.78,
-                    WonderkidTier.B => 0.85,
-                    WonderkidTier.A => 0.91,
-                    WonderkidTier.S => 0.96,
-                    _ => 1.00,
-                };
+                if (ShouldSkipAttrForRole(attr, playerIsGk)) return;
+                byte next = (byte)Math.Clamp(Math.Max((int)planned[attr], Math.Min(cap, minVal)), 1, 20);
+                planned[attr] = next;
+            }
 
-                foreach (var (attr, target20) in legend.PrimeAttributes)
+            if (gradual)
+            {
+                // Organic progression path: preserve natural level while fixing < 10 holes so talent grows naturally in FM27
+                int academyFloor = Math.Clamp(9 + (tierRank / 2), 9, 12);
+                if (playerIsGk)
                 {
-                    if (options.KeepOriginalPositions && ShouldSkipAttrForRole(attr, playerIsGk))
-                        continue;
-                    int scaled = attr == Attr.InjuryProneness
-                        ? Math.Min((int)target20, spec.InjMax)
-                        : (int)Math.Round(Math.Clamp(target20 * tierScale + rng.Next(-1, 2), spec.KeyAttrMin - 1, 20));
-                    byte next = (byte)Math.Clamp(Math.Max(player.GetAttr(attr), scaled), 1, 20);
-                    if (attr == Attr.InjuryProneness)
-                        next = (byte)Math.Clamp(scaled, 1, spec.InjMax);
-                    WriteAttr(player, attr, next, liveSession, ledger);
+                    foreach (Attr a in ComplementaryAttrsForPosition(PositionSlot.Goalkeeper, player.HeightCm))
+                        RaiseFloor(a, academyFloor, 13);
+                }
+                else
+                {
+                    foreach (Attr a in UniversalOutfieldCore)
+                        RaiseFloor(a, academyFloor, 13);
+                    foreach (Attr a in ComplementaryAttrsForPosition(primarySlot, player.HeightCm))
+                        RaiseFloor(a, academyFloor + 1, 14);
                 }
             }
             else
             {
-                var topRole = RoleEvaluator.TopRoles(player, 1).FirstOrDefault()?.Role
-                              ?? RoleCatalog.ForSlot(primarySlot).First();
-                foreach (Attr a in topRole.Primary)
+                int coreFloor = 10 + tierRank + (options.ImmediateStarterCa ? 1 : 0);
+                int compFloor = Math.Min(spec.KeyAttrMax - 1, coreFloor + 1);
+                int generalFloor = 7 + tierRank;
+
+                // 1. General baseline & Universal Athletic/Mental/Technical Core (prevents 5-8 physical/technical holes)
+                if (playerIsGk)
                 {
-                    int roll = rng.Next(spec.KeyAttrMin, spec.KeyAttrMax + 1);
-                    WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
+                    foreach (Attr a in ComplementaryAttrsForPosition(PositionSlot.Goalkeeper, player.HeightCm))
+                        RaiseFloor(a, compFloor + rng.Next(0, 2), spec.KeyAttrMax);
+                    foreach (Attr a in new[] { Attr.Passing, Attr.FirstTouch, Attr.Pace, Attr.Acceleration, Attr.Balance, Attr.Teamwork, Attr.WorkRate, Attr.Stamina, Attr.NaturalFitness })
+                        RaiseFloor(a, coreFloor - 1, spec.KeyAttrMax - 1);
                 }
-                foreach (Attr a in topRole.Secondary)
+                else
                 {
-                    int roll = rng.Next(Math.Max(10, spec.KeyAttrMin - 2), Math.Min(20, spec.KeyAttrMax));
-                    WriteAttr(player, a, (byte)Math.Clamp(Math.Max(player.GetAttr(a), roll), 1, 20), liveSession, ledger);
+                    foreach (Attr a in GeneralOutfieldBaseline)
+                        RaiseFloor(a, generalFloor, spec.KeyAttrMax - 2);
+
+                    foreach (Attr a in UniversalOutfieldCore)
+                        RaiseFloor(a, coreFloor + rng.Next(0, 2), spec.KeyAttrMax - 1);
+
+                    // 2. Position-Aware Complementary Attributes across primary & natural secondary slots
+                    var activeSlots = new HashSet<PositionSlot> { primarySlot };
+                    for (int i = 0; i < player.Positions.Length; i++)
+                    {
+                        var sl = (PositionSlot)i;
+                        if (sl != PositionSlot.Goalkeeper && player.Positions[i] >= 16)
+                            activeSlots.Add(sl);
+                    }
+                    foreach (var sl in activeSlots)
+                    {
+                        int slotCompFloor = sl == primarySlot ? compFloor : Math.Max(coreFloor, compFloor - 1);
+                        foreach (Attr a in ComplementaryAttrsForPosition(sl, player.HeightCm))
+                            RaiseFloor(a, slotCompFloor + rng.Next(0, 2), spec.KeyAttrMax - 1);
+                    }
+                }
+
+                // 3. Prime Legend or Multi-Role Organic Highlights
+                if (legend is not null)
+                {
+                    double tierScale = options.ImmediateStarterCa
+                        ? spec.Tier switch
+                        {
+                            WonderkidTier.C => 0.80,
+                            WonderkidTier.B => 0.87,
+                            WonderkidTier.A => 0.92,
+                            WonderkidTier.S => 0.96,
+                            _ => 1.00,
+                        }
+                        : spec.Tier switch
+                        {
+                            WonderkidTier.C => 0.74,
+                            WonderkidTier.B => 0.81,
+                            WonderkidTier.A => 0.87,
+                            WonderkidTier.S => 0.91,
+                            _ => 0.95,
+                        };
+
+                    foreach (var (attr, target20) in legend.PrimeAttributes)
+                    {
+                        if (ShouldSkipAttrForRole(attr, playerIsGk))
+                            continue;
+                        if (attr == Attr.InjuryProneness)
+                        {
+                            planned[attr] = (byte)Math.Clamp(Math.Min((int)target20, spec.InjMax), 1, spec.InjMax);
+                            continue;
+                        }
+                        int scaled = (int)Math.Round(Math.Clamp(target20 * tierScale + rng.Next(-1, 2), spec.KeyAttrMin - 1, 20));
+                        planned[attr] = (byte)Math.Clamp(Math.Max((int)planned[attr], scaled), 1, 20);
+                    }
+                }
+                else
+                {
+                    var roleCandidates = RoleEvaluator.TopRoles(player, 10)
+                        .Where(r => r.Role.ValidSlots.Contains(primarySlot))
+                        .Select(r => r.Role)
+                        .Take(2)
+                        .ToArray();
+                    if (roleCandidates.Length == 0)
+                        roleCandidates = [RoleCatalog.ForSlot(primarySlot).First()];
+
+                    for (int ri = 0; ri < roleCandidates.Length; ri++)
+                    {
+                        var role = roleCandidates[ri];
+                        int priFloor = ri == 0 ? spec.KeyAttrMin : Math.Max(compFloor, spec.KeyAttrMin - 1);
+                        int secFloor = Math.Max(coreFloor, spec.KeyAttrMin - 2);
+                        foreach (Attr a in role.Primary)
+                            RaiseFloor(a, rng.Next(priFloor, spec.KeyAttrMax + 1), 20);
+                        foreach (Attr a in role.Secondary)
+                            RaiseFloor(a, rng.Next(secFloor, Math.Min(20, spec.KeyAttrMax)), 20);
+                    }
                 }
             }
 
-            // Mental / Hidden growth backbone
-            WriteAttr(player, Attr.Determination, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Determination), rng.Next(spec.ProDetMin, spec.ProDetMax + 1)), 1, 20), liveSession, ledger);
-            WriteAttr(player, Attr.NaturalFitness, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.NaturalFitness), rng.Next(spec.ConsImpMin, 19)), 1, 20), liveSession, ledger);
-            WriteAttr(player, Attr.Consistency, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.Consistency), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
-            WriteAttr(player, Attr.ImportantMatches, (byte)Math.Clamp(Math.Max(player.GetAttr(Attr.ImportantMatches), rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1)), 1, 20), liveSession, ledger);
-            WriteAttr(player, Attr.InjuryProneness, (byte)Math.Clamp(Math.Min(player.GetAttr(Attr.InjuryProneness) == 0 ? spec.InjMax : player.GetAttr(Attr.InjuryProneness), rng.Next(1, spec.InjMax + 1)), 1, 20), liveSession, ledger);
+            // 4. Mental / Hidden growth backbone
+            RaiseFloor(Attr.Determination, rng.Next(spec.ProDetMin, spec.ProDetMax + 1), 20);
+            RaiseFloor(Attr.NaturalFitness, rng.Next(spec.ConsImpMin, 19), 20);
+            RaiseFloor(Attr.Consistency, rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1), 20);
+            RaiseFloor(Attr.ImportantMatches, rng.Next(spec.ConsImpMin, spec.ConsImpMax + 1), 20);
+            int curInj = planned[Attr.InjuryProneness] == 0 ? spec.InjMax : planned[Attr.InjuryProneness];
+            planned[Attr.InjuryProneness] = (byte)Math.Clamp(Math.Min(curInj, rng.Next(1, spec.InjMax + 1)), 1, 20);
+
+            // 5. Harmonize CA <-> Recommended CA budget so FM27 neither nerfs stats nor leaves hollow gaps
+            var simPlayer = player.Clone();
+            foreach (var (attr, val) in planned)
+                simPlayer.SetAttr(attr, val);
+
+            int recCa = AttributeStudioEngine.EstimateRecommendedCa(simPlayer);
+            if (!gradual && recCa < targetCa - 2)
+            {
+                var slotPool = new HashSet<Attr>();
+                for (int i = 0; i < player.Positions.Length; i++)
+                {
+                    var sl = (PositionSlot)i;
+                    if (sl == primarySlot || (sl != PositionSlot.Goalkeeper && player.Positions[i] >= 16))
+                    {
+                        foreach (Attr a in ComplementaryAttrsForPosition(sl, player.HeightCm))
+                        {
+                            if (!ShouldSkipAttrForRole(a, playerIsGk))
+                                slotPool.Add(a);
+                        }
+                    }
+                }
+                Attr[] stageA = slotPool.ToArray();
+                Attr[] stageB = playerIsGk
+                    ? ComplementaryAttrsForPosition(PositionSlot.Goalkeeper, player.HeightCm)
+                    : UniversalOutfieldCore;
+                Attr[] stageC = playerIsGk
+                    ? []
+                    : [Attr.Vision, Attr.Aggression, Attr.Bravery, Attr.OffTheBall, Attr.Dribbling, Attr.LongShots, Attr.Heading, Attr.JumpingReach, Attr.Crossing, Attr.Finishing];
+
+                int tierCapA = options.ImmediateStarterCa ? Math.Min(19, Math.Max(spec.KeyAttrMax, 16)) : Math.Min(18, spec.KeyAttrMax);
+                int tierCapB = options.ImmediateStarterCa ? Math.Min(18, Math.Max(spec.KeyAttrMax - 1, 15)) : Math.Min(16, spec.KeyAttrMax - 1);
+                int tierCapC = Math.Min(16, 11 + tierRank + (options.ImmediateStarterCa ? 1 : 0));
+
+                for (int step = 0; step < 220 && recCa < targetCa - 2; step++)
+                {
+                    Attr? pick = stageA
+                        .Where(a => planned[a] < tierCapA)
+                        .OrderBy(a => planned[a])
+                        .Cast<Attr?>()
+                        .FirstOrDefault()
+                        ?? stageB
+                        .Where(a => !ShouldSkipAttrForRole(a, playerIsGk) && planned[a] < tierCapB)
+                        .OrderBy(a => planned[a])
+                        .Cast<Attr?>()
+                        .FirstOrDefault()
+                        ?? stageC
+                        .Where(a => !ShouldSkipAttrForRole(a, playerIsGk) && planned[a] < tierCapC)
+                        .OrderBy(a => planned[a])
+                        .Cast<Attr?>()
+                        .FirstOrDefault();
+
+                    if (pick is null) break;
+                    byte bumped = (byte)(planned[pick.Value] + 1);
+                    planned[pick.Value] = bumped;
+                    simPlayer.SetAttr(pick.Value, bumped);
+                    recCa = AttributeStudioEngine.EstimateRecommendedCa(simPlayer);
+                }
+            }
+            if (!gradual && recCa > targetCa && targetCa < newPa)
+                targetCa = (short)Math.Clamp(recCa, (int)targetCa, (int)newPa);
+
+            WriteAbilities(player, targetCa, newPa, liveSession, ledger);
+            var (repHomeTarget, repCurTarget, repWorldTarget) = ComputeOrganicReputationTargets(spec.Tier, options.ImmediateStarterCa, gradual);
+            WriteReputation(
+                player,
+                Math.Max(player.HomeRep, repHomeTarget),
+                Math.Max(player.CurrentRep, repCurTarget),
+                Math.Max(player.WorldRep, repWorldTarget),
+                liveSession,
+                ledger);
+            foreach (var (attr, val) in planned)
+            {
+                if (ShouldSkipAttrForRole(attr, playerIsGk) && attr is not (Attr.LeftFoot or Attr.RightFoot))
+                    continue;
+                if (player.GetAttr(attr) != val)
+                    WriteAttr(player, attr, val, liveSession, ledger);
+            }
 
             // Personality
             if (options.OptimizePersonality)
@@ -249,6 +497,9 @@ public static class WonderkidForge
             {
                 short caAfter = player.Ca;
                 short paAfter = player.Pa;
+                short homeRepAfter = player.HomeRep;
+                short curRepAfter = player.CurrentRep;
+                short worldRepAfter = player.WorldRep;
                 byte[] posAfter = (byte[])player.Positions.Clone();
                 byte[] attrAfter = (byte[])player.Attributes.Clone();
                 byte[] persAfter = (byte[])player.Personality.Clone();
@@ -263,6 +514,9 @@ public static class WonderkidForge
                     {
                         player.Ca = caBefore;
                         player.Pa = paBefore;
+                        player.HomeRep = homeRepBefore;
+                        player.CurrentRep = curRepBefore;
+                        player.WorldRep = worldRepBefore;
                         Array.Copy(posSnap, player.Positions, 14);
                         Array.Copy(attrSnap, player.Attributes, 54);
                         Array.Copy(persSnap, player.Personality, 8);
@@ -272,6 +526,9 @@ public static class WonderkidForge
                     {
                         player.Ca = caAfter;
                         player.Pa = paAfter;
+                        player.HomeRep = homeRepAfter;
+                        player.CurrentRep = curRepAfter;
+                        player.WorldRep = worldRepAfter;
                         Array.Copy(posAfter, player.Positions, 14);
                         Array.Copy(attrAfter, player.Attributes, 54);
                         Array.Copy(persAfter, player.Personality, 8);
@@ -355,6 +612,10 @@ public static class WonderkidForge
         {
             foreach (var player in ordered)
             {
+                bool isLiveEntity = player.Address >= 0x10000 || player.PersonSubobjectAddress >= 0x10000;
+                if (isLiveEntity && (liveSession is null || ledger is null))
+                    continue;
+
                 WonderkidTier tier = options.FixedTier ?? RollGoldenGenTier(rng);
                 string? legendKey = null;
                 if (rng.Next(100) < options.LegendDnaPct)
@@ -373,6 +634,7 @@ public static class WonderkidForge
                     legendKey = candidatePool[rng.Next(candidatePool.Length)].Key;
                 }
 
+                int pendingBefore = ledger?.PendingCount ?? 0;
                 var res = ApplyToPlayer(
                     player,
                     new MakeWonderkidOptions(
@@ -386,7 +648,8 @@ public static class WonderkidForge
                     liveSession,
                     ledger,
                     rng);
-                results.Add(res);
+                if (!isLiveEntity || (ledger is not null && ledger.PendingCount > pendingBefore) || res.CaAfter != res.CaBefore || res.PaAfter != res.PaBefore)
+                    results.Add(res);
             }
         }
         finally
@@ -432,47 +695,167 @@ public static class WonderkidForge
         return best;
     }
 
-    static void WriteAbilities(PlayerEntity p, short ca, short pa, Fm27LiveSession? live, TransactionLedger? ledger)
+    static bool WriteAbilities(PlayerEntity p, short ca, short pa, Fm27LiveSession? live, TransactionLedger? ledger)
     {
         if (live is not null && ledger is not null)
-            live.WritePlayerAbilities(p, ledger, ca, pa);
+            return live.WritePlayerAbilities(p, ledger, ca, pa);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
+        p.Ca = ca;
+        p.Pa = pa;
+        return true;
+    }
+
+    static bool WriteAttr(PlayerEntity p, Attr a, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            return live.WritePlayerField(p, ledger, a, val);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
+        p.SetAttr(a, val);
+        return true;
+    }
+
+    static bool WritePosition(PlayerEntity p, PositionSlot s, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            return live.WritePlayerPosition(p, ledger, s, val);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
+        p.Positions[(int)s] = Math.Clamp(val, (byte)1, (byte)20);
+        return true;
+    }
+
+    static bool WritePersonality(PlayerEntity p, PersonalityTrait pt, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    {
+        if (live is not null && ledger is not null)
+            return live.WritePlayerPersonality(p, ledger, pt, val);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
+        p.Personality[(int)pt] = Math.Clamp(val, (byte)1, (byte)20);
+        return true;
+    }
+
+    public static (short HomeRep, short CurrentRep, short WorldRep) ComputeOrganicReputationTargets(
+        WonderkidTier tier,
+        bool immediateStarterCa,
+        bool gradualPotentialOnly)
+    {
+        if (gradualPotentialOnly)
+        {
+            return tier switch
+            {
+                WonderkidTier.C => (3500, 3200, 2500),
+                WonderkidTier.B => (3900, 3600, 2900),
+                WonderkidTier.A => (4300, 4000, 3300),
+                WonderkidTier.S => (4700, 4400, 3700),
+                _ => (5200, 4800, 4100),
+            };
+        }
+        if (immediateStarterCa)
+        {
+            return tier switch
+            {
+                WonderkidTier.C => (5400, 5200, 4600),
+                WonderkidTier.B => (6300, 6100, 5500),
+                WonderkidTier.A => (7200, 7000, 6400),
+                WonderkidTier.S => (8000, 7800, 7300),
+                _ => (8700, 8500, 8100),
+            };
+        }
+        return tier switch
+        {
+            WonderkidTier.C => (4200, 4000, 3300),
+            WonderkidTier.B => (5000, 4700, 3900),
+            WonderkidTier.A => (5700, 5400, 4600),
+            WonderkidTier.S => (6500, 6200, 5400),
+            _ => (7200, 6900, 6100),
+        };
+    }
+
+    public static string BuildOriginLoreText(
+        PlayerEntity player,
+        WonderkidTier tier,
+        LegendTemplate? legend,
+        DateOnly gameDate,
+        bool gradualPotentialOnly = false,
+        string? customRelationship = null)
+    {
+        string club = string.IsNullOrWhiteSpace(player.ClubName) ? "Học viện địa phương" : player.ClubName;
+        int age = player.AgeAt(gameDate);
+        string tierCode = WonderkidTierCatalog.Get(tier).Code;
+        string pathLabel = gradualPotentialOnly
+            ? "Phát triển tự nhiên theo lộ trình (giữ lực nền, chờ bứt phá qua thi đấu)"
+            : "Tài năng nổi bật được nâng tầm từ học viện";
+
+        if (legend is not null)
+        {
+            string rel = !string.IsNullOrWhiteSpace(customRelationship)
+                ? customRelationship
+                : $"Lấy cảm hứng & kế thừa phong cách từ {legend.Name} ({legend.FavouredClub})";
+            return $"""
+                [SHINRYO ORIGIN · TIỂU SỬ & MỐI LIÊN HỆ]
+                • Hồ sơ: {player.DisplayName} ({age}t · {club} · Tier {tierCode})
+                • Người liên quan / Hình mẫu: {rel}
+                • Lộ trình: {pathLabel}
+                • Bối cảnh: Trưởng thành qua hệ thống đào tạo trẻ của {club}, rèn lối chơi {legend.RoleCode} theo khuôn mẫu {legend.Name}. Danh tiếng đã đồng bộ tương xứng tại FM27 (lịch sử mùa giải & danh sách Người yêu thích nội bộ trong game không ghi đè trực tiếp trên save đang chạy để bảo toàn dữ liệu).
+                """.Trim();
+        }
+
+        return $"""
+            [SHINRYO ORIGIN · TIỂU SỬ & MỐI LIÊN HỆ]
+            • Hồ sơ: {player.DisplayName} ({age}t · {club} · Tier {tierCode})
+            • Người liên quan / Hình mẫu: Tuyển chọn nổi bật từ lò đào tạo {club} ({player.NationalityName})
+            • Lộ trình: {pathLabel}
+            • Bối cảnh: Được ban huấn luyện {club} quy hoạch phát triển lên đội một và đồng bộ Danh tiếng phù hợp thực lực.
+            """.Trim();
+    }
+
+    public static void AppendOriginLoreToNotes(
+        PlayerEntity player,
+        WonderkidTier tier,
+        LegendTemplate? legend,
+        DateOnly gameDate,
+        bool gradualPotentialOnly = false,
+        string? customRelationship = null)
+    {
+        string lore = BuildOriginLoreText(player, tier, legend, gameDate, gradualPotentialOnly, customRelationship);
+        string existing = PlayerNotesVault.Load(player.Id);
+        const string Marker = "[SHINRYO ORIGIN";
+        int idx = existing.IndexOf(Marker, StringComparison.Ordinal);
+        string updated;
+        if (idx >= 0)
+        {
+            string prefix = existing[..idx].TrimEnd();
+            updated = string.IsNullOrEmpty(prefix) ? lore : $"{prefix}\n\n{lore}";
+        }
         else
         {
-            p.Ca = ca;
-            p.Pa = pa;
+            updated = string.IsNullOrWhiteSpace(existing) ? lore : $"{existing.TrimEnd()}\n\n{lore}";
         }
+        PlayerNotesVault.Save(player.Id, updated);
     }
 
-    static void WriteAttr(PlayerEntity p, Attr a, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    static bool WriteTraits(PlayerEntity p, TraitFlag traits, Fm27LiveSession? live, TransactionLedger? ledger)
     {
         if (live is not null && ledger is not null)
-            live.WritePlayerField(p, ledger, a, val);
-        else
-            p.SetAttr(a, val);
+            return live.WritePlayerTraits(p, ledger, traits);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
+        p.Traits = traits;
+        return true;
     }
 
-    static void WritePosition(PlayerEntity p, PositionSlot s, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
+    static bool WriteReputation(PlayerEntity p, short homeRep, short curRep, short worldRep, Fm27LiveSession? live, TransactionLedger? ledger)
     {
         if (live is not null && ledger is not null)
-            live.WritePlayerPosition(p, ledger, s, val);
-        else
-            p.Positions[(int)s] = Math.Clamp(val, (byte)1, (byte)20);
-    }
-
-    static void WritePersonality(PlayerEntity p, PersonalityTrait pt, byte val, Fm27LiveSession? live, TransactionLedger? ledger)
-    {
-        if (live is not null && ledger is not null)
-            live.WritePlayerPersonality(p, ledger, pt, val);
-        else
-            p.Personality[(int)pt] = Math.Clamp(val, (byte)1, (byte)20);
-    }
-
-    static void WriteTraits(PlayerEntity p, TraitFlag traits, Fm27LiveSession? live, TransactionLedger? ledger)
-    {
-        if (live is not null && ledger is not null)
-            live.WritePlayerTraits(p, ledger, traits);
-        else
-            p.Traits = traits;
+            return live.WritePlayerReputation(p, ledger, homeRep, curRep, worldRep);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
+        p.HomeRep = Math.Clamp(homeRep, (short)0, (short)10000);
+        p.CurrentRep = Math.Clamp(curRep, (short)0, (short)10000);
+        p.WorldRep = Math.Clamp(worldRep, (short)0, (short)10000);
+        return true;
     }
 }
 
@@ -488,6 +871,9 @@ public sealed class NewgenEntry
     public WonderkidTier Tier { get; set; }
     public short Ca { get; set; }
     public short Pa { get; set; }
+    public short HomeRep { get; set; }
+    public short CurrentRep { get; set; }
+    public short WorldRep { get; set; }
     public PositionSlot PrimaryPosition { get; set; }
     public byte[] Positions { get; set; } = new byte[14];
     public byte[] Attributes { get; set; } = new byte[54];
@@ -524,6 +910,9 @@ public sealed class NewgenEntry
         ClubName = SuggestedClubName,
         Ca = Ca,
         Pa = Pa,
+        HomeRep = HomeRep > 0 ? HomeRep : (short)(Ca * 42),
+        CurrentRep = CurrentRep > 0 ? CurrentRep : (short)(Ca * 40),
+        WorldRep = WorldRep > 0 ? WorldRep : (short)(Ca * 34),
         Positions = (byte[])Positions.Clone(),
         Attributes = (byte[])Attributes.Clone(),
         Personality = (byte[])Personality.Clone(),
@@ -545,7 +934,13 @@ public sealed record NewgenBatchOptions(
     int MaxAge = 18,
     int? Seed = null);
 
-public sealed record NewgenInjectResult(int InjectedCount, int RequestedCount, IReadOnlyList<string> MappedNames);
+public sealed record NewgenInjectMapping(PlayerEntity HostPlayer, NewgenEntry SourceNewgen, string Summary);
+
+public sealed record NewgenInjectResult(
+    int InjectedCount,
+    int RequestedCount,
+    IReadOnlyList<string> MappedNames,
+    IReadOnlyList<NewgenInjectMapping>? Mappings = null);
 
 /// <summary>
 /// Generates full Newgen databases (~30% Legend Descendants with surname/club/traits lineage),
@@ -745,18 +1140,15 @@ public static class NewgenDatabaseGenerator
             foreach (var sp in legend.SecondaryPositions)
                 tempPlayer.Positions[(int)sp] = (byte)rng.Next(14, 18);
         }
-        else
+        foreach (Attr a in EnumCatalog.StandardPlayerAttrs)
+            tempPlayer.SetAttr(a, (byte)rng.Next(8, 13));
+        if (primaryPos == PositionSlot.Goalkeeper)
         {
-            foreach (Attr a in EnumCatalog.StandardPlayerAttrs)
-                tempPlayer.SetAttr(a, (byte)rng.Next(8, 13));
-            if (primaryPos == PositionSlot.Goalkeeper)
-            {
-                foreach (Attr a in EnumCatalog.GoalkeeperAttrs)
-                    tempPlayer.SetAttr(a, (byte)rng.Next(10, 14));
-            }
+            foreach (Attr a in EnumCatalog.GoalkeeperAttrs)
+                tempPlayer.SetAttr(a, (byte)rng.Next(10, 14));
         }
-        tempPlayer.SetAttr(Attr.RightFoot, (byte)rng.Next(15, 21));
-        tempPlayer.SetAttr(Attr.LeftFoot, (byte)rng.Next(8, 15));
+        tempPlayer.SetAttr(Attr.RightFoot, legend is not null ? legend.RightFoot : (byte)rng.Next(15, 21));
+        tempPlayer.SetAttr(Attr.LeftFoot, legend is not null ? legend.LeftFoot : (byte)rng.Next(8, 15));
         tempPlayer.SetAttr(Attr.Versatility, (byte)rng.Next(10, 16));
         tempPlayer.SetAttr(Attr.Dirtiness, (byte)rng.Next(4, 11));
         for (int i = 0; i < tempPlayer.Personality.Length; i++)
@@ -785,7 +1177,25 @@ public static class NewgenDatabaseGenerator
             _ => 168,
         };
         if (tempPlayer.Ca > ageCaCap)
+        {
             tempPlayer.Ca = Math.Min(tempPlayer.Pa, ageCaCap);
+            bool isGk = primaryPos == PositionSlot.Goalkeeper;
+            var trimPool = EnumCatalog.StandardPlayerAttrs
+                .Concat(isGk ? EnumCatalog.GoalkeeperAttrs : [])
+                .Where(a => a is not (Attr.Determination or Attr.NaturalFitness))
+                .Distinct()
+                .ToArray();
+            for (int step = 0; step < 90 && AttributeStudioEngine.EstimateRecommendedCa(tempPlayer) > tempPlayer.Ca + 5; step++)
+            {
+                Attr? high = trimPool
+                    .Where(a => tempPlayer.GetAttr(a) > 13)
+                    .OrderByDescending(a => tempPlayer.GetAttr(a))
+                    .Cast<Attr?>()
+                    .FirstOrDefault();
+                if (high is null) break;
+                tempPlayer.SetAttr(high.Value, (byte)(tempPlayer.GetAttr(high.Value) - 1));
+            }
+        }
 
         for (int i = 0; i < tempPlayer.Positions.Length; i++)
             tempPlayer.Positions[i] = Math.Max((byte)1, tempPlayer.Positions[i]);
@@ -811,6 +1221,9 @@ public static class NewgenDatabaseGenerator
         entry.Traits = tempPlayer.Traits;
         entry.Ca = tempPlayer.Ca;
         entry.Pa = tempPlayer.Pa;
+        entry.HomeRep = tempPlayer.HomeRep;
+        entry.CurrentRep = tempPlayer.CurrentRep;
+        entry.WorldRep = tempPlayer.WorldRep;
         return entry;
     }
 
@@ -878,7 +1291,9 @@ public static class NewgenDatabaseGenerator
 
         var refDate = world.GameDate;
         int limit = Math.Clamp(maxCount, 1, entries.Count);
+        bool hasClubPlayers = world.Players.Any(p => p.ClubId > 0);
         var orderedPool = world.Players
+            .Where(p => !hasClubPlayers || p.ClubId > 0)
             .OrderBy(p => p.ClubId == targetClubId ? 0 : 1)
             .ThenBy(p => p.AgeAt(refDate) <= 21 ? 0 : 1)
             .ThenBy(p => p.Pa)
@@ -887,6 +1302,7 @@ public static class NewgenDatabaseGenerator
 
         int injected = 0;
         var mapped = new List<string>(limit);
+        var mappings = new List<NewgenInjectMapping>(limit);
         var usedIds = new HashSet<int>();
         ledger?.BeginBatch();
         try
@@ -895,37 +1311,53 @@ public static class NewgenDatabaseGenerator
             {
                 var ng = entries[i];
                 bool ngIsGk = ng.PrimaryPosition == PositionSlot.Goalkeeper;
-                var host = orderedPool.FirstOrDefault(p => !usedIds.Contains(p.Id) && (p.GetPos(PositionSlot.Goalkeeper) >= 15) == ngIsGk)
-                           ?? orderedPool.FirstOrDefault(p => !usedIds.Contains(p.Id));
-                if (host is null) break;
+                var host = orderedPool.FirstOrDefault(p =>
+                    !usedIds.Contains(p.Id)
+                    && (p.GetPos(PositionSlot.Goalkeeper) >= 15) == ngIsGk
+                    && ((liveSession is not null && ledger is not null) || (p.Address < 0x10000 && p.PersonSubobjectAddress < 0x10000)));
+                if (host is null) continue;
                 usedIds.Add(host.Id);
 
                 bool hostIsGk = host.GetPos(PositionSlot.Goalkeeper) >= 15;
+                bool anyWritten = false;
                 if (liveSession is not null && ledger is not null)
                 {
-                    liveSession.WritePlayerAbilities(host, ledger, ng.Ca, ng.Pa);
+                    if (liveSession.WritePlayerAbilities(host, ledger, ng.Ca, ng.Pa)) anyWritten = true;
                     if (ngIsGk == hostIsGk)
                     {
                         for (int s = 0; s < ng.Positions.Length; s++)
-                            liveSession.WritePlayerPosition(host, ledger, (PositionSlot)s, Math.Max((byte)1, ng.Positions[s]));
+                        {
+                            if (liveSession.WritePlayerPosition(host, ledger, (PositionSlot)s, Math.Max((byte)1, ng.Positions[s])))
+                                anyWritten = true;
+                        }
                     }
                     foreach (Attr a in Enum.GetValues<Attr>())
                     {
                         if (ng.Attributes[(int)a] == 0) continue;
                         if (WonderkidForge.ShouldSkipAttrForRole(a, hostIsGk)) continue;
-                        liveSession.WritePlayerField(host, ledger, a, ng.Attributes[(int)a]);
+                        if (liveSession.WritePlayerField(host, ledger, a, ng.Attributes[(int)a]))
+                            anyWritten = true;
                     }
                     foreach (PersonalityTrait pt in Enum.GetValues<PersonalityTrait>())
                     {
-                        if (ng.Personality[(int)pt] > 0)
-                            liveSession.WritePlayerPersonality(host, ledger, pt, ng.Personality[(int)pt]);
+                        if (ng.Personality[(int)pt] > 0 && liveSession.WritePlayerPersonality(host, ledger, pt, ng.Personality[(int)pt]))
+                            anyWritten = true;
                     }
-                    liveSession.WritePlayerTraits(host, ledger, ng.Traits);
+                    if (liveSession.WritePlayerTraits(host, ledger, ng.Traits))
+                        anyWritten = true;
+                    short targetHome = Math.Max(host.HomeRep, ng.HomeRep > 0 ? ng.HomeRep : (short)Math.Clamp(ng.Ca * 42, 3200, 7500));
+                    short targetCur = Math.Max(host.CurrentRep, ng.CurrentRep > 0 ? ng.CurrentRep : (short)Math.Clamp(ng.Ca * 40, 3000, 7200));
+                    short targetWorld = Math.Max(host.WorldRep, ng.WorldRep > 0 ? ng.WorldRep : (short)Math.Clamp(ng.Ca * 34, 2400, 6500));
+                    if (liveSession.WritePlayerReputation(host, ledger, targetHome, targetCur, targetWorld))
+                        anyWritten = true;
                 }
                 else
                 {
                     short caBefore = host.Ca;
                     short paBefore = host.Pa;
+                    short hRepBefore = host.HomeRep;
+                    short cRepBefore = host.CurrentRep;
+                    short wRepBefore = host.WorldRep;
                     byte[] posSnap = (byte[])host.Positions.Clone();
                     byte[] attrSnap = (byte[])host.Attributes.Clone();
                     byte[] persSnap = (byte[])host.Personality.Clone();
@@ -933,6 +1365,9 @@ public static class NewgenDatabaseGenerator
 
                     host.Ca = ng.Ca;
                     host.Pa = ng.Pa;
+                    host.HomeRep = Math.Max(host.HomeRep, ng.HomeRep > 0 ? ng.HomeRep : (short)Math.Clamp(ng.Ca * 42, 3200, 7500));
+                    host.CurrentRep = Math.Max(host.CurrentRep, ng.CurrentRep > 0 ? ng.CurrentRep : (short)Math.Clamp(ng.Ca * 40, 3000, 7200));
+                    host.WorldRep = Math.Max(host.WorldRep, ng.WorldRep > 0 ? ng.WorldRep : (short)Math.Clamp(ng.Ca * 34, 2400, 6500));
                     if (ngIsGk == hostIsGk)
                         Array.Copy(ng.Positions, host.Positions, 14);
                     foreach (Attr a in Enum.GetValues<Attr>())
@@ -942,9 +1377,13 @@ public static class NewgenDatabaseGenerator
                     }
                     Array.Copy(ng.Personality, host.Personality, 8);
                     host.Traits = ng.Traits;
+                    anyWritten = true;
 
                     if (ledger is not null)
                     {
+                        short hRepAfter = host.HomeRep;
+                        short cRepAfter = host.CurrentRep;
+                        short wRepAfter = host.WorldRep;
                         byte[] posAfter = (byte[])host.Positions.Clone();
                         byte[] attrAfter = (byte[])host.Attributes.Clone();
                         byte[] persAfter = (byte[])host.Personality.Clone();
@@ -957,6 +1396,9 @@ public static class NewgenDatabaseGenerator
                             {
                                 host.Ca = caBefore;
                                 host.Pa = paBefore;
+                                host.HomeRep = hRepBefore;
+                                host.CurrentRep = cRepBefore;
+                                host.WorldRep = wRepBefore;
                                 Array.Copy(posSnap, host.Positions, 14);
                                 Array.Copy(attrSnap, host.Attributes, 54);
                                 Array.Copy(persSnap, host.Personality, 8);
@@ -966,6 +1408,9 @@ public static class NewgenDatabaseGenerator
                             {
                                 host.Ca = ng.Ca;
                                 host.Pa = ng.Pa;
+                                host.HomeRep = hRepAfter;
+                                host.CurrentRep = cRepAfter;
+                                host.WorldRep = wRepAfter;
                                 Array.Copy(posAfter, host.Positions, 14);
                                 Array.Copy(attrAfter, host.Attributes, 54);
                                 Array.Copy(persAfter, host.Personality, 8);
@@ -975,8 +1420,11 @@ public static class NewgenDatabaseGenerator
                     }
                 }
 
+                if (!anyWritten) continue;
                 string relTag = ng.IsLegendDescendant ? $" [{ng.RelationshipLabelVi ?? ng.ParentLegendName}]" : "";
-                mapped.Add($"{host.DisplayName} ({host.ClubName}) ← {ng.FullName}{relTag}");
+                string summary = $"{host.DisplayName} ({host.ClubName}) ← {ng.FullName}{relTag}";
+                mapped.Add(summary);
+                mappings.Add(new NewgenInjectMapping(host, ng, summary));
                 injected++;
             }
         }
@@ -984,7 +1432,7 @@ public static class NewgenDatabaseGenerator
         {
             ledger?.EndBatch();
         }
-        return new NewgenInjectResult(injected, entries.Count, mapped);
+        return new NewgenInjectResult(injected, entries.Count, mapped, mappings);
     }
 
     public static string ExportFmEditorXml(IReadOnlyList<NewgenEntry> entries, DateOnly gameDate)
@@ -1010,7 +1458,11 @@ public static class NewgenDatabaseGenerator
                 new XElement("integer", new XAttribute("id", "height"), new XAttribute("value", e.HeightCm)),
                 new XElement("integer", new XAttribute("id", "current_ability"), new XAttribute("value", e.Ca)),
                 new XElement("integer", new XAttribute("id", "potential_ability"), new XAttribute("value", e.Pa)),
+                new XElement("integer", new XAttribute("id", "home_reputation"), new XAttribute("value", e.HomeRep > 0 ? e.HomeRep : e.Ca * 42)),
+                new XElement("integer", new XAttribute("id", "current_reputation"), new XAttribute("value", e.CurrentRep > 0 ? e.CurrentRep : e.Ca * 40)),
+                new XElement("integer", new XAttribute("id", "world_reputation"), new XAttribute("value", e.WorldRep > 0 ? e.WorldRep : e.Ca * 34)),
                 new XElement("string", new XAttribute("id", "primary_position"), new XAttribute("value", e.PosCode)),
+                new XElement("string", new XAttribute("id", "career_backstory"), new XAttribute("value", e.BackstoryEn)),
                 new XElement("unsigned", new XAttribute("id", "preferred_moves_mask"), new XAttribute("value", ((ulong)e.Traits).ToString(CultureInfo.InvariantCulture))));
 
             if (e.IsLegendDescendant)
@@ -1072,6 +1524,9 @@ public static class NewgenDatabaseGenerator
             ["tier"] = e.Tier.ToString(),
             ["ca"] = e.Ca,
             ["pa"] = e.Pa,
+            ["homeRep"] = e.HomeRep,
+            ["currentRep"] = e.CurrentRep,
+            ["worldRep"] = e.WorldRep,
             ["primaryPos"] = (int)e.PrimaryPosition,
             ["positions"] = posArr,
             ["attributes"] = attrArr,
@@ -1106,6 +1561,9 @@ public static class NewgenDatabaseGenerator
                 Tier = Enum.TryParse<WonderkidTier>(o["tier"]?.GetValue<string>(), out var t) ? t : WonderkidTier.B,
                 Ca = (short)(o["ca"]?.GetValue<int>() ?? 100),
                 Pa = (short)(o["pa"]?.GetValue<int>() ?? 150),
+                HomeRep = (short)(o["homeRep"]?.GetValue<int>() ?? 0),
+                CurrentRep = (short)(o["currentRep"]?.GetValue<int>() ?? 0),
+                WorldRep = (short)(o["worldRep"]?.GetValue<int>() ?? 0),
                 PrimaryPosition = (PositionSlot)(o["primaryPos"]?.GetValue<int>() ?? 8),
                 IsLegendDescendant = o["isLegendDescendant"]?.GetValue<bool>() ?? false,
                 ParentLegendKey = o["parentLegendKey"]?.GetValue<string>() is { Length: > 0 } pk ? pk : null,

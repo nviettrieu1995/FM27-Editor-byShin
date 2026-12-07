@@ -68,6 +68,19 @@ public sealed class MakeWonderkidDialog : Window
         var optPersCheck = new CheckBox { Content = Loc.T("Optimize Hidden Personality", "Tối ưu Tính cách & chỉ số ẩn"), IsChecked = true };
         var twoFootedCheck = new CheckBox { Content = Loc.T("Both Feet 20/20", "Thuận 2 chân (20/20)"), IsChecked = false };
         var starterCaCheck = new CheckBox { Content = Loc.T("Immediate 1st-Team CA", "Đá chính ngay (tăng CA)"), IsChecked = false };
+        var gradualCheck = new CheckBox
+        {
+            Content = Loc.T("Natural gradual progression (raise PA & lore, keep CA gradual)", "Phát triển tự nhiên (nâng PA & tiểu sử, không nhảy lực quá sốc)"),
+            IsChecked = false,
+        };
+        starterCaCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (starterCaCheck.IsChecked == true) gradualCheck.IsChecked = false;
+        };
+        gradualCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (gradualCheck.IsChecked == true) starterCaCheck.IsChecked = false;
+        };
 
         void RefreshTierUi()
         {
@@ -385,21 +398,32 @@ public sealed class MakeWonderkidDialog : Window
         };
         applyBtn.Click += (_, _) =>
         {
+            if (_state.IsDisconnectedLiveWorld)
+            {
+                _state.NotifyToast(Loc.T(
+                    "FM27 live connection lost — click Reload FM27 before forging Wonderkid.",
+                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi nâng cấp Wonderkid."), isWarning: true);
+                return;
+            }
+            bool gradualOnly = gradualCheck.IsChecked == true;
+            var usedLegend = _useLegendTemplate ? _selectedLegend : null;
             AppliedResult = WonderkidForge.ApplyToPlayer(
                 _player,
                 new MakeWonderkidOptions(
                     Tier: _selectedTier,
-                    LegendKey: _useLegendTemplate ? _selectedLegend.Key : null,
+                    LegendKey: usedLegend?.Key,
                     KeepOriginalPositions: keepPosCheck.IsChecked == true,
                     ApplyTraits: applyTraitsCheck.IsChecked == true,
                     OptimizePersonality: optPersCheck.IsChecked == true,
                     TwoFooted: twoFootedCheck.IsChecked == true,
-                    ImmediateStarterCa: starterCaCheck.IsChecked == true),
+                    ImmediateStarterCa: starterCaCheck.IsChecked == true,
+                    GradualPotentialOnly: gradualOnly),
                 _state.LiveSession,
                 _state.Ledger);
+            WonderkidForge.AppendOriginLoreToNotes(_player, AppliedResult.Tier, usedLegend, _state.World.GameDate, gradualOnly);
             _state.NotifyToast(Loc.T(
-                $"Made {player.DisplayName} a Tier {AppliedResult.Tier} Wonderkid (PA {AppliedResult.PaAfter}).",
-                $"Đã biến {player.DisplayName} thành Wonderkid Hạng {AppliedResult.Tier} (PA {AppliedResult.PaAfter})."));
+                $"Made {player.DisplayName} a Tier {AppliedResult.Tier} Wonderkid (PA {AppliedResult.PaAfter}, Reputation synced).",
+                $"Đã nâng cấp {player.DisplayName} thành Wonderkid Hạng {AppliedResult.Tier} (PA {AppliedResult.PaAfter}, đã đồng bộ Danh tiếng & Tiểu sử)."));
             Close();
         };
 
@@ -428,7 +452,7 @@ public sealed class MakeWonderkidDialog : Window
                             new Grid
                             {
                                 ColumnDefinitions = new ColumnDefinitions("*,*"),
-                                RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+                                RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto"),
                                 ColumnSpacing = 12,
                                 RowSpacing = 6,
                                 Children =
@@ -438,6 +462,7 @@ public sealed class MakeWonderkidDialog : Window
                                     SetRow(optPersCheck, 1),
                                     SetRow(SetCol(starterCaCheck, 1), 1),
                                     SetRow(keepPosCheck, 2),
+                                    SetRow(gradualCheck, 3),
                                 },
                             },
                         },

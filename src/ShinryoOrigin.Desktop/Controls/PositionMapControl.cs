@@ -50,7 +50,11 @@ public sealed class PositionMapControl : Border
         _innerPitch.Child = root;
         Child = _innerPitch;
         ApplyThemeChrome();
-        AttachedToVisualTree += (_, _) => OriginTheme.ThemeChanged += ApplyThemeChrome;
+        AttachedToVisualTree += (_, _) =>
+        {
+            ApplyThemeChrome();
+            OriginTheme.ThemeChanged += ApplyThemeChrome;
+        };
         DetachedFromVisualTree += (_, _) => OriginTheme.ThemeChanged -= ApplyThemeChrome;
     }
 

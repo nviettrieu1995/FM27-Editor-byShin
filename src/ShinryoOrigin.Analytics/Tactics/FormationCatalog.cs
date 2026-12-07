@@ -200,6 +200,118 @@ public static class FormationCatalog
     public static FormationTemplate FindOrDefault(string? name) =>
         All.FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? All[0];
 
+    public static Dictionary<int, PlayerEntity> MapLiveLineupToFormationSlots(
+        IReadOnlyList<LiveTacticSlotPick> livePicks,
+        IReadOnlyDictionary<int, PlayerEntity> playerById,
+        FormationTemplate formation)
+    {
+        var result = new Dictionary<int, PlayerEntity>();
+        if (livePicks.Count == 0 || formation.Slots.Count == 0) return result;
+
+        static PositionSlot? MaskToPosition(ushort mask) => mask switch
+        {
+            0x0001 => PositionSlot.Goalkeeper,
+            0x0004 => PositionSlot.DefenderRight,
+            0x0008 => PositionSlot.DefenderLeft,
+            0x0002 or 0x0010 => PositionSlot.DefenderCentral,
+            0x0020 => PositionSlot.WingBackRight,
+            0x0040 => PositionSlot.WingBackLeft,
+            0x0080 => PositionSlot.DefensiveMidfielder,
+            0x0100 => PositionSlot.MidfielderRight,
+            0x0200 => PositionSlot.MidfielderLeft,
+            0x0400 => PositionSlot.MidfielderCentral,
+            0x0800 => PositionSlot.AttackingMidRight,
+            0x1000 => PositionSlot.AttackingMidLeft,
+            0x2000 => PositionSlot.AttackingMidCentral,
+            0x4000 => PositionSlot.Striker,
+            _ => null,
+        };
+
+        static PositionSlot? CompatBand(PositionSlot pos) => pos switch
+        {
+            PositionSlot.DefensiveMidfielder => PositionSlot.MidfielderCentral,
+            PositionSlot.MidfielderCentral => PositionSlot.DefensiveMidfielder,
+            PositionSlot.WingBackLeft => PositionSlot.DefenderLeft,
+            PositionSlot.DefenderLeft => PositionSlot.WingBackLeft,
+            PositionSlot.WingBackRight => PositionSlot.DefenderRight,
+            PositionSlot.DefenderRight => PositionSlot.WingBackRight,
+            PositionSlot.MidfielderLeft => PositionSlot.AttackingMidLeft,
+            PositionSlot.AttackingMidLeft => PositionSlot.MidfielderLeft,
+            PositionSlot.MidfielderRight => PositionSlot.AttackingMidRight,
+            PositionSlot.AttackingMidRight => PositionSlot.MidfielderRight,
+            PositionSlot.AttackingMidCentral => PositionSlot.MidfielderCentral,
+            _ => null,
+        };
+
+        static FormationSlot PickSidePreferred(IEnumerable<FormationSlot> candidates, ushort sideMod) => sideMod switch
+        {
+            0x0010 => candidates.OrderBy(s => s.PitchX).First(),
+            0x0020 => candidates.OrderByDescending(s => s.PitchX).First(),
+            _ => candidates.OrderBy(s => Math.Abs(s.PitchX - 0.5)).First(),
+        };
+
+        var usedPlayerIds = new HashSet<int>();
+        var remaining = new List<(LiveTacticSlotPick Pick, PlayerEntity Player)>();
+        foreach (var pk in livePicks.OrderByDescending(p => p.SideModifier != 0 ? 1 : 0).ThenBy(p => p.RawSlotIndex))
+        {
+            if (pk.PlayerId <= 0 || !playerById.TryGetValue(pk.PlayerId, out var pl)) continue;
+            if (!usedPlayerIds.Add(pl.Id)) continue;
+            remaining.Add((pk, pl));
+        }
+
+        // Pass 1: Exact PositionSlot match (explicit Left/Right side modifiers first)
+        var unmatched1 = new List<(LiveTacticSlotPick Pick, PlayerEntity Player)>();
+        foreach (var item in remaining)
+        {
+            var mappedPos = MaskToPosition(item.Pick.PositionMask);
+            if (mappedPos is { } targetPos)
+            {
+                var exactSlots = formation.Slots.Where(s => !result.ContainsKey(s.Index) && s.Position == targetPos).ToArray();
+                if (exactSlots.Length > 0)
+                {
+                    var chosen = PickSidePreferred(exactSlots, item.Pick.SideModifier);
+                    result[chosen.Index] = item.Player;
+                    continue;
+                }
+            }
+            unmatched1.Add(item);
+        }
+
+        // Pass 2: Compatible tactical band fallback (e.g., DM <-> MC, WB <-> FB, WM <-> AM)
+        var unmatched2 = new List<(LiveTacticSlotPick Pick, PlayerEntity Player)>();
+        foreach (var item in unmatched1)
+        {
+            var mappedPos = MaskToPosition(item.Pick.PositionMask);
+            var compatPos = mappedPos is { } mp ? CompatBand(mp) : null;
+            if (compatPos is { } targetCompat)
+            {
+                var compatSlots = formation.Slots.Where(s => !result.ContainsKey(s.Index) && s.Position == targetCompat).ToArray();
+                if (compatSlots.Length > 0)
+                {
+                    var chosen = PickSidePreferred(compatSlots, item.Pick.SideModifier);
+                    result[chosen.Index] = item.Player;
+                    continue;
+                }
+            }
+            unmatched2.Add(item);
+        }
+
+        // Pass 3: Remaining slots by highest natural Position familiarity
+        foreach (var item in unmatched2)
+        {
+            var openSlots = formation.Slots.Where(s => !result.ContainsKey(s.Index)).ToArray();
+            if (openSlots.Length == 0) break;
+            bool isGk = item.Player.GetPos(PositionSlot.Goalkeeper) >= 15;
+            var bestSlot = openSlots
+                .OrderBy(s => (s.Position == PositionSlot.Goalkeeper) == isGk ? 0 : 1)
+                .ThenByDescending(s => item.Player.GetPos(s.Position))
+                .First();
+            result[bestSlot.Index] = item.Player;
+        }
+
+        return result;
+    }
+
     /// <summary>Detects formation, tactical style, and mentality hints from an FM .fmf filename, raw strings, or embedded Zlib streams.</summary>
     public static FmfProbeResult ProbeFmf(string filePath, ReadOnlySpan<byte> bytes)
     {

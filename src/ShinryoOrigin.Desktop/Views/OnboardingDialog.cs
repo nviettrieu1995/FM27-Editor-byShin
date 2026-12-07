@@ -31,6 +31,7 @@ public sealed class OnboardingDialog : Window
 
     readonly WorkspaceState _state;
     readonly Action<int> _onJumpSection;
+    readonly Action? _onLanguageChanged;
     readonly CheckBox _dontShowCheck;
     readonly TextBlock _titleBlock = new() { FontSize = 18, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary };
     readonly TextBlock _subBlock = new() { FontSize = 12.5, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap };
@@ -161,23 +162,23 @@ public sealed class OnboardingDialog : Window
         new(
             "6. Squad & Test XI",
             "6. Xếp XI & Thử XI",
-            "Squad Builder (98 Roles), Matchday Top 18 & 'Test in XI' Simulation",
-            "Xếp đội hình (98 Vai trò), Sẵn sàng Top 18 & Mô phỏng 'Thử vào XI'",
-            "Optimize your XI across 98 FM27 roles and simulate transfers without modifying your save.",
-            "Xếp 11 vị trí chuẩn 98 role FM27 và lắp thử tân binh xem trước tăng/giảm sức mạnh.",
+            "Squad Builder (98 Roles), Live FM27 XI Sync & 'Test in XI' Simulation",
+            "Xếp đội hình (98 Vai trò), Khớp XI thật FM27 & Mô phỏng 'Thử vào XI'",
+            "Sync your live FM27 Starting XI across 98 roles and simulate transfers without modifying your save.",
+            "Đồng bộ đúng 11 cầu thủ đang đá trong FM27 chuẩn 98 role và lắp thử tân binh xem trước tăng/giảm sức mạnh.",
             2,
             [
-                "Click any player badge on the 2D Pitch to select that slot (double-click, right-click, or click 'Open Profile →' to jump straight to their Player Profile tab).",
-                "In Best Candidates, switch from 'My Club' to 'All Clubs · Hunt' (or uncheck 'My club only' on the left) to hunt & compare external players across the entire world.",
+                "When connected to FM27, Squad Builder auto-syncs your real Starting XI (toggle 'Sync FM27 XI' ↔ 'Auto Best XI' anytime). Click a pitch badge to select that slot, or double-click / right-click / 'Open Profile →' to jump to their Profile tab.",
+                "In Best Candidates, switch from 'My Club' to 'All Clubs · Hunt' to scout external players, and click 'Compare: Starter vs Candidate…' (or double-click any row) to open head-to-head stats + Trait analysis.",
                 "Switch to Squad Depth Matrix (top-right tab) to audit Starter + Backup coverage across all 11 tactical positions.",
-                "Click Matchday Ready Top 18 (optional Auto-Freeze) before big matches, or click Test in XI on any external player to preview +Δ Overall gains without touching your save.",
+                "Use Test in XI on any external player (or accept an external candidate in comparison) to preview +Δ Overall gains via the What-If banner — Matchday fitness locks live in Live Tools.",
                 "Use Load .fmf tactic… on the left to auto-apply your tactic directly onto the 2D pitch (if a custom binary name hides the formation label, pick the closest Formation/Preset on the left — updates live).",
             ],
             [
-                "Bấm 1 lần vào cầu thủ trên Sân 2D để chọn vị trí; nhấp đúp, chuột phải hoặc bấm nút 'Mở hồ sơ →' (ở thẻ Vị trí đang chọn) để mở thẳng tab Hồ sơ cầu thủ đó.",
-                "Ở khung Ứng viên phù hợp, bấm chuyển từ 'Chỉ CLB' sang 'Săn toàn cầu' (hoặc bỏ tick 'Chỉ CLB đang chọn' ở cột trái) để săn và so sánh cầu thủ từ mọi CLB trên thế giới.",
+                "Khi kết nối FM27, màn hình tự đồng bộ đúng 11 cầu thủ đang đá chính trong game (chuyển nhanh 'Khớp đội hình FM27' ↔ 'Tự xếp đội hình mạnh nhất'). Bấm 1 lần trên Sân 2D để chọn vị trí; nhấp đúp, chuột phải hoặc 'Mở hồ sơ →' để mở hồ sơ.",
+                "Ở khung Ứng viên phù hợp, chuyển từ 'Chỉ CLB' sang 'Săn toàn cầu' để săn cầu thủ ngoài CLB, rồi bấm 'So sánh: <Đá chính> vs <Ứng viên>…' (hoặc nhấp đúp 1 dòng) để xem bảng so sánh chỉ số & Traits chi tiết.",
                 "Chuyển sang chế độ Chiều sâu đội hình (góc trên phải) để kiểm tra độ dày Đá chính + Dự bị cho đủ 11 vị trí.",
-                "Trước trận lớn bấm Sẵn sàng Top 18 để hồi 100% Thể lực/Tinh thần, hoặc bấm Thử vào XI trên bất kỳ cầu thủ nào để xem trước +Δđ Tổng XI mà không đụng tới file save.",
+                "Chức năng Thử vào XI (hoặc chấp nhận ứng viên CLB khác) giúp xem trước +Δđ Tổng XI qua banner Mô phỏng mà không chạm vào file save — các nút Sẵn sàng Top 18 nằm ở mục Công cụ Live.",
                 "Nút Nạp file .fmf… tự động áp dụng thẳng lên sân 2D (không cần bấm nút thứ 2). Nếu file .fmf đặt tên riêng không chứa chữ sơ đồ, bạn chọn Sơ đồ/Phong cách ở cột trái là sân cập nhật ngay.",
             ],
             "Enabling Optimize role per slot lets TacticsEngine pick each player's highest-scoring role dynamically when swapping starters.",
@@ -214,7 +215,7 @@ public sealed class OnboardingDialog : Window
             3,
             [
                 "Inside Tactics & Data Hub, click Deep Analysis & Data Hub → Data Hub · League Visuals.",
-                "Compare the 3 hexagonal radars (Overall, Attack, Defence) showing your ACM/club polygon overlaid cleanly on the League Average.",
+                "Compare the 3 hexagonal radars (Overall, Attack, Defence) showing your club's polygon overlaid cleanly on the League Average.",
                 "Hover or read the 4-Quadrant Attack-vs-Defence League Scatter to see whether your club sits in the Elite Top-Right quadrant or lags defensively.",
                 "Switch to Data Hub · Player Analysis to benchmark any squad player against positional peers across the entire league on dual 6-axis radars.",
             ],
@@ -259,23 +260,26 @@ public sealed class OnboardingDialog : Window
             [
                 "In Clubs & World (Section 2), edit club balance, transfer/wage budgets, ticket prices, training/youth facilities, recruitment, and Staff/World attributes.",
                 "In Regen & Wonderkid Studio (Section 7), track U18/U21 intakes or open Make Wonderkid… to elevate any prospect cleanly.",
-                "Click the bottom N unsaved patch(es) ▴ pill to open the Live Diff Inspector — inspect exact RAM addresses and discard individual patches with × before pressing Ctrl+S (Save Edits).",
+                "Click the bottom N unsaved patch(es) ▴ pill to open the Live Diff Inspector — inspect exact RAM addresses and discard individual patches with × before pressing Ctrl+S (Save to FM27).",
+                "CRITICAL AFTER CLICKING 'Save to FM27': DO NOT load an old save or quit FM27 without saving inside FM27 first — switch screens inside FM27 to see changes immediately, then press Ctrl+S inside FM27.",
                 "Press F5 (Reload FM27) after advancing days in-game: ShinryoFM27 preserves your open Player Tabs, rebinds frozen entries via PersonSubobjectAddress, and guards every write against stale IDs.",
             ],
             [
                 "Ở mục CLB & Thế giới (Ctrl+2), chỉnh số dư, quỹ chuyển nhượng/lương, giá vé, cơ sở tập luyện/đào tạo trẻ, Staff và các quốc gia.",
                 "Ở mục Lò Đào tạo & Regen (Ctrl+7), theo dõi lứa trẻ U18/U21 toàn cầu hoặc dùng Biến thành Wonderkid… cho cầu thủ tiềm năng.",
-                "Bấm vào dòng N thay đổi chưa lưu ▴ ở thanh đáy để mở Live Diff Inspector — xem từng địa chỉ RAM và có thể bấm × hủy lẻ từng dòng trước khi nhấn Ctrl+S (Lưu vào Game).",
+                "Bấm vào dòng N thay đổi chưa lưu ▴ ở thanh đáy để mở Live Diff Inspector — xem từng địa chỉ RAM và có thể bấm × hủy lẻ từng dòng trước khi nhấn Ctrl+S (Lưu vào FM27).",
+                "⚠️ QUAN TRỌNG SAU KHI BẤM 'Lưu vào FM27': TUYỆT ĐỐI KHÔNG load lại save cũ hay thoát FM27 mà chưa save — chỉ cần chuyển sang màn hình khác trong FM27 để xem thay đổi cập nhật ngay, rồi nhấn Ctrl+S trong game.",
                 "Sau khi qua ngày trong FM27, nhấn F5 (Tải lại FM27): ứng dụng giữ nguyên các tab cầu thủ đang mở, tự nối lại các cầu thủ đang đóng băng và chặn ghi nếu ID bộ nhớ bị lệch.",
             ],
-            "If FM27 is closed mid-session, Ctrl+S refuses fake saves on RAM patches and warns you clearly while keeping your pending edits safe in the queue.",
-            "Nếu game bị tắt giữa chừng, Ctrl+S sẽ từ chối lưu ảo các thay đổi RAM và giữ nguyên hàng đợi + cảnh báo rõ thay vì báo lưu thành công giả."),
+            "Matchday Ready Top 18 (100% fitness + sharpness + morale) lives in Live Tools. Never reload an older save after clicking Save to FM27 — switch screen in FM27 and Ctrl+S inside FM27!",
+            "Nút Sẵn sàng Top 18 (hồi 100% thể lực/tinh thần/cảm giác) nằm ở Công cụ Live. Nhớ: sau khi Lưu vào FM27 KHÔNG được load save cũ — chỉ cần chuyển màn hình trong FM27 rồi nhấn Ctrl+S!"),
     ];
 
-    public OnboardingDialog(WorkspaceState state, Action<int> onJumpSection, int initialStep = 0)
+    public OnboardingDialog(WorkspaceState state, Action<int> onJumpSection, int initialStep = 0, Action? onLanguageChanged = null)
     {
         _state = state;
         _onJumpSection = onJumpSection;
+        _onLanguageChanged = onLanguageChanged;
 
         Width = 860;
         Height = 690;
@@ -299,6 +303,7 @@ public sealed class OnboardingDialog : Window
             Loc.SetLanguage(next);
             RefreshLocalizedChrome();
             SelectStep(_currentStep);
+            _onLanguageChanged?.Invoke();
         };
 
         _step1TabBtn.Click += (_, _) => SelectStep(0);
@@ -509,17 +514,17 @@ public sealed class OnboardingDialog : Window
         var tipCard = new Border
         {
             Background = OriginTheme.SurfaceBg,
-            BorderBrush = OriginTheme.BorderSubtle,
+            BorderBrush = OriginTheme.AccentAmber,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(14, 10),
             Child = new TextBlock
             {
                 Text = Loc.T(
-                    "Tip: Switch to tab '3. Screen Guide (10)' anytime for a full step-by-step walkthrough of every screen & shortcut (like clicking Position codes to toggle 20 ↔ 1).",
-                    "Mẹo: Mở tab '3. Từng màn hình (10)' bất cứ lúc nào để xem hướng dẫn chi tiết từng thao tác cho mọi màn hình (vd: bấm mã vị trí để bật/tắt 20 ↔ 1)."),
+                    "⚠️ Important after clicking 'Save to FM27': DO NOT reload an old save! Simply switch screens inside FM27 to refresh the UI, then press Ctrl+S inside FM27 to save permanently.\nTip: Switch to tab '3. Screen Guide (10)' anytime for full shortcuts (including Analytics & 1v1 and Tactics & Data Hub).",
+                    "⚠️ Lưu ý quan trọng khi nhấn 'Lưu vào FM27': KHÔNG load lại save cũ! Bạn chỉ cần chuyển sang tab khác trong FM27 để thấy số liệu mới, sau đó nhấn Ctrl+S trong FM27 để lưu cứng.\nMẹo: Mở tab '3. Từng màn hình (10)' bất cứ lúc nào để xem hướng dẫn chi tiết từng thao tác (gồm Phân tích & 1v1, Đánh giá chiến thuật, và bấm mã vị trí 20 ↔ 1)."),
                 FontSize = 12,
-                Foreground = OriginTheme.TextSecondary,
+                Foreground = OriginTheme.TextPrimary,
                 TextWrapping = TextWrapping.Wrap,
             },
         };
@@ -533,9 +538,9 @@ public sealed class OnboardingDialog : Window
         var primaryGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 10 };
         var primaryTools = new (int Idx, string En, string Vi, string DescEn, string DescVi, IBrush Accent)[]
         {
-            (3, "Tactics & XI", "Đánh giá chiến thuật", "Rate 11 starters, weak spots & league rank.", "Chấm điểm đội hình 11 người & xếp hạng giải.", OriginTheme.AccentCyan),
-            (0, "Players & Edit", "Cầu thủ & Sửa chỉ số", "Search players, edit CA/PA/attributes & save.", "Tìm nhanh, sửa CA/PA/chỉ số & lưu vào game.", OriginTheme.AccentEmerald),
-            (4, "Scouting Hub", "Tuyển trạch", "Find U21 wonderkids & high-ROI bargains.", "Lọc thần đồng U21 & mục tiêu giá hời.", OriginTheme.AccentAmber),
+            (3, "Tactics & Data Hub", "Đánh giá chiến thuật", "Rate 11 starters, weak spots & league rank.", "Chấm điểm đội hình 11 người & xếp hạng giải.", OriginTheme.AccentCyan),
+            (0, "Players & Edit", "Cầu thủ & Sửa chỉ số", "Search players, edit CA/PA/attributes & save.", "Tìm nhanh, sửa CA/PA/chỉ số & lưu vào FM27.", OriginTheme.AccentEmerald),
+            (4, "Scouting Hub", "Tuyển trạch", "Find U21 wonderkids, 1v1 duel & bargains.", "Lọc U21, Phân tích & 1v1, mục tiêu giá hời.", OriginTheme.AccentAmber),
         };
 
         for (int i = 0; i < primaryTools.Length; i++)
@@ -567,12 +572,13 @@ public sealed class OnboardingDialog : Window
             primaryGrid.Children.Add(btn);
         }
 
-        var secondaryGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 10 };
+        var secondaryGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 8 };
         var secondaryTools = new (int Idx, string En, string Vi, string DescEn, string DescVi, bool AlwaysOpen)[]
         {
-            (2, "Squad Builder", "Xếp đội hình", "98 roles, depth matrix & Test in XI.", "98 role, chiều sâu & Thử vào XI.", false),
+            (2, "Squad Builder", "Xếp đội hình", "98 roles, depth & Test in XI.", "98 role, chiều sâu & Thử vào XI.", false),
             (1, "Clubs & World", "CLB & Thế giới", "Budgets, facilities & staff.", "Quỹ CLB, sân tập & HLV.", false),
-            (5, "Live Tools", "Công cụ Live", "Freezer 100% & memory scan.", "Khóa 100% thể lực & quét RAM.", true),
+            (6, "Regen & Wonderkids", "Lò Đào tạo & Regen", "Golden Gen, Legend DNA & Newgen.", "Thế hệ Vàng & DNA Huyền thoại.", false),
+            (5, "Live Tools", "Công cụ Live", "Top 18 Ready, Freezer & RAM.", "Sẵn sàng Top 18 & Khóa thể lực.", true),
         };
         for (int i = 0; i < secondaryTools.Length; i++)
         {

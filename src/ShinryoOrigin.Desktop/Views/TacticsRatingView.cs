@@ -51,6 +51,7 @@ public sealed class TacticsRatingView : UserControl
     DataHubLeagueReport? _lastHub;
     int _deepSubMode = 0; // 0 = FM27 Tactical & Instructions, 1 = Data Hub · League Visuals
     bool _suppress;
+    Action? _ensureImpBuilt;
     IDisposable? _locSub;
 
     public TacticsRatingView(
@@ -62,6 +63,11 @@ public sealed class TacticsRatingView : UserControl
         _openPlayer = openPlayer;
         _findInScouting = findInScouting;
         BuildChrome();
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            if (!_suppress && ReferenceEquals(e.Source, _tabs) && _tabs.SelectedIndex == 2)
+                _ensureImpBuilt?.Invoke();
+        };
         RefreshAll();
         _state.WorldReloaded += RefreshAll;
         _state.TacticsStateChanged += RefreshAll;
@@ -314,21 +320,50 @@ public sealed class TacticsRatingView : UserControl
 
         var oppSum = oppClub is null ? mySum : TacticsEngine.EvaluateSquad(_state.SquadOf(oppClub), oppForm, oppPreset);
         var deep = TacticsEngine.AnalyzeDeep(mySum);
-        var dataHub = LeagueDataHubEngine.AnalyzeLeague(_state.World, myClub, oppClub, myForm, _state.SelectedPreset);
+        var dataHub = LeagueDataHubEngine.AnalyzeLeague(
+            _state.World,
+            myClub,
+            oppClub,
+            myForm,
+            _state.SelectedPreset,
+            _state.SelectedMentality,
+            _state.EffectiveSquadOf(myClub),
+            _state.PinnedStarters,
+            _state.CustomSlotRoles,
+            _state.OptimizeRolesPerSlot);
         _lastClub = myClub;
         _lastSum = mySum;
         _lastDeep = deep;
         _lastHub = dataHub;
 
         int prevIdx = _tabs.SelectedIndex;
-        _tabs.Items.Clear();
-        _tabs.Items.Add(new TabItem { Header = Loc.T("Overview", "Tổng quan"), Content = BuildOverviewTab(myClub, oppClub, mySum, oppSum, dataHub, vi) });
-        _tabs.Items.Add(new TabItem { Header = Loc.T("Head to Head", "Đối đầu"), Content = BuildHeadToHeadTab(myClub, oppClub, mySum, oppSum, vi) });
-        _tabs.Items.Add(new TabItem { Header = Loc.T("Improvements", "Gợi ý cải thiện"), Content = BuildImprovementsTab(mySum, deep, vi) });
-        _tabs.Items.Add(new TabItem { Header = Loc.T("Full XI & Bench", "Đội hình chi tiết"), Content = BuildDetailXiTab(mySum, vi) });
-        _tabs.Items.Add(new TabItem { Header = Loc.T("FM27 Deep Analysis & Data Hub", "Phân tích sâu FM27 & Data Hub"), Content = BuildDeepAndDataHubTab(myClub, mySum, deep, dataHub, vi) });
-        int targetIdx = prevIdx >= 0 && prevIdx < 5 ? prevIdx : 0;
-        _tabs.SelectedIndex = targetIdx;
+        var impHost = new ContentControl();
+        bool impBuilt = false;
+        _ensureImpBuilt = () =>
+        {
+            if (impBuilt) return;
+            impBuilt = true;
+            impHost.Content = BuildImprovementsTab(mySum, deep, vi);
+        };
+
+        _suppress = true;
+        try
+        {
+            _tabs.Items.Clear();
+            _tabs.Items.Add(new TabItem { Header = Loc.T("Overview", "Tổng quan"), Content = BuildOverviewTab(myClub, oppClub, mySum, oppSum, dataHub, vi) });
+            _tabs.Items.Add(new TabItem { Header = Loc.T("Head to Head", "Đối đầu"), Content = BuildHeadToHeadTab(myClub, oppClub, mySum, oppSum, vi) });
+            _tabs.Items.Add(new TabItem { Header = Loc.T("Improvements", "Gợi ý cải thiện"), Content = impHost });
+            _tabs.Items.Add(new TabItem { Header = Loc.T("Full XI & Bench", "Đội hình chi tiết"), Content = BuildDetailXiTab(mySum, vi) });
+            _tabs.Items.Add(new TabItem { Header = Loc.T("FM27 Deep Analysis & Data Hub", "Phân tích sâu FM27 & Data Hub"), Content = BuildDeepAndDataHubTab(myClub, mySum, deep, dataHub, vi) });
+            int targetIdx = prevIdx >= 0 && prevIdx < 5 ? prevIdx : 0;
+            _tabs.SelectedIndex = targetIdx;
+            if (targetIdx == 2)
+                _ensureImpBuilt();
+        }
+        finally
+        {
+            _suppress = false;
+        }
     }
 
     Control BuildOverviewTab(ClubEntity myClub, ClubEntity? oppClub, TacticalReviewSummary mySum, TacticalReviewSummary oppSum, DataHubLeagueReport hub, bool vi)
@@ -839,7 +874,7 @@ public sealed class TacticsRatingView : UserControl
         };
         presetBox.Children.Add(applyBestBtn);
 
-        var squad = _state.TargetClub is { } tc ? _state.SquadOf(tc) : [];
+        var squad = _state.TargetClub is { } tc ? _state.EffectiveSquadOf(tc) : [];
         var rankedFormations = FormationCatalog.All
             .Select(f => (Formation: f.Name, Score: squad.Count > 0
                 ? TacticsEngine.EvaluateSquad(squad, f, _state.SelectedPreset, _state.SelectedMentality, _state.OptimizeRolesPerSlot).OverallScore
@@ -857,10 +892,7 @@ public sealed class TacticsRatingView : UserControl
             var applyFormBtn = new Button { Content = Loc.T($"Switch to Best Formation ({topForm})", $"Đổi sang sơ đồ tối ưu ({topForm})"), Height = 30 };
             applyFormBtn.Click += (_, _) =>
             {
-                _state.SelectedFormationName = topForm;
-                _state.CustomSlotRoles.Clear();
-                _state.PinnedStarters.Clear();
-                _state.NotifyTacticsChanged();
+                _state.SetFormation(topForm);
                 _state.NotifyToast(Loc.T($"Switched formation to {topForm}.", $"Đã chuyển sang sơ đồ {topForm}."));
             };
             formBox.Children.Add(applyFormBtn);
@@ -1147,11 +1179,18 @@ public sealed class TacticsRatingView : UserControl
             heroGrid.Children.Add(heroRight);
             var hero = OriginTheme.HeroCard(Loc.T("PLAYER DATA HUB PROFILE", "HỒ SƠ DATA HUB CẦU THỦ"), heroGrid, heroColor);
 
+            bool isGkPlayer = p.GetPos(PositionSlot.Goalkeeper) >= 15 || primarySlot == PositionSlot.Goalkeeper;
             var radarOverall = new HexRadarChart
             {
-                Axes = [Loc.T("Pace", "Tốc độ"), Loc.T("Shooting", "Dứt điểm"), Loc.T("Passing", "Chuyền"), Loc.T("Dribbling", "Rê bóng"), Loc.T("Mental", "Tinh thần"), Loc.T("Physical", "Thể chất")],
-                PrimaryValues = [(p.GetAttr(Attr.Pace) + p.GetAttr(Attr.Acceleration)) / 2.0, (p.GetAttr(Attr.Finishing) + p.GetAttr(Attr.LongShots)) / 2.0, (p.GetAttr(Attr.Passing) + p.GetAttr(Attr.Vision)) / 2.0, (p.GetAttr(Attr.Dribbling) + p.GetAttr(Attr.FirstTouch)) / 2.0, AvgGrp(p, AttrCategory.Mental), AvgGrp(p, AttrCategory.Physical)],
-                SecondaryValues = [(AvgAttr(Attr.Pace) + AvgAttr(Attr.Acceleration)) / 2.0, (AvgAttr(Attr.Finishing) + AvgAttr(Attr.LongShots)) / 2.0, (AvgAttr(Attr.Passing) + AvgAttr(Attr.Vision)) / 2.0, (AvgAttr(Attr.Dribbling) + AvgAttr(Attr.FirstTouch)) / 2.0, LeagueGrpAvg(AttrCategory.Mental), LeagueGrpAvg(AttrCategory.Physical)],
+                Axes = isGkPlayer
+                    ? [Loc.T("Reflexes", "Phản xạ"), Loc.T("Handling", "Bắt dính"), Loc.T("1v1", "Đối mặt"), Loc.T("Aerial", "Bóng bổng"), Loc.T("Command", "Chỉ huy"), Loc.T("Kicking", "Phát bóng")]
+                    : [Loc.T("Pace", "Tốc độ"), Loc.T("Shooting", "Dứt điểm"), Loc.T("Passing", "Chuyền"), Loc.T("Dribbling", "Rê bóng"), Loc.T("Mental", "Tinh thần"), Loc.T("Physical", "Thể chất")],
+                PrimaryValues = isGkPlayer
+                    ? [p.GetAttr(Attr.Reflexes), p.GetAttr(Attr.Handling), p.GetAttr(Attr.OneOnOnes), p.GetAttr(Attr.AerialReach), p.GetAttr(Attr.Communication), p.GetAttr(Attr.Kicking)]
+                    : [(p.GetAttr(Attr.Pace) + p.GetAttr(Attr.Acceleration)) / 2.0, (p.GetAttr(Attr.Finishing) + p.GetAttr(Attr.LongShots)) / 2.0, (p.GetAttr(Attr.Passing) + p.GetAttr(Attr.Vision)) / 2.0, (p.GetAttr(Attr.Dribbling) + p.GetAttr(Attr.FirstTouch)) / 2.0, AvgGrp(p, AttrCategory.Mental), AvgGrp(p, AttrCategory.Physical)],
+                SecondaryValues = isGkPlayer
+                    ? [AvgAttr(Attr.Reflexes), AvgAttr(Attr.Handling), AvgAttr(Attr.OneOnOnes), AvgAttr(Attr.AerialReach), AvgAttr(Attr.Communication), AvgAttr(Attr.Kicking)]
+                    : [(AvgAttr(Attr.Pace) + AvgAttr(Attr.Acceleration)) / 2.0, (AvgAttr(Attr.Finishing) + AvgAttr(Attr.LongShots)) / 2.0, (AvgAttr(Attr.Passing) + AvgAttr(Attr.Vision)) / 2.0, (AvgAttr(Attr.Dribbling) + AvgAttr(Attr.FirstTouch)) / 2.0, LeagueGrpAvg(AttrCategory.Mental), LeagueGrpAvg(AttrCategory.Physical)],
                 PrimaryLegend = p.LastName,
                 SecondaryLegend = Loc.T("Peers Avg", "TB Giải"),
                 MaxScale = 20.0,
@@ -1162,9 +1201,15 @@ public sealed class TacticsRatingView : UserControl
 
             var radarRole = new HexRadarChart
             {
-                Axes = [Loc.T("Finishing", "Dứt điểm"), Loc.T("Vision", "Tầm nhìn"), Loc.T("First Touch", "Bước một"), Loc.T("Composure", "Bình tĩnh"), Loc.T("Decisions", "Ra QĐ"), Loc.T("Work Rate", "Chăm chỉ")],
-                PrimaryValues = [p.GetAttr(Attr.Finishing), p.GetAttr(Attr.Vision), p.GetAttr(Attr.FirstTouch), p.GetAttr(Attr.Composure), p.GetAttr(Attr.Decisions), p.GetAttr(Attr.WorkRate)],
-                SecondaryValues = [AvgAttr(Attr.Finishing), AvgAttr(Attr.Vision), AvgAttr(Attr.FirstTouch), AvgAttr(Attr.Composure), AvgAttr(Attr.Decisions), AvgAttr(Attr.WorkRate)],
+                Axes = isGkPlayer
+                    ? [Loc.T("Positioning", "Chọn vị trí"), Loc.T("Anticipation", "Phán đoán"), Loc.T("Decisions", "Ra QĐ"), Loc.T("Composure", "Bình tĩnh"), Loc.T("Agility", "Nhanh nhẹn"), Loc.T("Rushing Out", "Băng ra")]
+                    : [Loc.T("Finishing", "Dứt điểm"), Loc.T("Vision", "Tầm nhìn"), Loc.T("First Touch", "Bước một"), Loc.T("Composure", "Bình tĩnh"), Loc.T("Decisions", "Ra QĐ"), Loc.T("Work Rate", "Chăm chỉ")],
+                PrimaryValues = isGkPlayer
+                    ? [p.GetAttr(Attr.Positioning), p.GetAttr(Attr.Anticipation), p.GetAttr(Attr.Decisions), p.GetAttr(Attr.Composure), p.GetAttr(Attr.Agility), p.GetAttr(Attr.RushingOut)]
+                    : [p.GetAttr(Attr.Finishing), p.GetAttr(Attr.Vision), p.GetAttr(Attr.FirstTouch), p.GetAttr(Attr.Composure), p.GetAttr(Attr.Decisions), p.GetAttr(Attr.WorkRate)],
+                SecondaryValues = isGkPlayer
+                    ? [AvgAttr(Attr.Positioning), AvgAttr(Attr.Anticipation), AvgAttr(Attr.Decisions), AvgAttr(Attr.Composure), AvgAttr(Attr.Agility), AvgAttr(Attr.RushingOut)]
+                    : [AvgAttr(Attr.Finishing), AvgAttr(Attr.Vision), AvgAttr(Attr.FirstTouch), AvgAttr(Attr.Composure), AvgAttr(Attr.Decisions), AvgAttr(Attr.WorkRate)],
                 PrimaryLegend = p.LastName,
                 SecondaryLegend = Loc.T("Peers Avg", "TB Giải"),
                 MaxScale = 20.0,
@@ -1671,7 +1716,17 @@ public sealed class TacticsRatingView : UserControl
         {
             try
             {
-                _state.TacticVault.SaveTactic("Shinryo", titleBox.Text ?? "", _state.SelectedFormationName, _state.SelectedPreset.ToString(), descBox.Text ?? "", null, null);
+                _state.TacticVault.SaveTactic(
+                    "Shinryo",
+                    titleBox.Text ?? "",
+                    _state.SelectedFormationName,
+                    _state.SelectedPreset.ToString(),
+                    descBox.Text ?? "",
+                    null,
+                    null,
+                    _state.SelectedMentality.ToString(),
+                    _state.OptimizeRolesPerSlot,
+                    _state.CustomSlotRoles.ToDictionary(kv => kv.Key, kv => kv.Value.UniqueKey));
                 titleBox.Text = "";
                 descBox.Text = "";
                 ReloadList();
@@ -1684,8 +1739,23 @@ public sealed class TacticsRatingView : UserControl
         applyBtn.Click += (_, _) =>
         {
             if (list.SelectedItem is not StoredTacticEntry entry) return;
+            _state.SelectedFormationName = entry.Formation;
+            _state.PinnedStarters.Clear();
+            _state.ClearLiveInGameLineupFlag();
+            _state.ExitSimulateInXi(silent: true, restorePreviousPins: false);
             if (Enum.TryParse<TacticalPresetKind>(entry.Preset, out var pk)) _state.SelectedPreset = pk;
-            _state.SetFormation(entry.Formation);
+            if (!string.IsNullOrWhiteSpace(entry.Mentality) && Enum.TryParse<TeamMentality>(entry.Mentality, out var ment))
+                _state.SelectedMentality = ment;
+            _state.OptimizeRolesPerSlot = entry.OptimizeRolesPerSlot;
+            _state.CustomSlotRoles.Clear();
+            if (entry.CustomSlotRoleKeys is { Count: > 0 })
+            {
+                foreach (var kv in entry.CustomSlotRoleKeys)
+                {
+                    if (RoleCatalog.All.FirstOrDefault(r => string.Equals(r.UniqueKey, kv.Value, StringComparison.OrdinalIgnoreCase)) is { } rd)
+                        _state.CustomSlotRoles[kv.Key] = rd;
+                }
+            }
             _state.NotifyTacticsChanged();
         };
 

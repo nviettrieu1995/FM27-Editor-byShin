@@ -33,4 +33,4 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           chmod +x scripts/build-macos.sh
-          ./scripts/build-macos.sh 3.10.4 osx-arm64 --skip-tests
+          ./scripts/build-macos.sh 3.10.5 osx-arm64 --skip-tests

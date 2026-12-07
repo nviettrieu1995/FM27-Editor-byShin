@@ -5,6 +5,7 @@ using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
 using ShinryoOrigin.Analytics.Tactics;
@@ -47,6 +48,7 @@ public sealed class ScoutingHubView : UserControl
     Action<PositionSlot, RoleDefinition?, bool>? _applyFilterFromPlanner;
     Action<ScoutFilterSpec>? _applyCustomSpec;
     Action<PlayerEntity, PlayerEntity?>? _jumpToCompare;
+    DispatcherTimer? _numDebounce;
 
     public ScoutingHubView(WorkspaceState state, Action<PlayerEntity> openPlayer, Action<PlayerEntity>? onTestInXi = null)
     {
@@ -61,6 +63,8 @@ public sealed class ScoutingHubView : UserControl
 
     public void Detach()
     {
+        _numDebounce?.Stop();
+        _numDebounce = null;
         _state.WorldReloaded -= RefreshAll;
         _state.TacticsStateChanged -= RefreshAll;
     }
@@ -109,6 +113,9 @@ public sealed class ScoutingHubView : UserControl
     void SelectReport(ScoutReport? report)
     {
         _selectedReport = report;
+        var buckets = _state.ShortlistVault.LoadBuckets()
+            .Select(b => (b.Id, b.Name))
+            .ToArray();
         _reportCard.SetReport(
             report,
             _state.World.GameDate,
@@ -143,6 +150,15 @@ public sealed class ScoutingHubView : UserControl
             {
                 _state.PinForCompare(pl, slotB);
                 _state.NotifyToast(Loc.T($"Pinned {pl.DisplayName} to Compare Tray.", $"Đã ghim {pl.DisplayName} vào khay so sánh A/B."));
+            },
+            shortlistBuckets: buckets,
+            onAddToBucket: (pl, bucketId) =>
+            {
+                _state.ShortlistVault.AddPlayer(bucketId, pl.Id);
+                string bName = buckets.FirstOrDefault(b => b.Id == bucketId).Name ?? bucketId;
+                _state.NotifyToast(Loc.T($"Added {pl.DisplayName} to '{bName}'.", $"Đã thêm {pl.DisplayName} vào thư mục '{bName}'."));
+                RefreshKpiStripOnly();
+                RebuildShortlistsViewOnly?.Invoke();
             });
     }
 
@@ -386,6 +402,8 @@ public sealed class ScoutingHubView : UserControl
             updatingUi = false;
         }
 
+        Action<bool>? syncAdvVisibility = null;
+
         void RebuildPresetChips()
         {
             presetsWrap.Children.Clear();
@@ -405,7 +423,9 @@ public sealed class ScoutingHubView : UserControl
                     _activePresetKey = cap.Key;
                     _spec = cap.Spec.Clone();
                     SyncControlsFromSpec();
+                    syncAdvVisibility?.Invoke(true);
                     RebuildPresetChips();
+                    _tabs.SelectedIndex = 0;
                     RunScoutSearch();
                 };
                 presetsWrap.Children.Add(btn);
@@ -483,9 +503,13 @@ public sealed class ScoutingHubView : UserControl
 
             if (rows.Length > 0)
             {
-                scoutGrid.SelectedIndex = 0;
+                int keepIdx = _selectedReport is { } prevSel
+                    ? Array.FindIndex(rows, r => r.Report.Player.Id == prevSel.Player.Id)
+                    : -1;
+                int targetIdx = keepIdx >= 0 ? keepIdx : 0;
+                scoutGrid.SelectedIndex = targetIdx;
                 if (_tabs.SelectedIndex == 0)
-                    SelectReport(rows[0].Report);
+                    SelectReport(rows[targetIdx].Report);
             }
             else if (_tabs.SelectedIndex == 0)
             {
@@ -498,6 +522,21 @@ public sealed class ScoutingHubView : UserControl
             if (updatingUi) return;
             _currentReports = ScoutingWorkbenchEngine.Search(_state.World.Players, _spec, _state.TargetClub, _state.SquadOf(_state.TargetClub), FormationCatalog.FindOrDefault(_state.SelectedFormationName), _state.World.GameDate);
             BindScoutGridFromCurrentReports();
+        }
+
+        _numDebounce?.Stop();
+        _numDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        var timerRef = _numDebounce;
+        timerRef.Tick += (_, _) =>
+        {
+            timerRef.Stop();
+            PullSpecFromUiAndRun();
+        };
+        void SchedulePullSpecFromUi()
+        {
+            if (updatingUi) return;
+            timerRef.Stop();
+            timerRef.Start();
         }
 
         void PullSpecFromUiAndRun()
@@ -535,18 +574,18 @@ public sealed class ScoutingHubView : UserControl
             PullSpecFromUiAndRun();
         };
         roleCombo.SelectionChanged += (_, _) => PullSpecFromUiAndRun();
-        minAgeBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
-        maxAgeBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
-        minCaBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
-        minPaBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
-        maxPriceBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
+        minAgeBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
+        maxAgeBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
+        minCaBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
+        minPaBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
+        maxPriceBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
         contractCombo.SelectionChanged += (_, _) => PullSpecFromUiAndRun();
         footCombo.SelectionChanged += (_, _) => PullSpecFromUiAndRun();
         excludeClubCheck.IsCheckedChanged += (_, _) => PullSpecFromUiAndRun();
-        minConsBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
-        minImpBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
-        maxInjBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
-        minProBox.ValueChanged += (_, _) => PullSpecFromUiAndRun();
+        minConsBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
+        minImpBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
+        maxInjBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
+        minProBox.ValueChanged += (_, _) => SchedulePullSpecFromUi();
         sortCombo.SelectionChanged += (_, _) => PullSpecFromUiAndRun();
 
         addAttrRuleBtn.Click += (_, _) =>
@@ -592,12 +631,15 @@ public sealed class ScoutingHubView : UserControl
                 scoutCountPill,
             },
         };
+        bool HasAdvancedFilters() =>
+            _spec.MaxPriceEur.HasValue || _spec.ContractMode != ContractFilterMode.Any || _spec.FootMode != FootPreferenceMode.Any
+            || _spec.MinConsistency > 0 || _spec.MinImportantMatches > 0 || _spec.MaxInjuryProneness < 20
+            || _spec.MinProfessionalism > 0 || _spec.AttrRules.Count > 0 || _spec.RequiredTraits != TraitFlag.None;
+
         var row2Controls = new WrapPanel
         {
             ItemSpacing = 6, LineSpacing = 6,
-            IsVisible = _advancedExpanded || _spec.MaxPriceEur.HasValue || _spec.ContractMode != ContractFilterMode.Any || _spec.FootMode != FootPreferenceMode.Any
-                        || _spec.MinConsistency > 0 || _spec.MinImportantMatches > 0 || _spec.MaxInjuryProneness < 20
-                        || _spec.MinProfessionalism > 0 || _spec.AttrRules.Count > 0 || _spec.RequiredTraits != TraitFlag.None,
+            IsVisible = _advancedExpanded || HasAdvancedFilters(),
             Children =
             {
                 contractCombo,
@@ -622,13 +664,19 @@ public sealed class ScoutingHubView : UserControl
             FontSize = 11,
             Foreground = OriginTheme.AccentCyan,
         };
-        toggleAdvBtn.Click += (_, _) =>
+        syncAdvVisibility = expandIfFiltered =>
         {
-            row2Controls.IsVisible = !row2Controls.IsVisible;
-            _advancedExpanded = row2Controls.IsVisible;
-            toggleAdvBtn.Content = row2Controls.IsVisible
+            bool nextVis = expandIfFiltered ? (_advancedExpanded || HasAdvancedFilters()) : _advancedExpanded;
+            row2Controls.IsVisible = nextVis;
+            _advancedExpanded = nextVis;
+            toggleAdvBtn.Content = nextVis
                 ? Loc.T("▾ Hide Advanced Filters (Hidden / Traits / Price)", "▾ Ẩn lọc nâng cao (Chỉ số ẩn / 63 Traits / Giá)")
                 : Loc.T("▸ Advanced Filters (Hidden / 63 Traits / Contract / Price)", "▸ Bộ lọc nâng cao (Chỉ số ẩn / 63 Traits / HĐ / Giá)");
+        };
+        toggleAdvBtn.Click += (_, _) =>
+        {
+            _advancedExpanded = !row2Controls.IsVisible;
+            syncAdvVisibility(false);
         };
         row1Controls.Children.Add(toggleAdvBtn);
 
@@ -1085,6 +1133,7 @@ public sealed class ScoutingHubView : UserControl
                     _activePresetKey = "";
                     _spec = ScoutFilterSpec.FromJson(capF.SpecJson);
                     SyncControlsFromSpec();
+                    syncAdvVisibility?.Invoke(true);
                     RebuildPresetChips();
                     _tabs.SelectedIndex = 0;
                     RunScoutSearch();
@@ -1314,6 +1363,7 @@ public sealed class ScoutingHubView : UserControl
             _activePresetKey = "";
             _spec = spec;
             SyncControlsFromSpec();
+            syncAdvVisibility?.Invoke(true);
             RebuildPresetChips();
             _tabs.SelectedIndex = 0;
             RunScoutSearch();
@@ -1336,7 +1386,10 @@ public sealed class ScoutingHubView : UserControl
             _tabs.SelectedIndex = 2;
         };
 
-        // Assemble Tabs
+        // Assemble Tabs (detach _tabChangedHandler first so clearing/adding Tab 0 never overwrites _savedTabIndex)
+        if (_tabChangedHandler is not null)
+            _tabs.SelectionChanged -= _tabChangedHandler;
+
         _tabs.Items.Clear();
         _tabs.Items.Add(new TabItem { Header = Loc.T("Scout Search", "Bộ lọc Tuyển trạch"), Content = OriginTheme.Card(Loc.T("Multi-Condition FM27 Scout Filter & Focuses", "Bộ lọc Đa điều kiện (Chỉ số thật · Chỉ số ẩn · 63 Traits)"), tab0Grid) });
         _tabs.Items.Add(new TabItem { Header = Loc.T("Squad Planner", "Kế hoạch Đội hình"), Content = OriginTheme.Card(Loc.T("3-Year Depth & Succession Matrix", "Kế hoạch nhân sự & Kế cận theo 11 vị trí"), tab1Body) });
@@ -1353,7 +1406,8 @@ public sealed class ScoutingHubView : UserControl
             switch (_tabs.SelectedIndex)
             {
                 case 0:
-                    SelectReport(_currentReports.FirstOrDefault());
+                    var preserved = (scoutGrid.SelectedItem as ScoutRowVm)?.Report ?? _selectedReport ?? _currentReports.FirstOrDefault();
+                    SelectReport(preserved);
                     break;
                 case 1:
                     var wk = _plannerSlots.OrderBy(s => s.StarterScore).FirstOrDefault(s => s.Starter is not null);
@@ -1366,8 +1420,6 @@ public sealed class ScoutingHubView : UserControl
             }
         };
 
-        if (_tabChangedHandler is not null)
-            _tabs.SelectionChanged -= _tabChangedHandler;
         _tabChangedHandler = (_, e) =>
         {
             if (!ReferenceEquals(e.Source, _tabs) || _tabs.SelectedIndex < 0) return;

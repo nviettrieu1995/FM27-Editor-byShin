@@ -332,6 +332,8 @@ public sealed class StadiumEntity
     public short PitchWidth { get; set; } = 68;
 }
 
+public sealed record LiveTacticSlotPick(int RawSlotIndex, ushort PositionMask, ushort SideModifier, int PlayerId);
+
 public sealed class WorldSnapshot
 {
     public DateOnly GameDate { get; set; } = new(2026, 8, 15);
@@ -343,6 +345,7 @@ public sealed class WorldSnapshot
     public int? UserActiveMentalityIndex { get; set; }
     public int? NextOpponentClubId { get; set; }
     public bool? NextMatchIsHome { get; set; }
+    public List<LiveTacticSlotPick> UserActiveLineup { get; } = [];
     public List<PlayerEntity> Players { get; } = [];
     public List<ClubEntity> Clubs { get; } = [];
     public List<StaffEntity> Staff { get; } = [];

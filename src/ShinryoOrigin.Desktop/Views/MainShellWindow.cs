@@ -64,6 +64,7 @@ public sealed class MainShellWindow : Window
     Button? _redoBtn;
     Button? _saveBtn;
     Avalonia.Controls.Shapes.Ellipse? _modeDot;
+    Action? _applyChromeTheme;
 
     int _activeSectionIdx = 3; // Tactics & Data Hub default
     int? _activePlayerId;
@@ -143,7 +144,18 @@ public sealed class MainShellWindow : Window
             RefreshSidebarFooter();
             UpdateLoadLiveButtonStyle();
         }
+        void OnLiveDisconnected()
+        {
+            RefreshStatusBar();
+            RefreshSidebarFooter();
+            UpdateLoadLiveButtonStyle();
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            State.NotifyToast(Loc.T(
+                $"FM27 process closed or save unloaded — press {reloadKey} after reopening a save.",
+                $"FM27 đã tắt hoặc thoát save — hãy mở lại save rồi bấm {reloadKey} để kết nối lại."), isWarning: true);
+        }
         State.WorldReloaded += OnWorldReloaded;
+        State.LiveSessionDisconnected += OnLiveDisconnected;
         State.Ledger.Changed += RefreshStatusBar;
         State.TacticsStateChanged += RefreshSidebarFooter;
         State.FreezeStateChanged += RefreshStatusBar;
@@ -161,6 +173,7 @@ public sealed class MainShellWindow : Window
             _liveDateTimer.Stop();
             MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
             State.WorldReloaded -= OnWorldReloaded;
+            State.LiveSessionDisconnected -= OnLiveDisconnected;
             State.Ledger.Changed -= RefreshStatusBar;
             State.TacticsStateChanged -= RefreshSidebarFooter;
             State.FreezeStateChanged -= RefreshStatusBar;
@@ -303,6 +316,15 @@ public sealed class MainShellWindow : Window
             Fill = OriginTheme.AccentCyan,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        var brandTitle = new TextBlock
+        {
+            Text = "SHINRYO FM27",
+            FontSize = 14,
+            FontWeight = FontWeight.Black,
+            Foreground = OriginTheme.TextPrimary,
+            LetterSpacing = 0.6,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         var brandBadge = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -312,16 +334,8 @@ public sealed class MainShellWindow : Window
             Children =
             {
                 _modeDot,
-                new TextBlock
-                {
-                    Text = "SHINRYO FM27",
-                    FontSize = 14,
-                    FontWeight = FontWeight.Black,
-                    Foreground = OriginTheme.TextPrimary,
-                    LetterSpacing = 0.6,
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
-                OriginTheme.Pill("v3.10.4", OriginTheme.AccentCyan, 10.5),
+                brandTitle,
+                OriginTheme.Pill("v3.10.5", OriginTheme.AccentCyan, 10.5),
             },
         };
 
@@ -331,6 +345,23 @@ public sealed class MainShellWindow : Window
             Foreground = OriginTheme.TextMuted,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var searchKbdText = new TextBlock
+        {
+            Text = OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl+K",
+            FontSize = 10.5,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = OriginTheme.TextSecondary,
+        };
+        var searchKbdBadge = new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = searchKbdText,
         };
         _searchBtn = new Button
         {
@@ -349,23 +380,14 @@ public sealed class MainShellWindow : Window
                 {
                     OriginTheme.NavGlyph("M15.5,14H14.71L14.43,13.73A6.5,6.5 0 1,0 13.73,14.43L14,14.71V15.5L19,20.5L20.5,19L15.5,14M9.5,14A4.5,4.5 0 1,1 14,9.5A4.5,4.5 0 0,1 9.5,14Z", OriginTheme.TextMuted, 14),
                     SetCol(searchPlaceholder, 1),
-                    SetCol(new Border
-                    {
-                        Background = OriginTheme.SurfaceBg,
-                        BorderBrush = OriginTheme.BorderSubtle,
-                        BorderThickness = new Thickness(1),
-                        CornerRadius = new CornerRadius(4),
-                        Padding = new Thickness(6, 1),
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Child = new TextBlock { Text = OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl+K", FontSize = 10.5, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.TextSecondary },
-                    }, 2),
+                    SetCol(searchKbdBadge, 2),
                 },
             },
         };
-        _searchBtn.Click += async (_, _) => { if (State.World.Players.Count > 0) await OpenQuickJumpAsync(); };
+        _searchBtn.Click += async (_, _) => await RunSafeAsync(async () => { if (State.World.Players.Count > 0) await OpenQuickJumpAsync(); });
 
         _loadLiveBtn = new Button { Height = 32, Classes = { "accent" } };
-        _loadLiveBtn.Click += async (_, _) => await RequestReloadLiveFm27Async();
+        _loadLiveBtn.Click += async (_, _) => await RunSafeAsync(RequestReloadLiveFm27Async);
 
         _undoBtn = new Button { Height = 32, Classes = { "ghost" } };
         _undoBtn.Click += (_, _) => PerformUndo();
@@ -383,6 +405,12 @@ public sealed class MainShellWindow : Window
         _freezeBadgeBtn.Click += (_, _) =>
         {
             if (State.Freezes.Entries.Count == 0) return;
+            if (State.IsDisconnectedLiveWorld || (!State.IsSandboxMode && State.LiveSession is null))
+            {
+                string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+                State.NotifyToast(Loc.T($"FM27 disconnected — press {reloadKey} to reconnect before resuming Auto-Freeze.", $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi bật Tự giữ."), isWarning: true);
+                return;
+            }
             bool next = !State.AutoFreezeEnabled;
             State.SetAutoFreeze(next);
             State.NotifyToast(next
@@ -400,7 +428,7 @@ public sealed class MainShellWindow : Window
             Foreground = OriginTheme.AccentCyan,
             ContextMenu = new ContextMenu { Items = { clearPinsItem } },
         };
-        _compareTrayBtn.Click += async (_, _) => await OpenCompareTrayDialogAsync();
+        _compareTrayBtn.Click += async (_, _) => await RunSafeAsync(OpenCompareTrayDialogAsync);
         RefreshCompareTrayButton();
 
         var langBtn = new Button { Height = 26, MinWidth = 36, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
@@ -416,6 +444,7 @@ public sealed class MainShellWindow : Window
             State.Preferences.LanguageChosen = true;
             State.Preferences.Save();
             RebuildWorkspaceTabs();
+            RefreshCompareTrayButton();
             RefreshStatusBar();
             RefreshOnboardingOverlay();
             if (_diffOverlay.IsVisible) RefreshDiffInspector();
@@ -428,7 +457,9 @@ public sealed class MainShellWindow : Window
             themeBtn.Content = OriginTheme.IsDark ? Loc.T("Dark", "Tối") : Loc.T("Light", "Sáng");
             State.Preferences.Theme = next;
             State.Preferences.Save();
+            _applyChromeTheme?.Invoke();
             RebuildWorkspaceTabs();
+            RefreshStatusBar();
             RefreshOnboardingOverlay();
             if (_diffOverlay.IsVisible) RefreshDiffInspector();
         };
@@ -437,18 +468,20 @@ public sealed class MainShellWindow : Window
         _locSub = Loc.Bind(() =>
         {
             searchPlaceholder.Text = Loc.T("Quick jump player or club…", "Tìm nhanh cầu thủ hoặc CLB…");
+            clearPinsItem.Header = Loc.T("Clear Compare Pins", "Xóa ghim so sánh");
             UpdateLoadLiveButtonStyle();
+            RefreshCompareTrayButton();
             RefreshStatusBar();
             langBtn.Content = Loc.IsVi ? "VI" : "EN";
             themeBtn.Content = OriginTheme.IsDark ? Loc.T("Dark", "Tối") : Loc.T("Light", "Sáng");
             graphicsBtn.Content = Loc.T("Faces/Logos…", "Ảnh/Logo…");
             guideBtn.Content = Loc.T("Guide", "Hướng dẫn");
         });
-        guideBtn.Click += async (_, _) => await OpenOnboardingAsync(State.World.Players.Count > 0 ? 2 : 0);
-        graphicsBtn.Click += async (_, _) => await PickGraphicsFolderAsync();
+        guideBtn.Click += async (_, _) => await RunSafeAsync(() => OpenOnboardingAsync(State.World.Players.Count > 0 ? 2 : 0));
+        graphicsBtn.Click += async (_, _) => await RunSafeAsync(PickGraphicsFolderAsync);
 
         var helpBtn = new Button { Content = "?", Height = 26, Width = 28, Padding = new Thickness(0), FontSize = 11.5, Classes = { "ghost" } };
-        helpBtn.Click += async (_, _) => await OpenHelpShortcutsAsync();
+        helpBtn.Click += async (_, _) => await RunSafeAsync(OpenHelpShortcutsAsync);
 
         var topDivider = new Border
         {
@@ -548,6 +581,30 @@ public sealed class MainShellWindow : Window
                     }, 1),
                 },
             },
+        };
+
+        _applyChromeTheme = () =>
+        {
+            Background = OriginTheme.CanvasBg;
+            topBar.Background = OriginTheme.SurfaceBg;
+            topBar.BorderBrush = OriginTheme.BorderSubtle;
+            brandTitle.Foreground = OriginTheme.TextPrimary;
+            if (_searchBtn is not null) _searchBtn.Background = OriginTheme.RailBg;
+            searchPlaceholder.Foreground = OriginTheme.TextMuted;
+            searchKbdBadge.Background = OriginTheme.SurfaceBg;
+            searchKbdBadge.BorderBrush = OriginTheme.BorderSubtle;
+            searchKbdText.Foreground = OriginTheme.TextSecondary;
+            topDivider.Background = OriginTheme.BorderSubtle;
+            rail.Background = OriginTheme.RailBg;
+            rail.BorderBrush = OriginTheme.BorderSubtle;
+            _playerTabStripHost.Background = OriginTheme.RailBg;
+            _playerTabStripHost.BorderBrush = OriginTheme.BorderSubtle;
+            footerDivider.Background = OriginTheme.BorderSubtle;
+            statusBar.Background = OriginTheme.SurfaceBg;
+            statusBar.BorderBrush = OriginTheme.BorderSubtle;
+            _statusText.Foreground = OriginTheme.TextMuted;
+            if (_compareTrayBtn is not null) _compareTrayBtn.Foreground = OriginTheme.AccentCyan;
+            RefreshSidebarFooter();
         };
 
         _toastBanner.Child = _toastText;
@@ -742,14 +799,26 @@ public sealed class MainShellWindow : Window
     {
         if (_loadLiveBtn is null) return;
         bool hasData = State.World.Players.Count > 0;
+        bool isDisconnected = State.IsDisconnectedLiveWorld;
         _loadLiveBtn.Classes.Clear();
-        _loadLiveBtn.Classes.Add(hasData ? "ghost" : "accent");
+        _loadLiveBtn.Classes.Add((!hasData || isDisconnected) ? "accent" : "ghost");
 
         if (_isConnectingLive)
         {
             _loadLiveBtn.ClearValue(Button.BorderBrushProperty);
             ToolTip.SetTip(_loadLiveBtn, null);
             _loadLiveBtn.Content = Loc.T("Loading FM27…", "Đang tải FM27…");
+            return;
+        }
+
+        if (isDisconnected)
+        {
+            _detectedNewerGameDate = null;
+            _loadLiveBtn.ClearValue(Button.BorderBrushProperty);
+            ToolTip.SetTip(_loadLiveBtn, Loc.T(
+                "FM27 connection lost — click to re-attach to running FM27.",
+                "Mất kết nối RAM FM27 — bấm để kết nối lại với game đang chạy."));
+            _loadLiveBtn.Content = Loc.T("Reconnect FM27", "Kết nối lại FM27");
             return;
         }
 
@@ -831,7 +900,6 @@ public sealed class MainShellWindow : Window
                     UpdateLoadLiveButtonStyle();
                     RefreshStatusBar();
                     RefreshSidebarFooter();
-                    State.NotifyToast(Loc.T("FM27 process closed — detached safely.", "FM27 đã tắt — ngắt kết nối RAM an toàn."), isWarning: true);
                 });
                 return;
             }
@@ -990,19 +1058,49 @@ public sealed class MainShellWindow : Window
     void PerformUndo()
     {
         FocusManager?.ClearFocus();
+        bool hadUndo = State.Ledger.CanUndo;
         var undone = State.Ledger.Undo(State.LiveSession?.Memory);
-        if (undone is null) return;
+        if (undone is null)
+        {
+            if (hadUndo)
+            {
+                string warn = Loc.T(
+                    "Cannot undo committed RAM edit while FM27 is disconnected or memory pointer changed.",
+                    "Không thể hoàn tác thay đổi đã ghi RAM khi FM27 đã ngắt kết nối hoặc vùng nhớ đã thay đổi.");
+                _statusText.Text = warn;
+                State.NotifyToast(warn, isWarning: true);
+            }
+            return;
+        }
         RefreshAfterLedgerMutation();
         string msg = Loc.T($"Undid: {undone.Summary}", $"Đã hoàn tác: {undone.Summary}");
         _statusText.Text = msg;
         State.NotifyToast(msg);
     }
 
+    async Task RunSafeAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            State.NotifyToast(Loc.T($"Action failed: {ex.Message}", $"Thao tác gặp lỗi: {ex.Message}"), isWarning: true);
+        }
+    }
+
     void PerformRedo()
     {
         FocusManager?.ClearFocus();
+        bool hadRedo = State.Ledger.CanRedo;
         var redone = State.Ledger.Redo(State.LiveSession?.Memory);
-        if (redone is null) return;
+        if (redone is null)
+        {
+            if (hadRedo)
+                State.NotifyToast(Loc.T("Could not redo patch in live RAM.", "Không thể làm lại thay đổi vào RAM trực tiếp."), isWarning: true);
+            return;
+        }
         RefreshAfterLedgerMutation();
         string msg = Loc.T($"Redid: {redone.Summary}", $"Đã làm lại: {redone.Summary}");
         _statusText.Text = msg;
@@ -1058,6 +1156,7 @@ public sealed class MainShellWindow : Window
             _hasEnteredWorkspace = true;
 
         RebuildWorkspaceTabs();
+        RefreshCompareTrayButton();
         RefreshSidebarFooter();
         RefreshStatusBar();
         RefreshOnboardingOverlay();
@@ -1509,6 +1608,8 @@ public sealed class MainShellWindow : Window
             if (world.Players.Count == 0)
             {
                 session.Dispose();
+                if (State.LiveSession is not null || State.World.IsLiveProcess)
+                    State.DetachDeadLiveSession();
                 _lastConnectionError = Loc.T(
                     "FM27 is running, but no active save game is loaded yet (0 players).",
                     "Đã thấy FM27 nhưng chưa nạp file save (0 cầu thủ). Hãy Load Save trong game rồi thử lại.");
@@ -1578,8 +1679,9 @@ public sealed class MainShellWindow : Window
     {
         var club = State.TargetClub;
         bool isLive = State.LiveSession is not null;
+        bool isDisconnected = State.IsDisconnectedLiveWorld;
         if (_modeDot is not null)
-            _modeDot.Fill = isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan;
+            _modeDot.Fill = isLive ? OriginTheme.AccentEmerald : (isDisconnected ? OriginTheme.AccentRed : OriginTheme.AccentCyan);
 
         _railFooterCard.Background = OriginTheme.CardBg;
         _railFooterCard.BorderBrush = OriginTheme.BorderSubtle;
@@ -1601,6 +1703,13 @@ public sealed class MainShellWindow : Window
             },
         }, 1));
 
+        string statusLabel = isLive
+            ? Loc.T("Live RAM Attached", "Đã kết nối RAM")
+            : (isDisconnected
+                ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
+                : Loc.T("Waiting for FM27", "Chờ kết nối FM27"));
+        IBrush statusBrush = isLive ? OriginTheme.AccentEmerald : (isDisconnected ? OriginTheme.AccentRed : OriginTheme.AccentAmber);
+
         _railFooterCard.Child = new StackPanel
         {
             Spacing = 6,
@@ -1608,10 +1717,7 @@ public sealed class MainShellWindow : Window
             {
                 new TextBlock { Text = Loc.T("ACTIVE CLUB", "CLB ĐANG CHỌN"), FontSize = 9.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextMuted, LetterSpacing = 0.7 },
                 clubHeader,
-                OriginTheme.Pill(
-                    isLive ? Loc.T("Live RAM Attached", "Đã kết nối RAM") : Loc.T("Waiting for FM27", "Chờ kết nối FM27"),
-                    isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber,
-                    10.5),
+                OriginTheme.Pill(statusLabel, statusBrush, 10.5),
             },
         };
     }
@@ -1879,7 +1985,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.10.4", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.10.5", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -1936,7 +2042,7 @@ public sealed class MainShellWindow : Window
 
     async Task OpenOnboardingAsync(int initialStep)
     {
-        var dlg = new OnboardingDialog(State, idx => SelectSection(idx), initialStep);
+        var dlg = new OnboardingDialog(State, idx => SelectSection(idx), initialStep, RebuildWorkspaceTabs);
         await dlg.ShowDialog(this);
     }
 

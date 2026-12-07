@@ -299,6 +299,13 @@ public sealed class RegenLabView : UserControl
         var runGgBtn = new Button { Content = Loc.T("Forge Golden Generation", "Tạo Thế hệ Vàng ngay"), Classes = { "accent" }, Height = 34 };
         runGgBtn.Click += (_, _) =>
         {
+            if (_state.IsDisconnectedLiveWorld)
+            {
+                _state.NotifyToast(Loc.T(
+                    "FM27 live connection lost — click Reload FM27 before modifying players.",
+                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi chỉnh sửa cầu thủ."), isWarning: true);
+                return;
+            }
             var selClub = ggClubCombo.SelectedItem as ClubEntity ?? _state.TargetClub;
             string? selNat = ggNationCombo.SelectedItem as string;
             WonderkidTier? fixedTier = ggTierCombo.SelectedItem is WonderkidTier wt ? wt : null;
@@ -317,11 +324,19 @@ public sealed class RegenLabView : UserControl
                     ImmediateStarterCa: ggStarterCa.IsChecked == true),
                 _state.LiveSession,
                 _state.Ledger);
+            foreach (var r in _lastGoldenGen.Results)
+            {
+                var leg = !string.IsNullOrWhiteSpace(r.LegendName)
+                    ? LegendCatalog.All.FirstOrDefault(l => string.Equals(l.Name, r.LegendName, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                WonderkidForge.AppendOriginLoreToNotes(r.Player, r.Tier, leg, _state.World.GameDate, gradualPotentialOnly: false);
+            }
             BindGoldenGenRows();
             RefreshHeaderPills();
             _state.NotifyLedgerMutated();
             _state.NotifyTacticsChanged();
-            _state.NotifyToast(vi ? _lastGoldenGen.ScopeSummaryVi : _lastGoldenGen.ScopeSummaryEn);
+            _state.NotifyToast(vi ? _lastGoldenGen.ScopeSummaryVi : _lastGoldenGen.ScopeSummaryEn,
+                isWarning: _lastGoldenGen.ModifiedCount == 0);
         };
         ggGrid.DoubleTapped += (_, _) => { if (ggGrid.SelectedItem is GoldenRowVm row) _openPlayer(row.Player); };
         BindGoldenGenRows();
@@ -875,6 +890,13 @@ public sealed class RegenLabView : UserControl
         applyWkBtn.Click += (_, _) =>
         {
             if (wkPlayerCombo.SelectedItem is not PlayerEntity target) return;
+            if (_state.IsDisconnectedLiveWorld)
+            {
+                _state.NotifyToast(Loc.T(
+                    "FM27 live connection lost — click Reload FM27 before modifying players.",
+                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi nâng cấp cầu thủ."), isWarning: true);
+                return;
+            }
             var res = WonderkidForge.ApplyToPlayer(
                 target,
                 new MakeWonderkidOptions(
@@ -984,6 +1006,84 @@ public sealed class RegenLabView : UserControl
             Padding = new Thickness(16, 14),
         };
 
+        var injectReportHeader = new TextBlock
+        {
+            FontSize = OriginTheme.TypeSm,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = OriginTheme.AccentEmerald,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var injectReportList = new StackPanel { Spacing = 4 };
+        var injectReportPanel = new Border { IsVisible = false };
+        var injectCloseBtn = new Button { Content = "✕", Height = 24, MinWidth = 26, Padding = new Thickness(6, 0), Classes = { "ghost" } };
+        injectCloseBtn.Click += (_, _) => injectReportPanel.IsVisible = false;
+        injectReportPanel.Background = new SolidColorBrush(OriginTheme.AccentEmerald.Color, 0.10);
+        injectReportPanel.BorderBrush = new SolidColorBrush(OriginTheme.AccentEmerald.Color, 0.40);
+        injectReportPanel.BorderThickness = new Thickness(1);
+        injectReportPanel.CornerRadius = new CornerRadius(8);
+        injectReportPanel.Padding = new Thickness(12, 8);
+        injectReportPanel.Child = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                    ColumnSpacing = 8,
+                    Children =
+                    {
+                        injectReportHeader,
+                        SetGridCol(injectCloseBtn, 1),
+                    },
+                },
+                new ScrollViewer { MaxHeight = 170, Content = injectReportList },
+            },
+        };
+
+        void ShowInjectMappings(NewgenInjectResult res)
+        {
+            if (res.InjectedCount == 0 || res.Mappings is null || res.Mappings.Count == 0)
+            {
+                injectReportPanel.IsVisible = false;
+                return;
+            }
+            injectReportHeader.Text = Loc.T(
+                $"Injected DNA onto {res.InjectedCount} existing youth player(s) (remember to click 'Save to FM27' top-right — click any row to inspect their real in-game profile):",
+                $"Đã cấy DNA cho {res.InjectedCount} cầu thủ trẻ có sẵn trong save (nhớ bấm 'Lưu vào FM27' ở góc trên phải — bấm từng dòng để mở hồ sơ & xem tên thật trong FM27):");
+            injectReportList.Children.Clear();
+            foreach (var m in res.Mappings)
+            {
+                var host = m.HostPlayer;
+                var ng = m.SourceNewgen;
+                string desc = ng.IsLegendDescendant
+                    ? $" ★ {(vi ? ng.RelationshipLabelVi : ng.RelationshipLabelEn) ?? ng.ParentLegendName}"
+                    : "";
+                var rowBtn = new Button
+                {
+                    Height = 28,
+                    Padding = new Thickness(10, 0),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Content = new TextBlock
+                    {
+                        Text = $"{host.DisplayName} ({host.ClubName} · CA {host.Ca}/PA {host.Pa})  ← DNA {ng.FullName}{desc}",
+                        FontSize = OriginTheme.TypeSm,
+                        Foreground = OriginTheme.TextPrimary,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    },
+                };
+                PlayerEntity capturedHost = host;
+                var leg = !string.IsNullOrWhiteSpace(ng.ParentLegendKey) ? LegendCatalog.Find(ng.ParentLegendKey) : null;
+                string? customRel = ng.IsLegendDescendant ? $"{(vi ? ng.RelationshipLabelVi : ng.RelationshipLabelEn) ?? ng.ParentLegendName} ({ng.SuggestedClubName})" : null;
+                WonderkidForge.AppendOriginLoreToNotes(host, ng.Tier, leg, _state.World.GameDate, gradualPotentialOnly: false, customRelationship: customRel);
+                rowBtn.Click += (_, _) => _openPlayer(capturedHost);
+                injectReportList.Children.Add(rowBtn);
+            }
+            injectReportPanel.IsVisible = true;
+        }
+
         void UpdateNewgenDetail(NewgenEntry? e)
         {
             if (e is null)
@@ -1046,6 +1146,45 @@ public sealed class RegenLabView : UserControl
                     Foreground = OriginTheme.AccentCyan,
                 };
 
+            var singleInjectBtn = new Button
+            {
+                Content = Loc.T("Inject This DNA (1 Youth)", "Cấy riêng DNA này vào 1 cầu thủ trẻ"),
+                Classes = { "accent" },
+                Height = 32,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+            };
+            NewgenEntry capturedEntry = e;
+            singleInjectBtn.Click += (_, _) =>
+            {
+                if (_state.IsDisconnectedLiveWorld)
+                {
+                    _state.NotifyToast(Loc.T(
+                        "FM27 live connection lost — click Reload FM27 before injecting Newgen DNA.",
+                        "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi cấy DNA."), isWarning: true);
+                    return;
+                }
+                var singleRes = NewgenDatabaseGenerator.InjectIntoLiveYouth(
+                    [capturedEntry],
+                    _state.World,
+                    _state.TargetClub?.Id ?? 0,
+                    _state.LiveSession,
+                    _state.Ledger,
+                    maxCount: 1);
+                ShowInjectMappings(singleRes);
+                _state.NotifyLedgerMutated();
+                _state.NotifyTacticsChanged();
+                string firstTarget = singleRes.Mappings is { Count: > 0 }
+                    ? $"{singleRes.Mappings[0].HostPlayer.DisplayName} ({singleRes.Mappings[0].HostPlayer.ClubName})"
+                    : "youth player";
+                _state.NotifyToast(singleRes.InjectedCount > 0
+                    ? Loc.T(
+                        $"Injected {capturedEntry.FullName}'s DNA onto {firstTarget} — search '{firstTarget}' in FM27 after clicking Save to FM27!",
+                        $"Đã cấy DNA '{capturedEntry.FullName}' vào {firstTarget} — hãy bấm 'Lưu vào FM27' rồi tìm '{firstTarget}' trong FM27!")
+                    : Loc.T("No matching position youth player available to inject.", "Không tìm thấy cầu thủ trẻ cùng vị trí (GK/cầu thủ) phù hợp để cấy."),
+                    isWarning: singleRes.InjectedCount == 0);
+            };
+
             ngDetailCard.Child = new ScrollViewer
             {
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
@@ -1058,6 +1197,7 @@ public sealed class RegenLabView : UserControl
                         metricsStrip,
                         originBadge,
                         new TextBlock { Text = vi ? e.BackstoryVi : e.BackstoryEn, FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                        singleInjectBtn,
                         new StackPanel
                         {
                             Spacing = 4,
@@ -1173,9 +1313,19 @@ public sealed class RegenLabView : UserControl
                 $"Đã tạo {_newgenEntries.Count} cầu thủ Newgen ({descCount} hậu duệ Huyền thoại)."));
         };
 
-        var injectNgBtn = new Button { Content = Loc.T("Inject into Youth", "Cấy vào save"), Height = 30, FontSize = 11.5 };
+        var injectNgBtn = new Button { Content = Loc.T("Inject DNA into Youth", "Cấy DNA vào lứa trẻ"), Height = 30, FontSize = 11.5 };
+        ToolTip.SetTip(injectNgBtn, Loc.T(
+            "Writes attributes, PA & Traits onto existing youth players in Live RAM (names stay intact; use .xml for brand-new names).",
+            "Ghi bộ chỉ số, PA & Traits của các Newgen vào cầu thủ trẻ có sẵn trong save (tên gốc trong game giữ nguyên; muốn tạo tên mới hoàn toàn hãy Xuất .xml)."));
         injectNgBtn.Click += (_, _) =>
         {
+            if (_state.IsDisconnectedLiveWorld)
+            {
+                _state.NotifyToast(Loc.T(
+                    "FM27 live connection lost — click Reload FM27 before injecting Newgen DNA.",
+                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi cấy DNA vào save."), isWarning: true);
+                return;
+            }
             var src = ngOnlyDescendants ? _newgenEntries.Where(x => x.IsLegendDescendant).ToArray() : _newgenEntries.ToArray();
             var res = NewgenDatabaseGenerator.InjectIntoLiveYouth(
                 src,
@@ -1184,11 +1334,22 @@ public sealed class RegenLabView : UserControl
                 _state.LiveSession,
                 _state.Ledger,
                 maxCount: 25);
+            ShowInjectMappings(res);
             _state.NotifyLedgerMutated();
             _state.NotifyTacticsChanged();
+            if (res.InjectedCount == 0)
+            {
+                _state.NotifyToast(Loc.T(
+                    "No matching youth players available to inject DNA into.",
+                    "Không tìm thấy cầu thủ trẻ phù hợp trong save để cấy DNA."), isWarning: true);
+                return;
+            }
+            string firstHint = res.Mappings is { Count: > 0 }
+                ? $" ({res.Mappings[0].HostPlayer.DisplayName} ← {res.Mappings[0].SourceNewgen.FullName})"
+                : "";
             _state.NotifyToast(Loc.T(
-                $"Injected {res.InjectedCount} Newgen DNA profiles into youth squad.",
-                $"Đã cấy bộ chỉ số & Traits của {res.InjectedCount} Newgen vào lứa trẻ trong save."));
+                $"Injected {res.InjectedCount} Newgen DNA profiles onto existing youth players{firstHint} — check mapping table below & click Save to FM27.",
+                $"Đã cấy DNA của {res.InjectedCount} Newgen vào cầu thủ trẻ có sẵn{firstHint} — xem bảng tên thật bên dưới & nhớ bấm Lưu vào FM27."));
         };
 
         var exportXmlBtn = new Button { Content = Loc.T("FM Editor (.xml)", "Xuất .xml"), Height = 30, FontSize = 11.5 };
@@ -1247,9 +1408,27 @@ public sealed class RegenLabView : UserControl
         Grid.SetColumn(ngDetailCard, 1);
         newgenSplit.Children.Add(ngDetailCard);
 
+        var liveRamNoteBanner = new Border
+        {
+            Background = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.10),
+            BorderBrush = new SolidColorBrush(OriginTheme.AccentCyan.Color, 0.35),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 6),
+            Child = new TextBlock
+            {
+                Text = Loc.T(
+                    "FM27 Live RAM note: Running saves cannot allocate brand-new player names (e.g. 'Daan Cruyff'). 'Inject DNA into Youth' writes CA/PA, positions, attributes & Traits onto existing youth players in your club (original game names stay intact — use 'FM Editor (.xml)' for new named players or set a Nickname in FM27).",
+                    "Lưu ý FM27 Live RAM: Game đang chạy không thể tạo tên cầu thủ mới (ví dụ 'Daan Cruyff'). Nút 'Cấy DNA vào lứa trẻ' sẽ nạp CA/PA, vị trí, chỉ số & Traits vào các cầu thủ trẻ có sẵn trong CLB (tên gốc trong game giữ nguyên — muốn tạo tên mới hoàn toàn hãy 'Xuất .xml' cho Pre-Game Editor hoặc đặt Biệt danh trong FM27)."),
+                FontSize = OriginTheme.TypeXs,
+                Foreground = OriginTheme.TextSecondary,
+                TextWrapping = TextWrapping.Wrap,
+            },
+        };
+
         return OriginTheme.Card(
             Loc.T("Custom Newgen Database & Legend Lineage", "Database Newgen & Dòng dõi Huyền thoại"),
-            new StackPanel { Spacing = 10, Children = { genStrip, utilityRow, newgenSplit } });
+            new StackPanel { Spacing = 10, Children = { genStrip, utilityRow, liveRamNoteBanner, newgenSplit, injectReportPanel } });
     }
 
     void RefreshHeaderPills()

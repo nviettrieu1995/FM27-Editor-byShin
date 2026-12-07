@@ -506,6 +506,15 @@ public static class OriginTheme
             ? new SolidColorBrush(sc.Color, 0.30)
             : BorderSubtle;
 
+        var rootGrid = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 12,
+        };
+        rootGrid.Children.Add(headGrid);
+        Grid.SetRow(body, 1);
+        rootGrid.Children.Add(body);
+
         return new Border
         {
             Background = CardBg,
@@ -514,11 +523,7 @@ public static class OriginTheme
             CornerRadius = new CornerRadius(12),
             Padding = CardPadding,
             BoxShadow = CardShadow(),
-            Child = new StackPanel
-            {
-                Spacing = 12,
-                Children = { headGrid, body },
-            },
+            Child = rootGrid,
         };
     }
 

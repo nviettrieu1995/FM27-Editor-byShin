@@ -2023,6 +2023,15 @@ public class DesktopUiTests
                 ForceLayout(shell);
                 var sb = shell.GetVisualDescendants().OfType<SquadBuilderView>().First();
 
+                // Verify removed "Matchday Top 18" clutter button is absent and live dynamic compare label is shown
+                Assert.DoesNotContain(sb.GetVisualDescendants().OfType<Button>(),
+                    b => (b.Content?.ToString() ?? "") is "Sẵn sàng Top 18" or "Matchday Top 18");
+                Assert.Contains(sb.GetVisualDescendants().OfType<Button>(),
+                    b => (b.Content?.ToString() ?? "").StartsWith("So sánh:", StringComparison.Ordinal)
+                      || (b.Content?.ToString() ?? "").StartsWith("Compare:", StringComparison.Ordinal)
+                      || (b.Content?.ToString() ?? "").StartsWith("So sánh ", StringComparison.Ordinal)
+                      || (b.Content?.ToString() ?? "").StartsWith("Inspect ", StringComparison.Ordinal));
+
                 // 1. Opening active starter profile via top-right "Mở hồ sơ →" button opens that starter's profile tab
                 var openProfileBtn = sb.GetVisualDescendants().OfType<Button>()
                     .First(b => (b.Content?.ToString() ?? "") is "Mở hồ sơ →" or "Open Profile →");
@@ -2251,6 +2260,324 @@ public class DesktopUiTests
                 shell.Close();
             }
         });
+    }
+
+    [Fact]
+    public void RegenLab_InjectNewgenDna_ShowsExactHostPlayerMappingAndOpensProfile()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            var shell = new MainShellWindow(new WorkspaceState(SandboxWorldGenerator.Create()), suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+            try
+            {
+                RegenLabView? regenView = null;
+                foreach (int sec in new[] { 5, 4, 6 })
+                {
+                    shell.SelectSection(sec);
+                    ForceLayout(shell);
+                    regenView = shell.GetVisualDescendants().OfType<RegenLabView>().FirstOrDefault();
+                    if (regenView is not null) break;
+                }
+                Assert.NotNull(regenView);
+
+                var regenTabs = regenView.GetVisualDescendants().OfType<TabControl>().First();
+                regenTabs.SelectedIndex = 2; // Database Newgen & Descendants
+                ForceLayout(shell);
+
+                // Live RAM limitation banner is clearly visible
+                Assert.Contains(regenView.GetVisualDescendants().OfType<TextBlock>(),
+                    t => t.IsEffectivelyVisible && (t.Text ?? "").Contains("Lưu ý FM27 Live RAM"));
+
+                // Injecting DNA reveals exact clickable host <-> Newgen mapping rows
+                var injectBtn = regenView.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "") is "Cấy DNA vào lứa trẻ" or "Inject DNA into Youth");
+                injectBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+
+                var mappingRowBtn = regenView.GetVisualDescendants().OfType<Button>()
+                    .FirstOrDefault(b => b.IsEffectivelyVisible
+                        && b.Content is TextBlock tb
+                        && (tb.Text ?? "").Contains("← DNA "));
+                Assert.NotNull(mappingRowBtn);
+
+                mappingRowBtn!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.NotNull(shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().FirstOrDefault());
+            }
+            finally
+            {
+                shell.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void SquadBuilder_SyncsLiveInGameLineupAndTogglesAutoBestXi()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            var world = SandboxWorldGenerator.Create();
+            var userClub = world.Clubs.First();
+            userClub.IsUserControlled = true;
+            world.UserActiveFormation = "4-2-3-1";
+            world.UserActiveTacticName = "TEST LIVE 4231";
+
+            // Deliberately pick lower-CA squad players (e.g. bench/reserve players) into UserActiveLineup
+            var pool = world.Players.Where(p => p.ClubId == userClub.Id).OrderBy(p => p.Ca).ToArray();
+            var gk = pool.First(p => p.GetPos(PositionSlot.Goalkeeper) >= 15);
+            var outfield = pool.Where(p => p.Id != gk.Id && p.GetPos(PositionSlot.Goalkeeper) < 15).Take(10).ToArray();
+            Assert.Equal(10, outfield.Length);
+
+            var masks = new ushort[] { 0x0001, 0x0004, 0x0010, 0x0010, 0x0008, 0x0080, 0x2000, 0x0080, 0x0800, 0x1000, 0x4000 };
+            var sides = new ushort[] { 0, 0, 0x0020, 0x0010, 0, 0x0010, 0, 0x0020, 0, 0, 0 };
+            var expectedPlayers = new[] { gk }.Concat(outfield).ToArray();
+            for (int i = 0; i < 11; i++)
+                world.UserActiveLineup.Add(new LiveTacticSlotPick(i, masks[i], sides[i], expectedPlayers[i].Id));
+
+            var shell = new MainShellWindow(new WorkspaceState(world), suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+            try
+            {
+                Assert.True(shell.State.IsUsingLiveInGameLineup);
+                Assert.Equal(11, shell.State.PinnedStarters.Count);
+                Assert.Equal(expectedPlayers.Select(p => p.Id).OrderBy(id => id), shell.State.PinnedStarters.Values.Select(p => p.Id).OrderBy(id => id));
+
+                shell.SelectSection(2);
+                ForceLayout(shell);
+                var sb = shell.GetVisualDescendants().OfType<SquadBuilderView>().First();
+
+                var syncBtn = sb.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "") is "Khớp đội hình FM27" or "Sync FM27 XI");
+                Assert.True(syncBtn.IsVisible);
+                Assert.Contains("TEST LIVE 4231", string.Join(" ", sb.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "")));
+
+                // Click Auto Best XI -> clears live pins
+                var autoBtn = sb.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "") is "Tự xếp đội hình mạnh nhất" or "Auto Best XI");
+                autoBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.False(shell.State.IsUsingLiveInGameLineup);
+                Assert.Empty(shell.State.PinnedStarters);
+
+                // Click Sync FM27 XI -> restores all 11 live starters cleanly
+                syncBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.True(shell.State.IsUsingLiveInGameLineup);
+                Assert.Equal(11, shell.State.PinnedStarters.Count);
+
+                // Switching formation dropdown clears live-in-game-lineup flag
+                var combos = sb.GetVisualDescendants().OfType<ComboBox>().ToArray();
+                var formCombo = combos.First(c => (c.ItemsSource as IEnumerable<string>)?.Contains("4-3-3") == true);
+                formCombo.SelectedItem = "4-3-3";
+                ForceLayout(shell);
+                Assert.False(shell.State.IsUsingLiveInGameLineup);
+            }
+            finally
+            {
+                shell.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void StrictQaRegression_MediaAssetResolverMultiLineXmlAndShellLightThemeChrome()
+    {
+        // 1. MediaAssetResolver: multi-line <record>, word-boundary attr, XML entities & segment logo priority
+        string tmpRoot = Path.Combine(Path.GetTempPath(), $"shinryo-gfx-{Guid.NewGuid():N}");
+        bool prevAuto = MediaAssetResolver.AutoDetectSystemRoots;
+        string? prevCustom = MediaAssetResolver.CustomDirectory;
+        try
+        {
+            // Folder "My_Icons_Pack/normal" must have priority 3 (not penalized by "Icons" in parent folder name) vs "small" priority 1
+            string smallDir = Path.Combine(tmpRoot, "logos", "small");
+            string normalDir = Path.Combine(tmpRoot, "logos", "My_Icons_Pack", "normal");
+            Directory.CreateDirectory(smallDir);
+            Directory.CreateDirectory(normalDir);
+
+            byte[] png1x1 = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            File.WriteAllBytes(Path.Combine(smallDir, "small_77777.png"), png1x1);
+            File.WriteAllBytes(Path.Combine(normalDir, "club & badge.png"), png1x1);
+
+            File.WriteAllText(Path.Combine(smallDir, "config.xml"), """
+                <record>
+                  <list id="maps">
+                    <record from="small_77777" to="graphics/pictures/club/77777/logo"/>
+                  </list>
+                </record>
+                """);
+            File.WriteAllText(Path.Combine(normalDir, "config.xml"), """
+                <record>
+                  <list id="maps">
+                    <!-- <record from="commented_out" to="graphics/pictures/club/88888/logo"/> -->
+                    <record
+                      random_from="wrong_attr"
+                      from = "club &amp; badge"
+                      to = "graphics/pictures/club/77777/logo"
+                    />
+                    <record from="fc.bayern" to="graphics/pictures/club/77778/logo"/><record from="dotted.two" to="graphics/pictures/club/77779/logo"/>
+                  </list>
+                </record>
+                """);
+            File.WriteAllBytes(Path.Combine(normalDir, "fc.bayern.png"), png1x1);
+            File.WriteAllBytes(Path.Combine(normalDir, "dotted.two.png"), png1x1);
+
+            MediaAssetResolver.AutoDetectSystemRoots = false;
+            MediaAssetResolver.SetCustomDirectory(tmpRoot);
+            MediaAssetResolver.EnsureIndexedSynchronously();
+
+            using var resolvedBmp = MediaAssetResolver.TryLoadClubLogo(77777);
+            Assert.NotNull(resolvedBmp);
+            using var dotted1 = MediaAssetResolver.TryLoadClubLogo(77778);
+            Assert.NotNull(dotted1);
+            using var dotted2 = MediaAssetResolver.TryLoadClubLogo(77779);
+            Assert.NotNull(dotted2);
+            Assert.Null(MediaAssetResolver.TryLoadClubLogo(88888));
+            Assert.Equal(2, MediaAssetResolver.IndexedConfigCount);
+        }
+        finally
+        {
+            MediaAssetResolver.SetCustomDirectory(prevCustom);
+            MediaAssetResolver.AutoDetectSystemRoots = prevAuto;
+            MediaAssetResolver.ClearCache();
+            if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
+        }
+
+        // 2. MainShellWindow theme toggle updates shell background between Dark & Light
+        HeadlessDispatcher.Run(() =>
+        {
+            var prevTheme = OriginTheme.Mode;
+            OriginTheme.SetMode(UiThemeMode.Dark);
+            using var state = new WorkspaceState(SandboxWorldGenerator.Create());
+            var shell = new MainShellWindow(state, suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1280;
+            shell.Height = 800;
+            shell.Show();
+            ForceLayout(shell);
+            try
+            {
+                var darkBg = (shell.Background as Avalonia.Media.ISolidColorBrush)?.Color;
+                OriginTheme.SetMode(UiThemeMode.Light);
+                ForceLayout(shell);
+                var lightBg = (shell.Background as Avalonia.Media.ISolidColorBrush)?.Color;
+                Assert.NotEqual(darkBg, lightBg);
+                Assert.Equal(Avalonia.Media.Color.Parse("#F3F5F8"), lightBg);
+            }
+            finally
+            {
+                OriginTheme.SetMode(prevTheme);
+                shell.Close();
+            }
+        });
+
+        // 3. ScoutingHubView.RefreshAll() preserves _savedTabIndex when called on Tab 2
+        HeadlessDispatcher.Run(() =>
+        {
+            using var state = new WorkspaceState(SandboxWorldGenerator.Create());
+            var scouting = new ScoutingHubView(state, _ => { });
+            var win = new Window { Width = 1280, Height = 800, Content = scouting };
+            win.Show();
+            ForceLayout(win);
+            try
+            {
+                var tabCtrl = win.GetVisualDescendants().OfType<TabControl>().First();
+                tabCtrl.SelectedIndex = 2;
+                scouting.RefreshAll();
+                ForceLayout(win);
+                Assert.Equal(2, tabCtrl.SelectedIndex);
+            }
+            finally
+            {
+                win.Close();
+                scouting.Detach();
+            }
+        });
+    }
+
+    [Fact]
+    public void PreReleaseQaRegression_SimXiFormationResetAndMultilineXmlRemainder()
+    {
+        // 1. Exiting Simulate-in-XI due to SetFormation / SetTargetClub must NOT restore _preSimPinnedPlayer into PinnedStarters
+        using var state = new WorkspaceState(SandboxWorldGenerator.Create());
+        var club = state.TargetClub!;
+        var squad = state.SquadOf(club);
+        for (int i = 0; i < Math.Min(11, squad.Count); i++)
+            state.PinnedStarters[i] = squad[i];
+
+        var simCandidate = state.World.Players.First(p => p.ClubId != club.Id);
+        var simRes = state.StartSimulateInXi(simCandidate);
+        Assert.True(simRes.Ok);
+        Assert.NotNull(state.SimulatedPlayer);
+
+        string altFormation = string.Equals(state.SelectedFormationName, "4-3-3", StringComparison.OrdinalIgnoreCase)
+            ? "4-2-3-1"
+            : "4-3-3";
+        state.SetFormation(altFormation);
+        Assert.Null(state.SimulatedPlayer);
+        Assert.Empty(state.PinnedStarters);
+
+        for (int i = 0; i < Math.Min(11, squad.Count); i++)
+            state.PinnedStarters[i] = squad[i];
+        var simRes2 = state.StartSimulateInXi(simCandidate);
+        Assert.True(simRes2.Ok);
+        var otherClub = state.World.Clubs.First(c => c.Id != club.Id);
+        state.SetTargetClub(otherClub.Id);
+        Assert.Null(state.SimulatedPlayer);
+        Assert.Empty(state.PinnedStarters);
+
+        // 2. MediaAssetResolver parses closing multi-line record + inline record + trailing unclosed <record on same line
+        string tmpRoot = Path.Combine(Path.GetTempPath(), $"shinryo-gfx-rem-{Guid.NewGuid():N}");
+        bool prevAuto = MediaAssetResolver.AutoDetectSystemRoots;
+        string? prevCustom = MediaAssetResolver.CustomDirectory;
+        try
+        {
+            string normalDir = Path.Combine(tmpRoot, "logos", "normal");
+            Directory.CreateDirectory(normalDir);
+            byte[] png1x1 = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            File.WriteAllBytes(Path.Combine(normalDir, "multi_one.png"), png1x1);
+            File.WriteAllBytes(Path.Combine(normalDir, "inline_two.png"), png1x1);
+            File.WriteAllBytes(Path.Combine(normalDir, "tail_three.png"), png1x1);
+
+            File.WriteAllText(Path.Combine(normalDir, "config.xml"), """
+                <record>
+                  <list id="maps">
+                    <record
+                      from="multi_one"
+                      to="graphics/pictures/club/81001/logo"/> <record from="inline_two" to="graphics/pictures/club/81002/logo"/> <record
+                      from="tail_three"
+                      to="graphics/pictures/club/81003/logo"/>
+                  </list>
+                </record>
+                """);
+
+            MediaAssetResolver.AutoDetectSystemRoots = false;
+            MediaAssetResolver.SetCustomDirectory(tmpRoot);
+            MediaAssetResolver.EnsureIndexedSynchronously();
+
+            using var b1 = MediaAssetResolver.TryLoadClubLogo(81001);
+            using var b2 = MediaAssetResolver.TryLoadClubLogo(81002);
+            using var b3 = MediaAssetResolver.TryLoadClubLogo(81003);
+            Assert.NotNull(b1);
+            Assert.NotNull(b2);
+            Assert.NotNull(b3);
+        }
+        finally
+        {
+            MediaAssetResolver.SetCustomDirectory(prevCustom);
+            MediaAssetResolver.AutoDetectSystemRoots = prevAuto;
+            MediaAssetResolver.ClearCache();
+            if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
+        }
     }
 
     static void SavePng(Window win, string path)

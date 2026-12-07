@@ -445,4 +445,57 @@ public class AnalyticsTests
         Assert.Null(undetected.Preset);
         Assert.Null(undetected.Mentality);
     }
+
+    [Fact]
+    public void FormationCatalog_MapLiveLineupToFormationSlots_PreservesExactStartersAndSides()
+    {
+        var world = SandboxWorldGenerator.Create();
+        var template = world.Players[0];
+        var formation = FormationCatalog.FindOrDefault("4-2-3-1");
+
+        // Exact slot masks & Left (0x0010) / Right (0x0020) side modifiers observed in live FM27 4-2-3-1
+        var specs = new (int RawSlot, ushort Mask, ushort Side, int Id, string Name, PositionSlot Pos)[]
+        {
+            (0,  0x0001, 0x0000, 9100, "Mike Penders",       PositionSlot.Goalkeeper),
+            (1,  0x0004, 0x0000, 9101, "Zachary Athekame",   PositionSlot.DefenderRight),
+            (2,  0x0010, 0x0020, 9102, "Valeri Vladimirov",  PositionSlot.DefenderCentral), // Right CB
+            (3,  0x0010, 0x0010, 9103, "Koni De Winter",     PositionSlot.DefenderCentral), // Left CB
+            (4,  0x0008, 0x0000, 9104, "Davide Bartesaghi",  PositionSlot.DefenderLeft),
+            (5,  0x0080, 0x0010, 9105, "Kevin Zeroli",       PositionSlot.DefensiveMidfielder), // Left DM
+            (6,  0x2000, 0x0000, 9106, "Cole Palmer",        PositionSlot.AttackingMidCentral), // AMC
+            (7,  0x0080, 0x0020, 9107, "Jacopo Sardo",       PositionSlot.DefensiveMidfielder), // Right DM
+            (8,  0x0800, 0x0000, 9108, "Christian Pulisic",  PositionSlot.AttackingMidRight),
+            (9,  0x1000, 0x0000, 9109, "Yeremy Pino",        PositionSlot.AttackingMidLeft),
+            (10, 0x4000, 0x0000, 9110, "Zépiqueno Redmond",  PositionSlot.Striker),
+        };
+
+        var playerById = new Dictionary<int, PlayerEntity>();
+        var picks = new List<LiveTacticSlotPick>();
+        foreach (var sp in specs)
+        {
+            var p = template.Clone();
+            p.Id = sp.Id;
+            p.FirstName = sp.Name.Split(' ')[0];
+            p.LastName = string.Join(" ", sp.Name.Split(' ').Skip(1));
+            p.CommonName = null;
+            Array.Fill(p.Positions, (byte)1);
+            p.Positions[(int)sp.Pos] = 20;
+            playerById[p.Id] = p;
+            picks.Add(new LiveTacticSlotPick(sp.RawSlot, sp.Mask, sp.Side, p.Id));
+        }
+
+        var mapped = FormationCatalog.MapLiveLineupToFormationSlots(picks, playerById, formation);
+        Assert.Equal(11, mapped.Count);
+        Assert.Equal(9100, mapped[0].Id);  // GK -> Penders
+        Assert.Equal(9104, mapped[1].Id);  // DL -> Bartesaghi
+        Assert.Equal(9103, mapped[2].Id);  // DCL -> De Winter (0x1000 left)
+        Assert.Equal(9102, mapped[3].Id);  // DCR -> Vladimirov (0x2000 right)
+        Assert.Equal(9101, mapped[4].Id);  // DR -> Athekame
+        Assert.Equal(9105, mapped[5].Id);  // DML -> Zeroli (0x1000 left)
+        Assert.Equal(9107, mapped[6].Id);  // DMR -> Sardo (0x2000 right)
+        Assert.Equal(9109, mapped[7].Id);  // AML -> Pino
+        Assert.Equal(9106, mapped[8].Id);  // AMC -> Palmer
+        Assert.Equal(9108, mapped[9].Id);  // AMR -> Pulisic
+        Assert.Equal(9110, mapped[10].Id); // ST -> Redmond
+    }
 }

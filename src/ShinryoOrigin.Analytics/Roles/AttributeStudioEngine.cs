@@ -65,6 +65,9 @@ public static class AttributeStudioEngine
     public static ulong SandboxConditionKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x405u;
     public static ulong SandboxSharpnessKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x406u;
     public static ulong SandboxAskingPriceKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x407u;
+    public static ulong SandboxHomeRepKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x408u;
+    public static ulong SandboxCurrentRepKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x409u;
+    public static ulong SandboxWorldRepKey(int playerId) => ((ulong)(uint)playerId << 16) | 0x40Au;
 
     /// <summary>
     /// Computes an FM-calibrated Recommended Current Ability (1..200) directly from visible attributes,
@@ -249,6 +252,67 @@ public static class AttributeStudioEngine
             ledger.EndBatch();
         }
         return true;
+    }
+
+    public static bool WriteReputation(
+        PlayerEntity p,
+        Fm27LiveSession? live,
+        TransactionLedger ledger,
+        short? homeRep = null,
+        short? currentRep = null,
+        short? worldRep = null)
+    {
+        if (live is not null && p.Address >= 0x10000)
+            return live.WritePlayerReputation(p, ledger, homeRep, currentRep, worldRep);
+        if (p.Address >= 0x10000 || p.PersonSubobjectAddress >= 0x10000)
+            return false;
+
+        bool changed = false;
+        ledger.BeginBatch();
+        try
+        {
+            if (homeRep is short nextHome)
+            {
+                short clamped = Math.Clamp(nextHome, (short)0, (short)10000);
+                short oldVal = p.HomeRep;
+                if (clamped != oldVal)
+                {
+                    p.HomeRep = clamped;
+                    ledger.Record(SandboxHomeRepKey(p.Id), TransactionLedger.Int16Bytes(oldVal), TransactionLedger.Int16Bytes(clamped),
+                        $"{p.DisplayName}: Home Rep {oldVal}->{clamped}", () => p.HomeRep = oldVal, () => p.HomeRep = clamped, isRamBacked: false);
+                    changed = true;
+                }
+            }
+            if (currentRep is short nextCur)
+            {
+                short clamped = Math.Clamp(nextCur, (short)0, (short)10000);
+                short oldVal = p.CurrentRep;
+                if (clamped != oldVal)
+                {
+                    p.CurrentRep = clamped;
+                    ledger.Record(SandboxCurrentRepKey(p.Id), TransactionLedger.Int16Bytes(oldVal), TransactionLedger.Int16Bytes(clamped),
+                        $"{p.DisplayName}: Current Rep {oldVal}->{clamped}", () => p.CurrentRep = oldVal, () => p.CurrentRep = clamped, isRamBacked: false);
+                    changed = true;
+                }
+            }
+            if (worldRep is short nextWorld)
+            {
+                short clamped = Math.Clamp(nextWorld, (short)0, (short)10000);
+                short oldVal = p.WorldRep;
+                if (clamped != oldVal)
+                {
+                    p.WorldRep = clamped;
+                    ledger.Record(SandboxWorldRepKey(p.Id), TransactionLedger.Int16Bytes(oldVal), TransactionLedger.Int16Bytes(clamped),
+                        $"{p.DisplayName}: World Rep {oldVal}->{clamped}", () => p.WorldRep = oldVal, () => p.WorldRep = clamped, isRamBacked: false);
+                    changed = true;
+                }
+            }
+        }
+        finally
+        {
+            ledger.EndBatch();
+        }
+        return changed;
     }
 
     public static bool WritePosition(PlayerEntity p, PositionSlot slot, byte value, Fm27LiveSession? live, TransactionLedger ledger)
@@ -464,8 +528,9 @@ public static class AttributeStudioEngine
             ledger.EndBatch();
         }
 
+        int effectiveShifted = (raised == 0 && lowered == 0) ? 0 : shifted;
         int rcaAfter = EstimateRecommendedCa(player);
-        return new RebalanceResult(shifted, raised, lowered, rcaBefore, rcaAfter);
+        return new RebalanceResult(effectiveShifted, raised, lowered, rcaBefore, rcaAfter);
     }
 
     /// <summary>
@@ -546,8 +611,8 @@ public static class AttributeStudioEngine
                     running |= tr;
                     traitsAdded++;
                 }
-                if (running != target.Traits)
-                    WriteTraits(target, running, live, ledger);
+                if (running != target.Traits && !WriteTraits(target, running, live, ledger))
+                    traitsAdded = 0;
             }
         }
         finally

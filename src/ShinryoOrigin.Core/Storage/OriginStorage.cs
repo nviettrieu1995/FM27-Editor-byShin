@@ -130,7 +130,10 @@ public sealed record StoredTacticEntry(
     string Description,
     string? FmfFileName,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<StoredTacticNote> Notes);
+    IReadOnlyList<StoredTacticNote> Notes,
+    string? Mentality = null,
+    bool OptimizeRolesPerSlot = false,
+    IReadOnlyDictionary<int, string>? CustomSlotRoleKeys = null);
 
 public sealed record StoredTacticNote(string Id, string Author, string Text, DateTimeOffset CreatedAt);
 
@@ -163,6 +166,22 @@ public sealed class TacticVault
                         ParseDate(n["createdAt"])))
                     .OrderBy(n => n.CreatedAt)
                     .ToArray();
+
+                Dictionary<int, string>? customRoles = null;
+                if (obj["customSlotRoles"] is JsonObject roleObj && roleObj.Count > 0)
+                {
+                    customRoles = [];
+                    foreach (var kv in roleObj)
+                    {
+                        if (int.TryParse(kv.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out int slotIdx)
+                            && kv.Value?.GetValue<string>() is { Length: > 0 } rKey)
+                        {
+                            customRoles[slotIdx] = rKey;
+                        }
+                    }
+                    if (customRoles.Count == 0) customRoles = null;
+                }
+
                 list.Add(new StoredTacticEntry(
                     id,
                     obj["author"]?.GetValue<string>() ?? "",
@@ -172,13 +191,26 @@ public sealed class TacticVault
                     obj["description"]?.GetValue<string>() ?? "",
                     obj["fmfFileName"]?.GetValue<string>() is { Length: > 0 } fn ? fn : null,
                     ParseDate(obj["createdAt"]),
-                    notes));
+                    notes,
+                    obj["mentality"]?.GetValue<string>() is { Length: > 0 } ment ? ment : null,
+                    obj["optimizeRoles"]?.GetValue<bool>() ?? false,
+                    customRoles));
             }
             return list.OrderByDescending(t => t.CreatedAt).ToArray();
         }
     }
 
-    public string SaveTactic(string author, string title, string formation, string preset, string description, string? fmfFileName, byte[]? fmfBytes)
+    public string SaveTactic(
+        string author,
+        string title,
+        string formation,
+        string preset,
+        string description,
+        string? fmfFileName,
+        byte[]? fmfBytes,
+        string? mentality = null,
+        bool optimizeRolesPerSlot = false,
+        IReadOnlyDictionary<int, string>? customSlotRoleKeys = null)
     {
         if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Tactic title cannot be empty.");
         lock (_gate)
@@ -198,6 +230,21 @@ public sealed class TacticVault
                 ["createdAt"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                 ["notes"] = new JsonArray(),
             };
+            if (!string.IsNullOrWhiteSpace(mentality))
+                obj["mentality"] = mentality.Trim();
+            if (optimizeRolesPerSlot)
+                obj["optimizeRoles"] = true;
+            if (customSlotRoleKeys is { Count: > 0 })
+            {
+                var roleObj = new JsonObject();
+                foreach (var kv in customSlotRoleKeys)
+                {
+                    if (!string.IsNullOrWhiteSpace(kv.Value))
+                        roleObj[kv.Key.ToString(CultureInfo.InvariantCulture)] = kv.Value;
+                }
+                if (roleObj.Count > 0)
+                    obj["customSlotRoles"] = roleObj;
+            }
             if (fmfBytes is { Length: > 0 } && !string.IsNullOrWhiteSpace(fmfFileName))
             {
                 obj["fmfFileName"] = Path.GetFileName(fmfFileName);
@@ -339,6 +386,7 @@ public sealed class ShortlistVault
 
     public void AddPlayer(string bucketId, int playerId)
     {
+        if (playerId <= 0) return;
         lock (_gate)
         {
             var buckets = LoadBuckets().ToList();

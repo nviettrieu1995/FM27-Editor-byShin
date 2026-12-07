@@ -41,7 +41,9 @@ public sealed class ScoutReportCard : Border
         Action<PlayerEntity> onAddShortlist,
         Action<PlayerEntity> onOpenEditor,
         Action<PlayerEntity>? onTestInXi = null,
-        Action<PlayerEntity, bool>? onPinCompare = null)
+        Action<PlayerEntity, bool>? onPinCompare = null,
+        IReadOnlyList<(string Id, string Name)>? shortlistBuckets = null,
+        Action<PlayerEntity, string>? onAddToBucket = null)
     {
         if (report is null)
         {
@@ -326,6 +328,34 @@ public sealed class ScoutReportCard : Border
         };
         slBtn.Click += (_, _) => onAddShortlist(p);
 
+        Control slActionCtrl = slBtn;
+        if (shortlistBuckets is { Count: > 1 } && onAddToBucket is not null)
+        {
+            var menu = new MenuFlyout();
+            foreach (var b in shortlistBuckets)
+            {
+                string capturedId = b.Id;
+                var mi = new MenuItem { Header = b.Name };
+                mi.Click += (_, _) => onAddToBucket(p, capturedId);
+                menu.Items.Add(mi);
+            }
+            var bucketPickBtn = new Button
+            {
+                Content = "▾",
+                Width = 28,
+                Height = 30,
+                Padding = new Thickness(0),
+                FontSize = 11,
+                Flyout = menu,
+            };
+            ToolTip.SetTip(bucketPickBtn, Loc.T("Choose Shortlist folder", "Chọn thư mục Shortlist muốn lưu"));
+            var slSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4 };
+            slSplit.Children.Add(slBtn);
+            Grid.SetColumn(bucketPickBtn, 1);
+            slSplit.Children.Add(bucketPickBtn);
+            slActionCtrl = slSplit;
+        }
+
         var openBtn = new Button
         {
             Content = Loc.T("Open in RAM Editor →", "Mở sửa chỉ số RAM →"),
@@ -338,8 +368,8 @@ public sealed class ScoutReportCard : Border
 
         var topBtnRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
         topBtnRow.Children.Add(compareBtn);
-        Grid.SetColumn(slBtn, 1);
-        topBtnRow.Children.Add(slBtn);
+        Grid.SetColumn(slActionCtrl, 1);
+        topBtnRow.Children.Add(slActionCtrl);
 
         var actionChildren = new List<Control> { OriginTheme.SectionDivider(), topBtnRow };
         if (onTestInXi is not null || onPinCompare is not null)

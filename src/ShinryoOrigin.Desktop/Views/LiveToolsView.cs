@@ -25,6 +25,7 @@ public sealed class LiveToolsView : UserControl
     readonly CheckBox _autoFreezeCheck = new() { VerticalAlignment = VerticalAlignment.Center };
     Button? _undoBtn;
     Button? _redoBtn;
+    Button? _commitBtn;
     readonly TextBlock _profileStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _freezeStatus = new() { FontSize = 12, Foreground = OriginTheme.AccentEmerald };
     readonly TextBlock _freezeEmptyHint = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) };
@@ -91,13 +92,16 @@ public sealed class LiveToolsView : UserControl
         connectNowBtn.Click += async (_, _) =>
         {
             if (TopLevel.GetTopLevel(this) is MainShellWindow shell)
-                await shell.ConnectToLiveFm27Async(quietIfMissing: false);
+                await shell.RequestReloadLiveFm27Async();
             else
             {
                 try
                 {
                     _state.LoadLiveWindows();
-                    _state.NotifyToast(Loc.T("Connected to running FM27 save.", "Đã kết nối với game FM27 đang chạy."));
+                    _state.NotifyToast(_state.World.Players.Count > 0
+                        ? Loc.T("Connected to running FM27 save.", "Đã kết nối với game FM27 đang chạy.")
+                        : Loc.T("FM27 is running, but no save game is loaded yet.", "Đã thấy FM27 nhưng chưa nạp file save."),
+                        isWarning: _state.World.Players.Count == 0);
                 }
                 catch (Exception ex)
                 {
@@ -270,9 +274,20 @@ public sealed class LiveToolsView : UserControl
         var matchdayFreezeBtn = new Button { Content = Loc.T("Matchday Top 18 + Freeze", "Top 18 Ra sân + Giữ thể lực"), Height = 30 };
         matchdayFreezeBtn.Click += (_, _) =>
         {
+            if (_state.IsDisconnectedLiveWorld)
+            {
+                string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+                _state.NotifyToast(Loc.T($"FM27 disconnected — press {reloadKey} to reconnect before locking fitness.", $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước."), isWarning: true);
+                return;
+            }
             var (mod, frz) = _state.ApplyMatchdayReadyTop18(alsoFreeze: true);
             RefreshAll();
             _onLedgerMutated?.Invoke();
+            if (mod == 0 && frz == 0)
+            {
+                _state.NotifyToast(Loc.T("No eligible squad players found to prepare/lock.", "Không tìm thấy cầu thủ đội hình nào để hồi & giữ thể lực."), isWarning: true);
+                return;
+            }
             _state.NotifyToast(Loc.T(
                 $"Prepared & locked Top {mod} matchday players ({frz} frozen at 100% fitness).",
                 $"Đã hồi & giữ thể lực 100% cho Top {mod} cầu thủ ra sân."));
@@ -287,7 +302,10 @@ public sealed class LiveToolsView : UserControl
             if (_freezeList.SelectedItem is FreezeEntry fe)
             {
                 _state.Freezes.Remove(fe.PlayerId);
+                if (_state.Freezes.Entries.Count == 0)
+                    _state.SetAutoFreeze(false);
                 RefreshAll();
+                _state.NotifyFreezeChanged();
             }
         };
 
@@ -325,28 +343,29 @@ public sealed class LiveToolsView : UserControl
         _undoBtn = new Button { Content = Loc.T("Undo", "Hoàn tác"), Height = 30 };
         _undoBtn.Click += (_, _) =>
         {
+            bool hadUndo = _state.Ledger.CanUndo;
             var undone = _state.Ledger.Undo(_state.LiveSession?.Memory);
             _onLedgerMutated?.Invoke();
             if (undone is not null)
                 _state.NotifyToast(Loc.T($"Undid: {undone.Summary}", $"Đã hoàn tác: {undone.Summary}"));
+            else if (hadUndo)
+                _state.NotifyToast(Loc.T("Cannot undo committed RAM edit while FM27 is disconnected or pointer changed.", "Không thể hoàn tác thay đổi đã ghi RAM khi FM27 đã ngắt kết nối hoặc đổi vùng nhớ."), isWarning: true);
         };
 
         _redoBtn = new Button { Content = Loc.T("Redo", "Làm lại"), Height = 30 };
         _redoBtn.Click += (_, _) =>
         {
+            bool hadRedo = _state.Ledger.CanRedo;
             var redone = _state.Ledger.Redo(_state.LiveSession?.Memory);
             _onLedgerMutated?.Invoke();
             if (redone is not null)
                 _state.NotifyToast(Loc.T($"Redid: {redone.Summary}", $"Đã làm lại: {redone.Summary}"));
+            else if (hadRedo)
+                _state.NotifyToast(Loc.T("Cannot redo committed RAM edit while FM27 is disconnected or pointer changed.", "Không thể làm lại thay đổi RAM khi FM27 đã ngắt kết nối hoặc đổi vùng nhớ."), isWarning: true);
         };
 
-        string liveCommitLabel = _state.IsDisconnectedLiveWorld
-            ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
-            : _state.IsSandboxMode
-                ? Loc.T("Save Demo Edits", "Lưu nháp Sandbox")
-                : Loc.T("Save All to FM27", "Lưu tất cả vào FM27");
-        var commitBtn = new Button { Content = liveCommitLabel, Height = 30, Classes = { "accent" }, IsEnabled = !_state.IsDisconnectedLiveWorld };
-        commitBtn.Click += (_, _) =>
+        _commitBtn = new Button { Height = 30, Classes = { "accent" } };
+        _commitBtn.Click += (_, _) =>
         {
             var res = _state.CommitPendingEditsWithMessage(Loc.IsVi);
             _onLedgerMutated?.Invoke();
@@ -361,19 +380,19 @@ public sealed class LiveToolsView : UserControl
             _state.NotifyToast(Loc.T($"Discarded {dropped} pending edit(s).", $"Đã hủy {dropped} thay đổi đang chờ."));
         };
 
-        var ledgerCard = OriginTheme.Card(Loc.T("Edit History & Save to Game", "Lịch sử chỉnh sửa & Lưu vào game"), new StackPanel
+        var ledgerCard = OriginTheme.Card(Loc.T("Edit History & Save to FM27", "Lịch sử chỉnh sửa & Lưu vào FM27"), new StackPanel
         {
             Spacing = 8,
             Children =
             {
                 new TextBlock
                 {
-                    Text = Loc.T("All edits (attributes, club funds, contracts...) are grouped here before saving into the game.", "Mọi chỉnh sửa (chỉ số, tiền CLB, hợp đồng...) được gom tại đây trước khi lưu vào game."),
+                    Text = Loc.T("All edits (attributes, club funds, contracts...) are grouped here before saving into FM27.", "Mọi chỉnh sửa (chỉ số, tiền CLB, hợp đồng...) được gom tại đây trước khi lưu vào FM27."),
                     FontSize = 12,
                     Foreground = OriginTheme.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                 },
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _undoBtn, _redoBtn, commitBtn, clearBtn } },
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _undoBtn, _redoBtn, _commitBtn!, clearBtn } },
                 _ledgerEmptyHint,
                 _ledgerList,
             },
@@ -429,6 +448,15 @@ public sealed class LiveToolsView : UserControl
         _ledgerList.IsVisible = _state.Ledger.PendingCount > 0;
         if (_undoBtn is not null) _undoBtn.IsEnabled = _state.Ledger.CanUndo;
         if (_redoBtn is not null) _redoBtn.IsEnabled = _state.Ledger.CanRedo;
+        if (_commitBtn is not null)
+        {
+            _commitBtn.Content = _state.IsDisconnectedLiveWorld
+                ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
+                : _state.IsSandboxMode
+                    ? Loc.T("Save Demo Edits", "Lưu nháp Sandbox")
+                    : Loc.T("Save All to FM27", "Lưu tất cả vào FM27");
+            _commitBtn.IsEnabled = !_state.IsDisconnectedLiveWorld && _state.Ledger.PendingCount > 0;
+        }
 
         _syncingAutoCheck = true;
         try { _autoFreezeCheck.IsChecked = _state.AutoFreezeEnabled; }
@@ -440,8 +468,8 @@ public sealed class LiveToolsView : UserControl
         _kpiStrip.Children.Clear();
         _kpiStrip.Children.Add(OriginTheme.KpiTile(
             Loc.T("FM27 Connection", "Kết nối FM27"),
-            isLive ? Loc.T("Connected", "Đã kết nối") : Loc.T("Waiting for FM27", "Chờ FM27"),
-            isLive ? OriginTheme.AccentEmerald : OriginTheme.AccentAmber,
+            isLive ? Loc.T("Connected", "Đã kết nối") : (_state.IsDisconnectedLiveWorld ? Loc.T("Disconnected", "Mất kết nối") : Loc.T("Waiting for FM27", "Chờ FM27")),
+            isLive ? OriginTheme.AccentEmerald : (_state.IsDisconnectedLiveWorld ? OriginTheme.AccentRed : OriginTheme.AccentAmber),
             isLive ? Loc.T("Reading live save", "Đang đọc save trực tiếp") : Loc.T("Open FM27 to connect", "Mở game FM27 để kết nối")));
 
         var kProf = OriginTheme.KpiTile(
@@ -454,9 +482,11 @@ public sealed class LiveToolsView : UserControl
 
         var kFrz = OriginTheme.KpiTile(
             Loc.T("Fitness Lock", "Giữ thể lực"),
-            $"{_state.Freezes.Entries.Count} {Loc.T("players", "cầu thủ")}",
-            _state.Freezes.Entries.Count > 0 ? OriginTheme.AccentAmber : OriginTheme.AccentCyan,
-            Loc.T("Auto-kept every 2s", "Tự giữ 100% mỗi 2 giây"));
+            $"{_state.Freezes.Entries.Count} {Loc.T("entries", "mục")}",
+            _state.AutoFreezeEnabled && _state.Freezes.Entries.Count > 0 ? OriginTheme.AccentAmber : OriginTheme.AccentCyan,
+            _state.Freezes.Entries.Count == 0
+                ? Loc.T("No active locks", "Chưa giữ cầu thủ nào")
+                : (_state.AutoFreezeEnabled ? Loc.T("Auto-kept every 2s", "Đang giữ 100% mỗi 2 giây") : Loc.T("Paused — click Auto-keep or Apply", "Đang tạm dừng — bấm Tự giữ")));
         Grid.SetColumn(kFrz, 2);
         _kpiStrip.Children.Add(kFrz);
 
@@ -473,6 +503,7 @@ public sealed class LiveToolsView : UserControl
 
     async Task RunCalibrationScanAsync()
     {
+        _lastReport = null;
         DateOnly? anchorDate = DateOnly.TryParse(_dateAnchorBox.Text?.Trim(), out var parsed) ? parsed : null;
         var anchors = new CalibrationAnchors(KnownGameDate: anchorDate);
         _scanLogBox.Text = Loc.T("Scanning running FM27 memory…", "Đang quét cấu trúc bộ nhớ FM27…");
@@ -522,24 +553,51 @@ public sealed class LiveToolsView : UserControl
 
     void FreezeTargetClubFitness()
     {
+        if (_state.IsDisconnectedLiveWorld)
+        {
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            _state.NotifyToast(Loc.T($"FM27 disconnected — press {reloadKey} to reconnect before locking fitness.", $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước."), isWarning: true);
+            return;
+        }
         var club = _state.TargetClub;
-        if (club is null) return;
+        if (club is null)
+        {
+            _state.NotifyToast(Loc.T("Select a club first.", "Chưa chọn CLB mục tiêu."), isWarning: true);
+            return;
+        }
         var squad = _state.SquadOf(club).Take(18).ToArray();
+        if (squad.Length == 0)
+        {
+            _state.NotifyToast(Loc.T($"No players found in {club.Name}.", $"Không tìm thấy cầu thủ nào thuộc {club.Name}."), isWarning: true);
+            return;
+        }
+
+        _state.Ledger.BeginBatch();
+        int freezeBatchId = _state.Ledger.ActiveBatchId;
+        try
+        {
+            MassEditEngine.ApplyBatch(squad, MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
+        }
+        finally
+        {
+            _state.Ledger.EndBatch();
+        }
+
         var abi = _state.LiveSession?.Abi;
         uint relId = _state.LiveSession is { } sess
-            ? (sess.Abi.PersonSubobjectIdOffset > 0 ? sess.Abi.PersonSubobjectIdOffset : 0x0Cu)
+            ? FreezeRegistry.ResolvePersonIdOffset(sess.Abi, sess.Build.PlayerSubobjectOffsets?.Values.Where(v => v > 0).DefaultIfEmpty(0x288u).Min() ?? 0x288u)
             : 0x0Cu;
+        int frozenCount = 0;
         foreach (var p in squad)
         {
-            p.Condition = 10000;
-            p.MatchSharpness = 10000;
-            p.Jadedness = 0;
+            bool canCondRam = _state.World.IsLiveProcess && p.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
+            if (!canCondRam && !_state.CanEditSandbox) continue;
+
             var guard = abi is not null
                 ? (p.PersonSubobjectAddress >= 0x10000
                     ? new MemoryTargetGuard(p.PersonSubobjectAddress, relId, p.Id)
                     : (p.Address >= 0x10000 && abi.PlayerId > 0 ? new MemoryTargetGuard(p.Address, abi.PlayerId, p.Id) : null))
                 : null;
-            bool canCondRam = _state.World.IsLiveProcess && p.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
             ulong condAddr = canCondRam ? p.Address + abi!.PlayerCondition : (ulong)(0x100000L + p.Id);
             _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, condAddr, TransactionLedger.Int16Bytes(10000), Loc.T("100% Fitness", "Thể lực 100%"), "Condition", canCondRam, guard));
             if (_state.World.IsLiveProcess && p.Address >= 0x10000 && abi is not null)
@@ -549,15 +607,43 @@ public sealed class LiveToolsView : UserControl
                 if (abi.PlayerJadedness > 0)
                     _state.Freezes.AddOrReplace(new FreezeEntry(p.Id, p.DisplayName, p.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(0), Loc.T("0 Jadedness", "Không mệt mỏi"), "Jadedness", true, guard));
             }
+            frozenCount++;
         }
-        _freezeStatus.Text = Loc.T($"Locked {squad.Length} players.", $"Đã giữ thể lực {squad.Length} cầu thủ.");
-        _state.NotifyToast(Loc.T($"Locked {squad.Length} squad players at 100% fitness.", $"Đã giữ {squad.Length} cầu thủ CLB ở mức 100% thể lực."));
+
+        if (frozenCount > 0)
+        {
+            if (_state.LiveSession is { } live)
+            {
+                _state.Ledger.CommitBatch(live.Memory, freezeBatchId);
+                _state.Freezes.Enforce(live.Memory);
+            }
+            _state.SetAutoFreeze(true);
+        }
+
+        _onLedgerMutated?.Invoke();
         _state.NotifyFreezeChanged();
+        RefreshAll();
+        if (frozenCount == 0)
+        {
+            _freezeStatus.Text = Loc.T("No live-writable fitness pointers in current squad.", "Không tìm thấy con trỏ thể lực RAM hợp lệ cho đội này.");
+            _state.NotifyToast(_freezeStatus.Text, isWarning: true);
+            return;
+        }
+        _freezeStatus.Text = Loc.T($"Locked {frozenCount} players.", $"Đã giữ thể lực {frozenCount} cầu thủ.");
+        _state.NotifyToast(Loc.T($"Locked {frozenCount} squad players at 100% fitness.", $"Đã giữ {frozenCount} cầu thủ CLB ở mức 100% thể lực."));
     }
 
     void EnforceFreezes(bool showToast = false)
     {
+        int beforeCount = _state.Freezes.Entries.Count;
         int n = _state.Freezes.Enforce(_state.LiveSession?.Memory);
+        if (_state.Freezes.Entries.Count != beforeCount)
+        {
+            if (_state.Freezes.Entries.Count == 0)
+                _state.SetAutoFreeze(false);
+            _state.NotifyFreezeChanged();
+            RefreshAll();
+        }
         _freezeStatus.Text = Loc.T($"Applied to {n} entries ({DateTime.Now:HH:mm:ss}).", $"Đã giữ {n} mục lúc {DateTime.Now:HH:mm:ss}.");
         if (showToast)
             _state.NotifyToast(Loc.T($"Kept {n} fitness locks active.", $"Đã giữ nguyên {n} mục thể lực 100%."));

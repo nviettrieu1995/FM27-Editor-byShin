@@ -9,9 +9,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.shinryo.fm27origin</string>
     <key>CFBundleVersion</key>
-    <string>3.10.4</string>
+    <string>3.10.5</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.10.4</string>
+    <string>3.10.5</string>
     <key>CFBundleExecutable</key>
     <string>ShinryoFM27-Origin</string>
     <key>CFBundleIconFile</key>

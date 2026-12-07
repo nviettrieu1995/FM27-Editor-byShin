@@ -157,6 +157,14 @@ public sealed class PlayersBrowserView : UserControl
         var applyMassBtn = new Button { Content = Loc.T("Apply to Selected", "Áp dụng"), Height = 30, Classes = { "accent" } };
         applyMassBtn.Click += (_, _) =>
         {
+            if (_state.IsDisconnectedLiveWorld)
+            {
+                string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+                _state.NotifyToast(Loc.T(
+                    $"FM27 disconnected — press {reloadKey} to reconnect before editing players.",
+                    $"Mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa cầu thủ."), isWarning: true);
+                return;
+            }
             if (_massActionBox.SelectedItem is not MassEditActionKind action) return;
             var targets = _grid.SelectedItems.OfType<PlayerRowVm>().Select(x => x.Player).ToArray();
             if (targets.Length == 0)
@@ -176,11 +184,15 @@ public sealed class PlayersBrowserView : UserControl
                 }
             }
             int param = action == MassEditActionKind.SetPotentialAbility ? 195 : 2;
-            int count = MassEditEngine.ApplyBatch(targets, action, param, _state.LiveSession?.Abi, _state.Ledger);
+            int count = MassEditEngine.ApplyBatch(targets, action, param, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             ApplyFilter();
-            _state.NotifyToast(Loc.T($"Applied mass edit to {count} player(s).", $"Đã áp dụng lên {count} cầu thủ."));
+            _state.NotifyToast(
+                count > 0
+                    ? Loc.T($"Applied mass edit to {count} player(s).", $"Đã áp dụng lên {count} cầu thủ.")
+                    : Loc.T("No valid RAM-backed players modified.", "Không có cầu thủ nào có địa chỉ RAM hợp lệ để sửa."),
+                isWarning: count == 0);
         };
 
         var exportCsvBtn = new Button { Content = "CSV", Height = 30 };
@@ -302,8 +314,11 @@ public sealed class PlayersBrowserView : UserControl
         _suppress = true;
         try
         {
+            var topNames = _state.TopClubsForPicker().Select(c => c.Name);
+            if (_state.TargetClub is { } tc && !string.IsNullOrWhiteSpace(tc.Name))
+                topNames = topNames.Prepend(tc.Name).Distinct(StringComparer.OrdinalIgnoreCase);
             var clubs = new[] { Loc.T("All Clubs", "Mọi CLB") }
-                .Concat(_state.TopClubsForPicker().Select(c => c.Name))
+                .Concat(topNames)
                 .ToArray();
             _clubFilter.ItemsSource = clubs;
             _clubFilter.SelectedIndex = 0;
@@ -501,10 +516,28 @@ public sealed class PlayerProfileEditorView : UserControl
     void BuildUiCore(Vector savedOffset)
     {
         bool vi = Loc.IsVi;
+
+        bool GuardDisconnectedLive()
+        {
+            if (!_state.IsDisconnectedLiveWorld) return false;
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            _state.NotifyToast(Loc.T(
+                $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
+                $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
+            return true;
+        }
+
+        void WarnLiveWriteFailed() =>
+            _state.NotifyToast(Loc.T(
+                "This field cannot be written to FM27 RAM (missing offset or pointer).",
+                "Mục này chưa ghi được vào RAM FM27 (thiếu offset hoặc con trỏ)."), isWarning: true);
+
         var healBtn = new Button { Content = Loc.T("Heal + 100% Condition", "Hồi phục 100% thể lực"), Height = 30, Classes = { "accent" } };
         healBtn.Click += (_, _) =>
         {
-            MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            if (GuardDisconnectedLive()) return;
+            int count = MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
+            if (count == 0) { WarnLiveWriteFailed(); return; }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             BuildUi();
@@ -514,26 +547,39 @@ public sealed class PlayerProfileEditorView : UserControl
         var maxPotBtn = new Button { Content = Loc.T("Match CA = PA", "Đẩy CA = PA"), Height = 30 };
         maxPotBtn.Click += (_, _) =>
         {
-            MassEditEngine.ApplyBatch([_player], MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger);
+            if (GuardDisconnectedLive()) return;
+            int count = MassEditEngine.ApplyBatch([_player], MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             BuildUi();
+            _statusLabel.Text = count > 0
+                ? Loc.T($"Matched CA = PA ({_player.Ca}).", $"Đã đẩy CA = PA ({_player.Ca}).")
+                : Loc.T("CA already matches PA (or CA offset unavailable).", "CA đã bằng PA (hoặc chưa có offset CA).");
+            _state.NotifyToast(_statusLabel.Text, isWarning: count == 0);
         };
 
         var makeWkBtn = new Button { Content = Loc.T("Make Wonderkid…", "Biến thành Wonderkid…"), Height = 30 };
         makeWkBtn.Click += async (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            var dlg = new MakeWonderkidDialog(_state, _player);
-            await dlg.ShowDialog(owner);
-            if (dlg.AppliedResult is { } res)
+            try
             {
-                _state.NotifyTacticsChanged();
-                _state.NotifyLedgerMutated();
-                BuildUi();
-                _statusLabel.Text = Loc.T(
-                    $"Applied Wonderkid Tier {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.",
-                    $"Đã nâng cấp Wonderkid Hạng {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.");
+                var dlg = new MakeWonderkidDialog(_state, _player);
+                await dlg.ShowDialog(owner);
+                if (dlg.AppliedResult is { } res)
+                {
+                    _state.NotifyTacticsChanged();
+                    _state.NotifyLedgerMutated();
+                    BuildUi();
+                    _statusLabel.Text = Loc.T(
+                        $"Applied Wonderkid Tier {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.",
+                        $"Đã nâng cấp Wonderkid Hạng {res.Tier}{(res.LegendName is not null ? $" ({res.LegendName})" : "")}: PA {res.PaAfter}, CA {res.CaAfter}.");
+                }
+            }
+            catch (Exception ex)
+            {
+                _state.NotifyToast(Loc.T($"Wonderkid dialog error: {ex.Message}", $"Lỗi hộp thoại Wonderkid: {ex.Message}"), isWarning: true);
             }
         };
 
@@ -545,15 +591,37 @@ public sealed class PlayerProfileEditorView : UserControl
         };
 
         var compareVsBtn = new Button { Content = Loc.T("Compare vs…", "So sánh với…"), Height = 30 };
-        compareVsBtn.Click += async (_, _) => await CompareWithRivalAsync();
+        compareVsBtn.Click += async (_, _) =>
+        {
+            try { await CompareWithRivalAsync(); }
+            catch (Exception ex) { _state.NotifyToast(Loc.T($"Compare error: {ex.Message}", $"Lỗi so sánh: {ex.Message}"), isWarning: true); }
+        };
 
         var freezeBtn = new Button { Content = Loc.T("Freeze 100% Fit", "Đóng băng 100%"), Height = 30 };
         freezeBtn.Click += (_, _) =>
         {
-            MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            if (GuardDisconnectedLive()) return;
             var abi = _state.LiveSession?.Abi;
             bool canCondRam = _state.World.IsLiveProcess && _player.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
-            uint relId = abi is not null && abi.PersonSubobjectIdOffset > 0 ? abi.PersonSubobjectIdOffset : 0x0Cu;
+            if (!canCondRam && !_state.CanEditSandbox)
+            {
+                WarnLiveWriteFailed();
+                return;
+            }
+
+            _state.Ledger.BeginBatch();
+            int freezeBatchId = _state.Ledger.ActiveBatchId;
+            try
+            {
+                MassEditEngine.ApplyBatch([_player], MassEditActionKind.HealAndPeakCondition, 0, abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
+            }
+            finally
+            {
+                _state.Ledger.EndBatch();
+            }
+
+            uint baseSubOff = _state.LiveSession?.Build.PlayerSubobjectOffsets?.Values.Where(v => v > 0).DefaultIfEmpty(0x288u).Min() ?? 0x288u;
+            uint relId = FreezeRegistry.ResolvePersonIdOffset(abi, baseSubOff);
             var guard = abi is not null
                 ? (_player.PersonSubobjectAddress >= 0x10000
                     ? new MemoryTargetGuard(_player.PersonSubobjectAddress, relId, _player.Id)
@@ -561,8 +629,23 @@ public sealed class PlayerProfileEditorView : UserControl
                 : null;
             ulong addr = canCondRam ? _player.Address + abi!.PlayerCondition : (ulong)(0x100000L + _player.Id);
             _state.Freezes.AddOrReplace(new FreezeEntry(_player.Id, _player.DisplayName, addr, TransactionLedger.Int16Bytes(10000), "Condition=100%", "Condition", canCondRam, guard));
+            if (_state.World.IsLiveProcess && _player.Address >= 0x10000 && abi is not null)
+            {
+                if (abi.PlayerSharpness > 0)
+                    _state.Freezes.AddOrReplace(new FreezeEntry(_player.Id, _player.DisplayName, _player.Address + abi.PlayerSharpness, TransactionLedger.Int16Bytes(10000), "100% Sharpness", "Sharpness", true, guard));
+                if (abi.PlayerJadedness > 0)
+                    _state.Freezes.AddOrReplace(new FreezeEntry(_player.Id, _player.DisplayName, _player.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(0), "0 Jadedness", "Jadedness", true, guard));
+            }
+            if (_state.LiveSession is { } sess)
+            {
+                _state.Ledger.CommitBatch(sess.Memory, freezeBatchId);
+                _state.Freezes.Enforce(sess.Memory);
+            }
+            _state.SetAutoFreeze(true);
             _state.NotifyFreezeChanged();
-            _statusLabel.Text = Loc.T("Player frozen at 100% fitness.", "Đã đóng băng cầu thủ ở 100% thể lực.");
+            _state.NotifyLedgerMutated();
+            _state.NotifyToast(Loc.T($"{_player.DisplayName} frozen at 100% fitness (Auto-Freeze ON).", $"Đã đóng băng {_player.DisplayName} ở 100% thể lực (Auto-Freeze BẬT)."));
+            BuildUi();
         };
 
         var topRoles = RoleEvaluator.TopRoles(_player, 5);
@@ -752,7 +835,7 @@ public sealed class PlayerProfileEditorView : UserControl
             {
                 byte clamped = Math.Clamp(v, (byte)1, (byte)20);
                 onCommit(clamped);
-                ApplyVisual(clamped);
+                ApplyVisual((byte)(currentValGetter?.Invoke() ?? clamped));
             }
 
             void ParseAndCommitText()
@@ -845,15 +928,21 @@ public sealed class PlayerProfileEditorView : UserControl
                 isSecondary,
                 v =>
                 {
-                    if (syncingAttr) return;
+                    if (syncingAttr || GuardDisconnectedLive()) return;
                     syncingAttr = true;
                     try
                     {
-                        AttributeStudioEngine.WriteAttr(_player, captured, v, _state.LiveSession, _state.Ledger);
+                        bool ok = AttributeStudioEngine.WriteAttr(_player, captured, v, _state.LiveSession, _state.Ledger);
+                        if (!ok && _state.LiveSession is not null)
+                        {
+                            WarnLiveWriteFailed();
+                            return;
+                        }
+                        byte actual = (byte)_player.GetAttr(captured);
 
                         if (attrSyncCallbacks.TryGetValue(captured, out var list))
                         {
-                            foreach (var cb in list) cb(v);
+                            foreach (var cb in list) cb(actual);
                         }
                         if (captured is Attr.Determination or Attr.Leadership)
                             refreshPersonalityUi?.Invoke();
@@ -1196,8 +1285,23 @@ public sealed class PlayerProfileEditorView : UserControl
             cb.IsCheckedChanged += (_, _) =>
             {
                 if (_rebuilding || !cb.IsAttachedToVisualTree()) return;
+                if (GuardDisconnectedLive())
+                {
+                    _rebuilding = true;
+                    cb.IsChecked = (_player.Traits & capturedTrait) == capturedTrait;
+                    _rebuilding = false;
+                    return;
+                }
                 TraitFlag next = cb.IsChecked == true ? (_player.Traits | capturedTrait) : (_player.Traits & ~capturedTrait);
-                AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+                bool ok = AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+                if (!ok && _state.LiveSession is not null)
+                {
+                    WarnLiveWriteFailed();
+                    _rebuilding = true;
+                    cb.IsChecked = (_player.Traits & capturedTrait) == capturedTrait;
+                    _rebuilding = false;
+                    return;
+                }
                 _state.NotifyTacticsChanged();
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
@@ -1438,8 +1542,13 @@ public sealed class PlayerProfileEditorView : UserControl
                     TraitFlag capTf = ow.Trait;
                     chBtn.Click += (_, _) =>
                     {
+                        if (GuardDisconnectedLive()) return;
                         TraitFlag next = _player.Traits & ~capTf;
-                        AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+                        if (next != _player.Traits && !AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger) && _state.LiveSession is not null)
+                        {
+                            WarnLiveWriteFailed();
+                            return;
+                        }
                         _state.NotifyTacticsChanged();
                         _state.NotifyLedgerMutated();
                         refreshStudioIndicators?.Invoke();
@@ -1653,6 +1762,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
         suggestTopBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             TraitFlag next = _player.Traits;
             int added = 0;
             foreach (var rec in currentRecs.Where(r => !r.IsOwned && r.Fit == TraitFitLevel.Synergistic && r.ClashesWithOwned is null))
@@ -1663,7 +1773,11 @@ public sealed class PlayerProfileEditorView : UserControl
                 added++;
                 if (added >= 4) break;
             }
-            AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+            if (added > 0 && !AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger) && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                return;
+            }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
@@ -1675,6 +1789,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
         removeConflictsBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             TraitFlag next = _player.Traits;
             int removed = 0;
             foreach (var rec in currentRecs.Where(r => r.IsOwned && r.Fit == TraitFitLevel.Conflict))
@@ -1682,7 +1797,11 @@ public sealed class PlayerProfileEditorView : UserControl
                 next &= ~rec.Trait;
                 removed++;
             }
-            AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger);
+            if (removed > 0 && !AttributeStudioEngine.WriteTraits(_player, next, _state.LiveSession, _state.Ledger) && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                return;
+            }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
@@ -1692,7 +1811,12 @@ public sealed class PlayerProfileEditorView : UserControl
 
         clearTraitsBtn.Click += (_, _) =>
         {
-            AttributeStudioEngine.WriteTraits(_player, TraitFlag.None, _state.LiveSession, _state.Ledger);
+            if (GuardDisconnectedLive()) return;
+            if (_player.Traits != TraitFlag.None && !AttributeStudioEngine.WriteTraits(_player, TraitFlag.None, _state.LiveSession, _state.Ledger) && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                return;
+            }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
@@ -1805,9 +1929,20 @@ public sealed class PlayerProfileEditorView : UserControl
         caBox.ValueChanged += (_, _) =>
         {
             if (_rebuilding || !caBox.IsAttachedToVisualTree()) return;
+            if (GuardDisconnectedLive())
+            {
+                _rebuilding = true; caBox.Value = _player.Ca; _rebuilding = false;
+                return;
+            }
             short ca = (short)(caBox.Value ?? _player.Ca);
             short pa = (short)(paBox.Value ?? _player.Pa);
-            AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            bool ok = AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            if (!ok && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                _rebuilding = true; caBox.Value = _player.Ca; paBox.Value = _player.Pa; _rebuilding = false;
+                return;
+            }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
@@ -1815,9 +1950,20 @@ public sealed class PlayerProfileEditorView : UserControl
         paBox.ValueChanged += (_, _) =>
         {
             if (_rebuilding || !paBox.IsAttachedToVisualTree()) return;
+            if (GuardDisconnectedLive())
+            {
+                _rebuilding = true; paBox.Value = _player.Pa; _rebuilding = false;
+                return;
+            }
             short ca = (short)(caBox.Value ?? _player.Ca);
             short pa = (short)(paBox.Value ?? _player.Pa);
-            AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            bool ok = AttributeStudioEngine.WriteAbilities(_player, ca, pa, _state.LiveSession, _state.Ledger);
+            if (!ok && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                _rebuilding = true; caBox.Value = _player.Ca; paBox.Value = _player.Pa; _rebuilding = false;
+                return;
+            }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             refreshStudioIndicators?.Invoke();
@@ -1966,12 +2112,23 @@ public sealed class PlayerProfileEditorView : UserControl
 
             void CommitValue(byte v)
             {
+                if (GuardDisconnectedLive())
+                {
+                    ApplyVisual((byte)Math.Clamp(_player.GetPos(slot), 1, 20));
+                    return;
+                }
+                byte curPos = (byte)Math.Clamp(_player.GetPos(slot), 1, 20);
                 byte clamped = Math.Clamp(v, (byte)1, (byte)20);
-                AttributeStudioEngine.WritePosition(_player, slot, clamped, _state.LiveSession, _state.Ledger);
+                if (clamped != curPos && !AttributeStudioEngine.WritePosition(_player, slot, clamped, _state.LiveSession, _state.Ledger) && _state.LiveSession is not null)
+                {
+                    WarnLiveWriteFailed();
+                    ApplyVisual((byte)Math.Clamp(_player.GetPos(slot), 1, 20));
+                    return;
+                }
                 _state.NotifyTacticsChanged();
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
-                ApplyVisual(clamped);
+                ApplyVisual((byte)Math.Clamp(_player.GetPos(slot), 1, 20));
                 posMap.SetPlayer(_player);
                 RefreshNaturalSummary();
             }
@@ -2065,19 +2222,29 @@ public sealed class PlayerProfileEditorView : UserControl
 
         void ApplyPosPreset(IEnumerable<PositionSlot> slots, string toastEn, string toastVi)
         {
+            if (GuardDisconnectedLive()) return;
+            var slotList = slots as PositionSlot[] ?? slots.ToArray();
+            int needed = slotList.Count(sl => _player.GetPos(sl) != 20);
+            int written = 0;
             _state.Ledger.BeginBatch();
             try
             {
-                foreach (var sl in slots)
+                foreach (var sl in slotList)
                 {
-                    AttributeStudioEngine.WritePosition(_player, sl, 20, _state.LiveSession, _state.Ledger);
+                    if (_player.GetPos(sl) != 20 && AttributeStudioEngine.WritePosition(_player, sl, 20, _state.LiveSession, _state.Ledger))
+                        written++;
                     if (posSyncCallbacks.TryGetValue(sl, out var sync))
-                        sync(20);
+                        sync((byte)Math.Clamp(_player.GetPos(sl), 1, 20));
                 }
             }
             finally
             {
                 _state.Ledger.EndBatch();
+            }
+            if (needed > 0 && written == 0 && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                return;
             }
             posMap.SetPlayer(_player);
             RefreshNaturalSummary();
@@ -2291,9 +2458,20 @@ public sealed class PlayerProfileEditorView : UserControl
 
             void CommitFoot(byte v)
             {
+                if (GuardDisconnectedLive())
+                {
+                    ApplyVisual((byte)_player.GetAttr(footAttr));
+                    return;
+                }
+                byte curFoot = (byte)_player.GetAttr(footAttr);
                 byte clamped = Math.Clamp(v, (byte)1, (byte)20);
-                AttributeStudioEngine.WriteAttr(_player, footAttr, clamped, _state.LiveSession, _state.Ledger);
-                ApplyVisual(clamped);
+                if (clamped != curFoot && !AttributeStudioEngine.WriteAttr(_player, footAttr, clamped, _state.LiveSession, _state.Ledger) && _state.LiveSession is not null)
+                {
+                    WarnLiveWriteFailed();
+                    ApplyVisual((byte)_player.GetAttr(footAttr));
+                    return;
+                }
+                ApplyVisual((byte)_player.GetAttr(footAttr));
                 refreshFootIndicators?.Invoke();
                 _state.NotifyTacticsChanged();
                 _state.NotifyLedgerMutated();
@@ -2366,15 +2544,23 @@ public sealed class PlayerProfileEditorView : UserControl
 
         void ApplyFootPreset(byte leftVal, byte rightVal, string toastEn, string toastVi)
         {
+            if (GuardDisconnectedLive()) return;
+            int needed = (_player.GetAttr(Attr.LeftFoot) != leftVal ? 1 : 0) + (_player.GetAttr(Attr.RightFoot) != rightVal ? 1 : 0);
+            int written = 0;
             _state.Ledger.BeginBatch();
             try
             {
-                AttributeStudioEngine.WriteAttr(_player, Attr.LeftFoot, leftVal, _state.LiveSession, _state.Ledger);
-                AttributeStudioEngine.WriteAttr(_player, Attr.RightFoot, rightVal, _state.LiveSession, _state.Ledger);
+                if (AttributeStudioEngine.WriteAttr(_player, Attr.LeftFoot, leftVal, _state.LiveSession, _state.Ledger)) written++;
+                if (AttributeStudioEngine.WriteAttr(_player, Attr.RightFoot, rightVal, _state.LiveSession, _state.Ledger)) written++;
             }
             finally
             {
                 _state.Ledger.EndBatch();
+            }
+            if (needed > 0 && written == 0 && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                return;
             }
             if (footSyncCallbacks.TryGetValue(Attr.LeftFoot, out var syncL)) syncL((byte)_player.GetAttr(Attr.LeftFoot));
             if (footSyncCallbacks.TryGetValue(Attr.RightFoot, out var syncR)) syncR((byte)_player.GetAttr(Attr.RightFoot));
@@ -2530,6 +2716,22 @@ public sealed class PlayerProfileEditorView : UserControl
         });
 
         int ptRowIdx = 0;
+        IReadOnlyList<MemoryPatch> GetPendingPatchesForPersonality(PersonalityTrait pt)
+        {
+            string summaryPrefix = $"{_player.DisplayName}: {pt} ";
+            ulong sandboxKey = AttributeStudioEngine.SandboxPersonalityKey(_player.Id, pt);
+            return _state.Ledger.PendingPatches
+                .Where(p => (!p.IsRamBacked && p.Address == sandboxKey)
+                    || p.Summary.StartsWith(summaryPrefix, StringComparison.Ordinal))
+                .ToArray();
+        }
+        int ComputePendingPersonalityDelta(PersonalityTrait pt)
+        {
+            var patches = GetPendingPatchesForPersonality(pt);
+            if (patches.Count == 0 || patches[0].Before.Length == 0) return 0;
+            int orig = Math.Clamp((int)patches[0].Before[0], 1, 20);
+            return _player.Personality[(int)pt] - orig;
+        }
         foreach (PersonalityTrait pt in Enum.GetValues<PersonalityTrait>())
         {
             bool lowerIsBetter = pt == PersonalityTrait.Controversy;
@@ -2544,13 +2746,29 @@ public sealed class PlayerProfileEditorView : UserControl
                 isSecondary: pt is PersonalityTrait.Ambition or PersonalityTrait.Loyalty or PersonalityTrait.Pressure,
                 val =>
                 {
-                    AttributeStudioEngine.WritePersonality(_player, capturedPt, val, _state.LiveSession, _state.Ledger);
+                    if (GuardDisconnectedLive()) return;
+                    if (!AttributeStudioEngine.WritePersonality(_player, capturedPt, val, _state.LiveSession, _state.Ledger)
+                        && _state.LiveSession is not null)
+                    {
+                        WarnLiveWriteFailed();
+                        return;
+                    }
                     _state.NotifyLedgerMutated();
                     RefreshAllPersonalityIndicators();
                     refreshStudioIndicators?.Invoke();
                 },
                 out _,
-                () => _player.Personality[(int)capturedPt]);
+                () => _player.Personality[(int)capturedPt],
+                () => ComputePendingPersonalityDelta(capturedPt),
+                () =>
+                {
+                    var patches = GetPendingPatchesForPersonality(capturedPt);
+                    for (int pi = patches.Count - 1; pi >= 0; pi--)
+                        _state.Ledger.DiscardPending(patches[pi]);
+                    _state.NotifyLedgerMutated();
+                    _state.NotifyTacticsChanged();
+                    BuildUi();
+                });
             persPanel.Children.Add(row);
         }
 
@@ -2638,21 +2856,6 @@ public sealed class PlayerProfileEditorView : UserControl
         var bannerWageStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { wageWeeklySummary, wageAnnualSummary } };
         Grid.SetColumn(bannerWageStack, 2);
         ((Grid)contractBanner.Child).Children.Add(bannerWageStack);
-
-        bool GuardDisconnectedLive()
-        {
-            if (!_state.IsDisconnectedLiveWorld) return false;
-            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
-            _state.NotifyToast(Loc.T(
-                $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
-                $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
-            return true;
-        }
-
-        void WarnLiveWriteFailed() =>
-            _state.NotifyToast(Loc.T(
-                "This field cannot be written to FM27 RAM (missing offset or contract pointer).",
-                "Mục này chưa ghi được vào RAM FM27 (thiếu offset hoặc địa chỉ hợp đồng)."), isWarning: true);
 
         void RecordSandboxContract(ulong key, byte[] before, byte[] after, string summary, Action onUndo, Action onRedo)
         {
@@ -2873,13 +3076,31 @@ public sealed class PlayerProfileEditorView : UserControl
                 int day = Math.Min(_player.ContractExpiry.Day, DateTime.DaysInMonth(yr, _player.ContractExpiry.Month));
                 var nextExp = new DateOnly(yr, _player.ContractExpiry.Month, day);
                 if (nextExp == _player.ContractExpiry) return;
-                if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: nextExp);
-                else
+                if (GuardDisconnectedLive())
+                {
+                    _rebuilding = true; expYearNud.Value = Math.Clamp(_player.ContractExpiry.Year, 2025, 2099); _rebuilding = false;
+                    return;
+                }
+                if (_state.LiveSession is not null)
+                {
+                    if (!_state.LiveSession.WritePlayerContract(_player, _state.Ledger, expiryDate: nextExp))
+                    {
+                        WarnLiveWriteFailed();
+                        _rebuilding = true; expYearNud.Value = Math.Clamp(_player.ContractExpiry.Year, 2025, 2099); _rebuilding = false;
+                        return;
+                    }
+                }
+                else if (_state.CanEditSandbox)
                 {
                     var oldExp = _player.ContractExpiry;
                     _player.ContractExpiry = nextExp;
                     RecordSandboxContract(ContractSynthKey(0x605), TransactionLedger.UInt32Bytes((uint)oldExp.DayNumber), TransactionLedger.UInt32Bytes((uint)nextExp.DayNumber),
                         $"{_player.DisplayName}: Expiry {nextExp:dd/MM/yyyy}", () => _player.ContractExpiry = oldExp, () => _player.ContractExpiry = nextExp);
+                }
+                else
+                {
+                    _rebuilding = true; expYearNud.Value = Math.Clamp(_player.ContractExpiry.Year, 2025, 2099); _rebuilding = false;
+                    return;
                 }
                 _state.NotifyLedgerMutated();
                 refreshStudioIndicators?.Invoke();
@@ -3062,7 +3283,14 @@ public sealed class PlayerProfileEditorView : UserControl
                         Minimum = 0, Maximum = 2_000_000_000, Increment = 500, Value = Math.Clamp(clause.AmountEur, 0, 2_000_000_000), FormatString = "N0",
                         Width = 122, Height = 32, MinHeight = 32, MinWidth = 0, ShowButtonSpinner = false,
                         HorizontalContentAlignment = HorizontalAlignment.Right, Padding = new Thickness(8, 4),
+                        IsEnabled = contractWritable,
                     };
+                    if (!contractWritable)
+                    {
+                        ToolTip.SetTip(amtNud, _state.IsDisconnectedLiveWorld
+                            ? Loc.T("FM27 disconnected — reconnect before editing.", "Đã mất kết nối FM27 — kết nối lại trước khi sửa.")
+                            : Loc.T("Read-only: player has no active contract RAM pointer in FM27.", "Chỉ đọc: cầu thủ này chưa có hợp đồng hợp lệ trên RAM FM27."));
+                    }
                     amtNud.ValueChanged += (_, _) =>
                     {
                         if (_rebuilding || !amtNud.IsAttachedToVisualTree()) return;
@@ -3224,7 +3452,8 @@ public sealed class PlayerProfileEditorView : UserControl
         bioQuickFitBtn.Click += (_, _) =>
         {
             if (GuardDisconnectedLive()) return;
-            AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, condition: 10000, sharpness: 10000);
+            bool ok = AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, condition: 10000, sharpness: 10000);
+            if (!ok && _state.LiveSession is not null) { WarnLiveWriteFailed(); return; }
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Condition & Match Sharpness maximized.", "Đã đưa thể lực & cảm giác bóng lên 100%."));
             BuildUi();
@@ -3233,7 +3462,8 @@ public sealed class PlayerProfileEditorView : UserControl
         bioMaxMoraleBtn.Click += (_, _) =>
         {
             if (GuardDisconnectedLive()) return;
-            AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, morale: 20);
+            bool ok = AttributeStudioEngine.WriteStatus(_player, _state.LiveSession, _state.Ledger, morale: 20);
+            if (!ok && _state.LiveSession is not null) { WarnLiveWriteFailed(); return; }
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Morale set to 20/20.", "Đã đặt tinh thần tối đa 20/20."));
             BuildUi();
@@ -3251,6 +3481,57 @@ public sealed class PlayerProfileEditorView : UserControl
             if (_state.LiveSession is null && _state.CanEditSandbox) AttributeStudioEngine.WriteStatus(_player, null, _state.Ledger, askingPriceEur: nextPrice);
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Asking price halved.", "Đã giảm 50% giá bán cầu thủ."));
+            BuildUi();
+        };
+
+        double repStars = Math.Clamp(Math.Max(_player.HomeRep, _player.CurrentRep) / 2000.0, 0.5, 5.0);
+        bool repWritable = !_state.IsDisconnectedLiveWorld && (_state.LiveSession is not { } lsRep || (lsRep.Abi.PlayerHomeRep > 0 && lsRep.Abi.PlayerCurRep > 0 && lsRep.Abi.PlayerWorldRep > 0));
+        var homeRepNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.HomeRep, FormatString = "0", Width = 86, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = repWritable };
+        var curRepNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.CurrentRep, FormatString = "0", Width = 86, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = repWritable };
+        var worldRepNud = new NumericUpDown { Minimum = 0, Maximum = 10000, Increment = 250, Value = _player.WorldRep, FormatString = "0", Width = 86, Height = 30, ShowButtonSpinner = false, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = repWritable };
+
+        void BindRepBox(NumericUpDown nud, Func<short> getter, Func<short, bool> writer)
+        {
+            nud.ValueChanged += (_, _) =>
+            {
+                if (_rebuilding || !nud.IsAttachedToVisualTree()) return;
+                if (nud.Value is decimal d)
+                {
+                    if (GuardDisconnectedLive()) { _rebuilding = true; nud.Value = getter(); _rebuilding = false; return; }
+                    short nextVal = (short)d;
+                    if (nextVal != getter() && !writer(nextVal) && _state.LiveSession is not null)
+                    {
+                        WarnLiveWriteFailed();
+                        _rebuilding = true; nud.Value = getter(); _rebuilding = false;
+                        return;
+                    }
+                    _state.NotifyLedgerMutated();
+                    refreshStudioIndicators?.Invoke();
+                }
+            };
+        }
+        BindRepBox(homeRepNud, () => _player.HomeRep, v => AttributeStudioEngine.WriteReputation(_player, _state.LiveSession, _state.Ledger, homeRep: v));
+        BindRepBox(curRepNud, () => _player.CurrentRep, v => AttributeStudioEngine.WriteReputation(_player, _state.LiveSession, _state.Ledger, currentRep: v));
+        BindRepBox(worldRepNud, () => _player.WorldRep, v => AttributeStudioEngine.WriteReputation(_player, _state.LiveSession, _state.Ledger, worldRep: v));
+
+        var syncRepBtn = new Button
+        {
+            Content = Loc.T($"Sync Rep to CA (~{repStars:0.0}★)", $"Khớp Danh tiếng theo CA (~{repStars:0.0}★)"),
+            Classes = { "chip" },
+            Height = 26,
+            IsEnabled = repWritable,
+        };
+        syncRepBtn.Click += (_, _) =>
+        {
+            if (GuardDisconnectedLive()) return;
+            short h = (short)Math.Clamp(_player.Ca * 46, 1500, 9500);
+            short c = (short)Math.Clamp(_player.Ca * 44, 1400, 9300);
+            short w = (short)Math.Clamp(_player.Ca * 38, 1000, 9000);
+            if (h == _player.HomeRep && c == _player.CurrentRep && w == _player.WorldRep) return;
+            bool ok = AttributeStudioEngine.WriteReputation(_player, _state.LiveSession, _state.Ledger, h, c, w);
+            if (!ok && _state.LiveSession is not null) { WarnLiveWriteFailed(); return; }
+            _state.NotifyLedgerMutated();
+            _state.NotifyToast(Loc.T($"Reputation synced to CA ({h}/{c}/{w}).", $"Đã khớp Danh tiếng FM27 theo CA ({h}/{c}/{w})."));
             BuildUi();
         };
 
@@ -3275,6 +3556,19 @@ public sealed class PlayerProfileEditorView : UserControl
                     },
                 },
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { bioQuickFitBtn, bioMaxMoraleBtn, bioHalvePriceBtn } },
+                OriginTheme.SectionDivider(),
+                new WrapPanel
+                {
+                    ItemSpacing = 10,
+                    LineSpacing = 8,
+                    Children =
+                    {
+                        LabeledBox(Loc.T("Home Rep (0–10000)", "Danh tiếng trong nước"), homeRepNud),
+                        LabeledBox(Loc.T("Current Rep", "Danh tiếng hiện tại"), curRepNud),
+                        LabeledBox(Loc.T("World Rep", "Danh tiếng thế giới"), worldRepNud),
+                    },
+                },
+                syncRepBtn,
             },
         };
 
@@ -3407,6 +3701,7 @@ public sealed class PlayerProfileEditorView : UserControl
 
         applyPresetBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             if (presetCombo.SelectedItem is not PersonalityPreset pr) return;
             _state.Ledger.BeginBatch();
             try
@@ -3566,7 +3861,9 @@ public sealed class PlayerProfileEditorView : UserControl
         var quickBoostAllBtn = new Button { Content = Loc.T("+2 All Attributes", "+2 Toàn bộ chỉ số"), Classes = { "chip" }, Height = 26 };
         quickBoostAllBtn.Click += (_, _) =>
         {
-            MassEditEngine.ApplyBatch([_player], MassEditActionKind.BoostAllAttributes, 2, _state.LiveSession?.Abi, _state.Ledger);
+            if (GuardDisconnectedLive()) return;
+            int count = MassEditEngine.ApplyBatch([_player], MassEditActionKind.BoostAllAttributes, 2, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
+            if (count == 0) { WarnLiveWriteFailed(); return; }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Boosted all attributes by +2.", "Đã tăng +2 toàn bộ chỉ số."));
@@ -3575,13 +3872,20 @@ public sealed class PlayerProfileEditorView : UserControl
         var quickMentalBtn = new Button { Content = Loc.T("Peak Mentals (18+)", "Tinh thần 18+"), Classes = { "chip" }, Height = 26 };
         quickMentalBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
+            var targets = EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Mental && _player.GetAttr(x) < 18).ToArray();
+            int written = 0;
             _state.Ledger.BeginBatch();
             try
             {
-                foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Mental))
-                    AttributeStudioEngine.WriteAttr(_player, a, (byte)Math.Max(18, _player.GetAttr(a)), _state.LiveSession, _state.Ledger);
+                foreach (Attr a in targets)
+                {
+                    if (AttributeStudioEngine.WriteAttr(_player, a, 18, _state.LiveSession, _state.Ledger))
+                        written++;
+                }
             }
             finally { _state.Ledger.EndBatch(); }
+            if (targets.Length > 0 && written == 0 && _state.LiveSession is not null) { WarnLiveWriteFailed(); return; }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Mental attributes boosted to 18+.", "Đã nâng các chỉ số Tinh thần lên 18+."));
@@ -3590,13 +3894,20 @@ public sealed class PlayerProfileEditorView : UserControl
         var quickPhysicalBtn = new Button { Content = Loc.T("Peak Physicals (18+)", "Thể chất 18+"), Classes = { "chip" }, Height = 26 };
         quickPhysicalBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
+            var targets = EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Physical && _player.GetAttr(x) < 18).ToArray();
+            int written = 0;
             _state.Ledger.BeginBatch();
             try
             {
-                foreach (Attr a in EnumCatalog.StandardPlayerAttrs.Where(x => EnumCatalog.CategoryOf(x) == AttrCategory.Physical))
-                    AttributeStudioEngine.WriteAttr(_player, a, (byte)Math.Max(18, _player.GetAttr(a)), _state.LiveSession, _state.Ledger);
+                foreach (Attr a in targets)
+                {
+                    if (AttributeStudioEngine.WriteAttr(_player, a, 18, _state.LiveSession, _state.Ledger))
+                        written++;
+                }
             }
             finally { _state.Ledger.EndBatch(); }
+            if (targets.Length > 0 && written == 0 && _state.LiveSession is not null) { WarnLiveWriteFailed(); return; }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T("Physical attributes boosted to 18+.", "Đã nâng các chỉ số Thể chất lên 18+."));
@@ -3612,10 +3923,16 @@ public sealed class PlayerProfileEditorView : UserControl
         };
         focusRoleBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             var res = AttributeStudioEngine.RebalanceForRole(_player, focusRole, _state.LiveSession, _state.Ledger);
+            if (res.AttrsRaised == 0 && res.AttrsLowered == 0 && res.PointsShifted > 0 && _state.LiveSession is not null)
+            {
+                WarnLiveWriteFailed();
+                return;
+            }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
-            string msg = res.PointsShifted > 0
+            string msg = (res.AttrsRaised > 0 || res.AttrsLowered > 0)
                 ? Loc.T(
                     $"Shifted {res.PointsShifted} pts into {focusRole.ShortLabel} (Rec CA {res.RecommendedCaBefore}→{res.RecommendedCaAfter}).",
                     $"Đã dồn {res.PointsShifted} điểm vào {focusRole.ShortLabel} (CA gợi ý {res.RecommendedCaBefore}→{res.RecommendedCaAfter}).")
@@ -3650,13 +3967,13 @@ public sealed class PlayerProfileEditorView : UserControl
         var traitsTab = new TabItem { Content = new ScrollViewer { Margin = new Thickness(0, 8, 0, 0), Content = OriginTheme.Card(Loc.T("Toggle Player Traits", "Bật/tắt Traits sở hữu"), traitsTabBody, traitCountBadge) } };
         var notesTab = new TabItem
         {
-            Header = Loc.T("Scouting Notes", "Ghi chú"),
+            Header = Loc.T("Bio & Notes", "Tiểu sử & Ghi chú"),
             Content = new StackPanel
             {
                 Margin = new Thickness(0, 8, 0, 0),
                 Children =
                 {
-                    OriginTheme.Card(Loc.T("Scouting Dossier & Verdict Tags", "Ghi chú tuyển trạch & Thẻ đánh giá nhanh"), new StackPanel
+                    OriginTheme.Card(Loc.T("Origin Biography, Mentors & Scouting Notes", "Tiểu sử, Hình mẫu liên quan & Ghi chú tuyển trạch"), new StackPanel
                     {
                         Spacing = 10,
                         Children = { notesTagBar, notesBox, notesStatus },
@@ -3676,11 +3993,15 @@ public sealed class PlayerProfileEditorView : UserControl
         };
         syncRecCaBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedLive()) return;
             short targetCa = (short)AttributeStudioEngine.EstimateRecommendedCa(_player);
             short targetPa = Math.Max(_player.Pa, targetCa);
+            if (targetCa == _player.Ca && targetPa == _player.Pa) return;
+            bool ok;
             _state.Ledger.BeginBatch();
-            try { AttributeStudioEngine.WriteAbilities(_player, targetCa, targetPa, _state.LiveSession, _state.Ledger); }
+            try { ok = AttributeStudioEngine.WriteAbilities(_player, targetCa, targetPa, _state.LiveSession, _state.Ledger); }
             finally { _state.Ledger.EndBatch(); }
+            if (!ok && _state.LiveSession is not null) { WarnLiveWriteFailed(); return; }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
             _state.NotifyToast(Loc.T($"Synced CA to {targetCa} (PA {targetPa}).", $"Đã khớp CA = {targetCa} (PA {targetPa})."));
@@ -3741,8 +4062,9 @@ public sealed class PlayerProfileEditorView : UserControl
         tabs.Items.Add(traitsTab);
         tabs.Items.Add(notesTab);
         tabs.SelectedIndex = Math.Clamp(_selectedTabIndex, 0, tabs.Items.Count - 1);
-        tabs.SelectionChanged += (_, _) =>
+        tabs.SelectionChanged += (_, e) =>
         {
+            if (!ReferenceEquals(e.Source, tabs)) return;
             if (tabs.SelectedIndex >= 0) _selectedTabIndex = tabs.SelectedIndex;
             if (tabs.SelectedIndex == 3 && !_rebuilding)
                 _syncAndRefreshTraits?.Invoke();
@@ -3819,7 +4141,12 @@ public sealed class PlayerProfileEditorView : UserControl
         heroGrid.Children.Add(heroMiddle);
 
         var cloneDnaBtn = new Button { Content = Loc.T("Clone DNA…", "Chép DNA…"), Height = 30 };
-        cloneDnaBtn.Click += async (_, _) => await OpenCloneDnaDialogAsync();
+        cloneDnaBtn.Click += async (_, _) =>
+        {
+            if (GuardDisconnectedLive()) return;
+            try { await OpenCloneDnaDialogAsync(); }
+            catch (Exception ex) { _state.NotifyToast(Loc.T($"Clone DNA dialog error: {ex.Message}", $"Lỗi chép DNA: {ex.Message}"), isWarning: true); }
+        };
 
         var pinCompareBtn = new Button { Content = Loc.T("Pin A/B", "Ghim A/B"), Height = 30 };
         pinCompareBtn.Click += (_, _) =>
@@ -3873,7 +4200,11 @@ public sealed class PlayerProfileEditorView : UserControl
             .OrderByDescending(p => p.Ca)
             .Take(25)
             .ToArray();
-        if (rivals.Length == 0) return;
+        if (rivals.Length == 0)
+        {
+            _state.NotifyToast(Loc.T("No suitable positional rival found in database.", "Không tìm thấy cầu thủ cùng vị trí phù hợp để so sánh."), isWarning: true);
+            return;
+        }
 
         var list = new ListBox { ItemsSource = rivals, MaxHeight = 320, SelectedIndex = 0 };
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlayerEntity>((p, _) =>
@@ -3988,7 +4319,8 @@ public sealed class PlayerProfileEditorView : UserControl
         RefreshPreview();
 
         var cancelBtn = new Button { Content = Loc.T("Cancel", "Hủy"), Height = 30 };
-        var applyBtn = new Button { Content = Loc.T("Clone DNA", "Áp dụng Chép DNA"), Classes = { "accent" }, Height = 30 };
+        var applyBtn = new Button { Content = Loc.T("Clone DNA", "Áp dụng Chép DNA"), Classes = { "accent" }, Height = 30, IsEnabled = list.SelectedItem is PlayerEntity };
+        list.SelectionChanged += (_, _) => applyBtn.IsEnabled = list.SelectedItem is PlayerEntity;
         var dlg = new Window
         {
             Title = Loc.T($"Surgical DNA Clone -> {_player.DisplayName}", $"Chép DNA chọn lọc -> {_player.DisplayName}"),
@@ -4022,6 +4354,11 @@ public sealed class PlayerProfileEditorView : UserControl
         cancelBtn.Click += (_, _) => dlg.Close();
         applyBtn.Click += (_, _) =>
         {
+            if (_state.IsDisconnectedLiveWorld)
+            {
+                _state.NotifyToast(Loc.T("FM27 disconnected — reconnect before editing.", "Đã mất kết nối FM27 — kết nối lại trước khi sửa."), isWarning: true);
+                return;
+            }
             if (list.SelectedItem is not PlayerEntity src) return;
             var opts = new CloneDnaOptions(
                 RoleKeyAttrsScaledToPa: chkRole.IsChecked == true,

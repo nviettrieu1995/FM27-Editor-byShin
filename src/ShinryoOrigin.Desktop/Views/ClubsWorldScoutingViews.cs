@@ -30,6 +30,9 @@ public sealed class ClubsAndWorldView : UserControl
     int _clubGenderFilter; // 0 = All, 1 = Men, 2 = Women
     int _compGenderFilter; // 0 = All, 1 = Men, 2 = Women
     bool _rebuildingClub;
+    bool _suppressSelfLedgerRefresh;
+    int? _pendingJumpClubId;
+    string? _pendingJumpSearchText;
 
     public ClubsAndWorldView(
         WorkspaceState state,
@@ -49,6 +52,7 @@ public sealed class ClubsAndWorldView : UserControl
 
     public void RefreshActiveView()
     {
+        if (_suppressSelfLedgerRefresh) return;
         if (_clubsList.SelectedItem is ClubEntity club)
             ShowClub(club);
         _refreshNationView?.Invoke();
@@ -88,7 +92,15 @@ public sealed class ClubsAndWorldView : UserControl
         });
         _clubsList.SelectionChanged += (_, _) =>
         {
-            if (_clubsList.SelectedItem is ClubEntity club) ShowClub(club);
+            if (_clubsList.SelectedItem is ClubEntity club)
+            {
+                if (_pendingJumpClubId != club.Id)
+                {
+                    _pendingJumpClubId = null;
+                    _pendingJumpSearchText = null;
+                }
+                ShowClub(club);
+            }
         };
 
         var clubGenderWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -169,13 +181,14 @@ public sealed class ClubsAndWorldView : UserControl
                 return;
             }
 
-            var clubObj = _state.World.Clubs.FirstOrDefault(c => string.Equals(c.Name, s.ClubName, StringComparison.OrdinalIgnoreCase));
-            string clubShort = clubObj?.ShortName is { Length: > 0 } sn ? sn : (s.ClubName.Length >= 3 ? s.ClubName[..3].ToUpperInvariant() : s.ClubName.ToUpperInvariant());
+            string safeClubName = s.ClubName ?? "";
+            var clubObj = _state.World.Clubs.FirstOrDefault(c => string.Equals(c.Name, safeClubName, StringComparison.OrdinalIgnoreCase));
+            string clubShort = clubObj?.ShortName is { Length: > 0 } sn ? sn : (safeClubName.Length >= 3 ? safeClubName[..3].ToUpperInvariant() : safeClubName.ToUpperInvariant());
             IBrush staffAccent = OriginTheme.ScoreBrush(s.Ca / 2.0);
             staffSpotlightHost.BorderBrush = new SolidColorBrush(((SolidColorBrush)staffAccent).Color, 0.55);
 
             var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
-            head.Children.Add(new PlayerPortraitControl(s.Id, s.DisplayName, s.ClubName, "MGR", staffAccent, 64, showPositionBadge: false));
+            head.Children.Add(new PlayerPortraitControl(s.Id, s.DisplayName, safeClubName, "MGR", staffAccent, 64, showPositionBadge: false));
             var meta = new StackPanel
             {
                 Spacing = 4,
@@ -189,8 +202,8 @@ public sealed class ClubsAndWorldView : UserControl
                         Spacing = 5,
                         Children =
                         {
-                            new ClubCrestControl(clubObj?.Id ?? 0, s.ClubName, clubShort, 17),
-                            new TextBlock { Text = $"{s.RoleTitle} · {s.ClubName}", FontSize = 11.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
+                            new ClubCrestControl(clubObj?.Id ?? 0, safeClubName, clubShort, 17),
+                            new TextBlock { Text = $"{s.RoleTitle} · {safeClubName}", FontSize = 11.5, Foreground = OriginTheme.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
                         },
                     },
                     new WrapPanel
@@ -241,12 +254,23 @@ public sealed class ClubsAndWorldView : UserControl
                 ClubEntity targetJumpClub = clubObj;
                 jumpBtn.Click += (_, _) =>
                 {
+                    _pendingJumpClubId = targetJumpClub.Id;
+                    _pendingJumpSearchText = null;
+                    if (_clubGenderFilter != 0)
+                    {
+                        _clubGenderFilter = 0;
+                        RebuildClubGenderChips();
+                        ApplyClubFilter();
+                    }
                     if (_clubsList.ItemsSource is IEnumerable<ClubEntity> curList && curList.Any(c => c.Id == targetJumpClub.Id))
                     {
                         _clubsList.SelectedItem = targetJumpClub;
+                        _pendingJumpClubId = null;
+                        _pendingJumpSearchText = null;
                     }
                     else
                     {
+                        _pendingJumpSearchText = targetJumpClub.Name;
                         _clubSearchBox.Text = targetJumpClub.Name;
                         ApplyClubFilter();
                         if (_clubsList.ItemsSource is IEnumerable<ClubEntity> afterList && afterList.Any(c => c.Id == targetJumpClub.Id))
@@ -281,9 +305,9 @@ public sealed class ClubsAndWorldView : UserControl
                 .Where(s => string.IsNullOrEmpty(q)
                          || s.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
                          || s.RoleTitle.Contains(q, StringComparison.OrdinalIgnoreCase)
-                         || s.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                         || (s.ClubName ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
                 .Take(300)
-                .Select(s => new StaffRowVm(s, s.DisplayName, s.RoleTitle, s.ClubName, s.Ca, s.Pa, s.PreferredFormation))
+                .Select(s => new StaffRowVm(s, s.DisplayName, s.RoleTitle, s.ClubName ?? "", s.Ca, s.Pa, s.PreferredFormation))
                 .ToArray();
             staffGrid.ItemsSource = rows;
             staffGrid.IsVisible = rows.Length > 0;
@@ -491,15 +515,29 @@ public sealed class ClubsAndWorldView : UserControl
             };
             applyYouthBtn.Click += (_, _) =>
             {
+                if (_state.IsDisconnectedLiveWorld)
+                {
+                    string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+                    _state.NotifyToast(Loc.T(
+                        $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
+                        $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
+                    return;
+                }
                 if (youthNud.Value is not decimal d) return;
                 short targetYr = (short)Math.Clamp((int)d, 1, 200);
                 short oldYr = n.YouthRating;
                 if (targetYr == oldYr) return;
                 if (_state.LiveSession is { } sess)
                 {
-                    sess.WriteNationYouthRating(n, _state.Ledger, targetYr);
+                    if (!sess.WriteNationYouthRating(n, _state.Ledger, targetYr))
+                    {
+                        _state.NotifyToast(Loc.T(
+                            "Nation Youth Rating cannot be written to FM27 RAM.",
+                            "Chỉ số đào tạo trẻ quốc gia này chưa hỗ trợ ghi RAM."), isWarning: true);
+                        return;
+                    }
                 }
-                else
+                else if (_state.CanEditSandbox)
                 {
                     n.YouthRating = targetYr;
                     _state.Ledger.Record(
@@ -511,6 +549,13 @@ public sealed class ClubsAndWorldView : UserControl
                         onRedo: () => n.YouthRating = targetYr,
                         isRamBacked: false);
                 }
+                else
+                {
+                    return;
+                }
+                _suppressSelfLedgerRefresh = true;
+                try { _state.NotifyLedgerMutated(); }
+                finally { _suppressSelfLedgerRefresh = false; }
                 _refreshNationView?.Invoke();
                 _state.NotifyToast(Loc.T($"Updated {n.Name} Youth Rating to {targetYr}.", $"Đã chỉnh Youth Rating {n.Name} thành {targetYr}."));
             };
@@ -682,27 +727,35 @@ public sealed class ClubsAndWorldView : UserControl
 
         Control WrapDirectoryTab(TextBox search, Border countPill, WrapPanel top3Strip, DataGrid grid, Control? extraFilter = null)
         {
-            var stack = new StackPanel
+            var topBar = new Grid
             {
-                Spacing = 8,
+                ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
+                ColumnSpacing = 10,
                 Children =
                 {
-                    new Grid
-                    {
-                        ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
-                        ColumnSpacing = 10,
-                        Children =
-                        {
-                            search,
-                            SetCol(countPill, 1),
-                            SetCol(new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { top3Strip } }, 2),
-                        },
-                    },
+                    search,
+                    SetCol(countPill, 1),
+                    SetCol(new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { top3Strip } }, 2),
                 },
             };
-            if (extraFilter is not null) stack.Children.Add(extraFilter);
-            stack.Children.Add(grid);
-            return stack;
+            var container = new Grid
+            {
+                RowDefinitions = extraFilter is not null ? new RowDefinitions("Auto,Auto,*") : new RowDefinitions("Auto,*"),
+                RowSpacing = 8,
+            };
+            container.Children.Add(topBar);
+            if (extraFilter is not null)
+            {
+                Grid.SetRow(extraFilter, 1);
+                container.Children.Add(extraFilter);
+                Grid.SetRow(grid, 2);
+            }
+            else
+            {
+                Grid.SetRow(grid, 1);
+            }
+            container.Children.Add(grid);
+            return container;
         }
 
         var natSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,312"), ColumnSpacing = 12 };
@@ -717,16 +770,16 @@ public sealed class ClubsAndWorldView : UserControl
         tabs.Items.Add(new TabItem { Header = Loc.T("Stadiums", "Sân vận động"), Content = OriginTheme.Card(Loc.T("Stadiums", "Hệ thống sân vận động"), WrapDirectoryTab(stadSearch, stadCountPill, stadTop3, stadGrid)) });
         tabs.SelectedIndex = 0;
 
-        Content = new StackPanel
+        var rootGrid = new Grid
         {
             Margin = OriginTheme.PageMargin,
-            Spacing = 14,
-            Children =
-            {
-                OriginTheme.PageHeader(Loc.T("Clubs, Staff & World Directory", "CLB, Ban huấn luyện & Dữ liệu thế giới")),
-                tabs,
-            },
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 14,
         };
+        rootGrid.Children.Add(OriginTheme.PageHeader(Loc.T("Clubs, Staff & World Directory", "CLB, Ban huấn luyện & Dữ liệu thế giới")));
+        Grid.SetRow(tabs, 1);
+        rootGrid.Children.Add(tabs);
+        Content = rootGrid;
     }
 
     public void RefreshAll() => ApplyClubFilter();
@@ -744,7 +797,13 @@ public sealed class ClubsAndWorldView : UserControl
             .Take(250)
             .ToArray();
         _clubsList.ItemsSource = clubs;
-        _clubsList.SelectedItem = clubs.FirstOrDefault(c => c.Id == _state.SelectedClubId) ?? clubs.FirstOrDefault();
+        if (_pendingJumpSearchText is not null && !string.Equals(q, _pendingJumpSearchText, StringComparison.OrdinalIgnoreCase))
+        {
+            _pendingJumpClubId = null;
+            _pendingJumpSearchText = null;
+        }
+        int preferredId = _pendingJumpClubId ?? _state.SelectedClubId;
+        _clubsList.SelectedItem = clubs.FirstOrDefault(c => c.Id == preferredId) ?? clubs.FirstOrDefault();
         if (clubs.Length == 0)
         {
             string msg = _state.World.Clubs.Count == 0
@@ -797,12 +856,19 @@ public sealed class ClubsAndWorldView : UserControl
             return true;
         }
 
+        void NotifyLedgerMutatedSilently()
+        {
+            _suppressSelfLedgerRefresh = true;
+            try { _state.NotifyLedgerMutated(); }
+            finally { _suppressSelfLedgerRefresh = false; }
+        }
+
         // Helper builders wired cleanly to live RAM & Sandbox TransactionLedger
-        void WriteFin(
+        bool WriteFin(
             long? bal = null, long? tb = null, long? stb = null,
             long? wb = null, byte? pct = null, float? mt = null, float? st = null)
         {
-            if (GuardDisconnectedClub()) return;
+            if (GuardDisconnectedClub()) return false;
             if (_state.LiveSession is { } sess)
             {
                 if (!sess.WriteClubFinances(club, _state.Ledger, bal, tb, stb, wb, pct, mt, st))
@@ -810,10 +876,12 @@ public sealed class ClubsAndWorldView : UserControl
                     _state.NotifyToast(Loc.T(
                         "Finance field cannot be written to FM27 RAM for this club.",
                         "Mục tài chính này chưa hỗ trợ ghi RAM cho CLB này."), isWarning: true);
+                    return false;
                 }
-                return;
+                NotifyLedgerMutatedSilently();
+                return true;
             }
-            if (!_state.CanEditSandbox) return;
+            if (!_state.CanEditSandbox) return false;
             _state.Ledger.BeginBatch();
             try
             {
@@ -882,15 +950,17 @@ public sealed class ClubsAndWorldView : UserControl
             {
                 _state.Ledger.EndBatch();
             }
+            NotifyLedgerMutatedSilently();
+            return true;
         }
 
-        void WriteFac(
+        bool WriteFac(
             short? rep = null, byte? morale = null,
             byte? trn = null, byte? yth = null, byte? jCoach = null,
             byte? yRec = null, byte? corp = null, byte? yImp = null,
             short? yr = null, int? att = null, int? holders = null, int? cap = null)
         {
-            if (GuardDisconnectedClub()) return;
+            if (GuardDisconnectedClub()) return false;
             if (_state.LiveSession is { } sess)
             {
                 if (!sess.WriteClubFacilitiesAndProfile(
@@ -899,10 +969,12 @@ public sealed class ClubsAndWorldView : UserControl
                     _state.NotifyToast(Loc.T(
                         "Club profile/facility field has no writable RAM address.",
                         "Mục cơ sở vật chất / hồ sơ CLB này chưa có địa chỉ RAM để ghi."), isWarning: true);
+                    return false;
                 }
-                return;
+                NotifyLedgerMutatedSilently();
+                return true;
             }
-            if (!_state.CanEditSandbox) return;
+            if (!_state.CanEditSandbox) return false;
             _state.Ledger.BeginBatch();
             try
             {
@@ -963,6 +1035,8 @@ public sealed class ClubsAndWorldView : UserControl
             {
                 _state.Ledger.EndBatch();
             }
+            NotifyLedgerMutatedSilently();
+            return true;
         }
 
         // KPI live hosts
@@ -1029,7 +1103,7 @@ public sealed class ClubsAndWorldView : UserControl
         var maxFacBtn = new Button { Content = Loc.T("Max Facilities (20)", "Tối đa cơ sở (20)"), Height = 29, Classes = { "accent" } };
         maxFacBtn.Click += (_, _) =>
         {
-            WriteFac(trn: 20, yth: 20, jCoach: 20, yRec: 20, corp: 20, yImp: 20);
+            if (!WriteFac(trn: 20, yth: 20, jCoach: 20, yRec: 20, corp: 20, yImp: 20)) return;
             _state.NotifyToast(Loc.T($"Maximized all facilities (20/20) for {club.Name}.", $"Đã nâng tối đa toàn bộ cơ sở vật chất (20/20) cho {club.Name}."));
             ShowClub(club);
         };
@@ -1039,16 +1113,16 @@ public sealed class ClubsAndWorldView : UserControl
         {
             if (club.HasFullFinances)
             {
-                WriteFin(
+                if (!WriteFin(
                     bal: Math.Max(club.BalanceEur, 0) + 100_000_000L,
                     tb: club.TransferBudgetEur + 100_000_000L,
                     stb: Math.Max(club.SeasonTransferBudgetEur, club.TransferBudgetEur) + 100_000_000L,
-                    pct: 100);
+                    pct: 100)) return;
                 _state.NotifyToast(Loc.T($"Added +€100M to {club.Name} balance & budget.", $"Đã bơm +€100M vào quỹ và ngân sách CN cho {club.Name}."));
             }
             else
             {
-                WriteFin(bal: Math.Max(club.BalanceEur, 0) + 100_000_000L);
+                if (!WriteFin(bal: Math.Max(club.BalanceEur, 0) + 100_000_000L)) return;
                 _state.NotifyToast(Loc.T($"Added +€100M to {club.Name} balance (balance-only club).", $"Đã cộng +€100M vào Số dư của {club.Name} (CLB này dùng CLUB_FINANCE_BASE)."));
             }
             ShowClub(club);
@@ -1056,11 +1130,16 @@ public sealed class ClubsAndWorldView : UserControl
 
         void HealWholeSquad()
         {
-            MassEditEngine.ApplyBatch(squad, MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger);
+            if (GuardDisconnectedClub()) return;
+            int count = MassEditEngine.ApplyBatch(squad, MassEditActionKind.HealAndPeakCondition, 0, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
-            _state.NotifyToast(Loc.T($"Restored 100% fitness for {squad.Count} players.", $"Đã hồi phục 100% thể lực cho {squad.Count} cầu thủ."));
-            ShowClub(club);
+            _state.NotifyToast(
+                count > 0
+                    ? Loc.T($"Restored 100% fitness for {count} players.", $"Đã hồi phục 100% thể lực cho {count} cầu thủ.")
+                    : Loc.T("No valid RAM-backed players modified.", "Không có cầu thủ nào có địa chỉ RAM hợp lệ để sửa."),
+                isWarning: count == 0);
+            if (count > 0) ShowClub(club);
         }
 
         var healHeroBtn = new Button { Content = Loc.T("Heal Whole Squad", "Hồi 100% cả đội"), Height = 29, Classes = { "chip" } };
@@ -1120,11 +1199,12 @@ public sealed class ClubsAndWorldView : UserControl
         Grid.SetColumn(kpiFacHost, 3); kpiRow.Children.Add(kpiFacHost);
 
         // --- TAB 1: FINANCES & TICKETS ---
-        NumericUpDown MoneyNud(long initVal, long min, long max, long inc, Action<long> commit)
+        NumericUpDown MoneyNud(long initVal, long min, long max, long inc, Func<long, bool> commit)
         {
+            long acceptedVal = Math.Clamp(initVal, min, max);
             var n = new NumericUpDown
             {
-                Minimum = min, Maximum = max, Increment = inc, Value = Math.Clamp(initVal, min, max),
+                Minimum = min, Maximum = max, Increment = inc, Value = acceptedVal,
                 FormatString = "N0", HorizontalAlignment = HorizontalAlignment.Stretch, Height = 32, ShowButtonSpinner = false,
             };
             n.ValueChanged += (_, _) =>
@@ -1132,7 +1212,13 @@ public sealed class ClubsAndWorldView : UserControl
                 if (_rebuildingClub || !n.IsAttachedToVisualTree()) return;
                 if (n.Value is decimal d)
                 {
-                    commit((long)d);
+                    long nextVal = (long)d;
+                    if (!commit(nextVal))
+                    {
+                        _rebuildingClub = true; n.Value = acceptedVal; _rebuildingClub = false;
+                        return;
+                    }
+                    acceptedVal = nextVal;
                     RefreshClubIndicators();
                 }
             };
@@ -1243,17 +1329,27 @@ public sealed class ClubsAndWorldView : UserControl
         ]);
 
         // Right Card: Tickets, Attendance & Stadium
-        NumericUpDown FloatNud(float initVal, float max, Action<float> commit)
+        NumericUpDown FloatNud(float initVal, float max, Func<float, bool> commit)
         {
+            decimal acceptedVal = (decimal)Math.Clamp(initVal, 0, max);
             var n = new NumericUpDown
             {
-                Minimum = 0, Maximum = (decimal)max, Increment = 5, Value = (decimal)Math.Clamp(initVal, 0, max),
+                Minimum = 0, Maximum = (decimal)max, Increment = 5, Value = acceptedVal,
                 FormatString = "0.00", HorizontalAlignment = HorizontalAlignment.Stretch, Height = 32, ShowButtonSpinner = false,
             };
             n.ValueChanged += (_, _) =>
             {
                 if (_rebuildingClub || !n.IsAttachedToVisualTree()) return;
-                if (n.Value is decimal d) { commit((float)d); RefreshClubIndicators(); }
+                if (n.Value is decimal d)
+                {
+                    if (!commit((float)d))
+                    {
+                        _rebuildingClub = true; n.Value = acceptedVal; _rebuildingClub = false;
+                        return;
+                    }
+                    acceptedVal = d;
+                    RefreshClubIndicators();
+                }
             };
             return n;
         }
@@ -1284,13 +1380,13 @@ public sealed class ClubsAndWorldView : UserControl
         Grid.SetRow(cStadCap, 2); Grid.SetColumnSpan(cStadCap, 2); ticketGrid.Children.Add(cStadCap);
 
         var expandStadBtn = new Button { Content = Loc.T("+10,000 Capacity", "+10,000 chỗ SVĐ"), Classes = { "chip" }, Height = 26 };
-        expandStadBtn.Click += (_, _) => { WriteFac(cap: Math.Min(250_000, Math.Max(club.StadiumCapacity, 1000) + 10_000)); ShowClub(club); };
+        expandStadBtn.Click += (_, _) => { if (WriteFac(cap: Math.Min(250_000, Math.Max(club.StadiumCapacity, 1000) + 10_000))) ShowClub(club); };
         var fillOutBtn = new Button { Content = Loc.T("Sell Out Attendance", "Khán giả kín sân 98%"), Classes = { "chip" }, Height = 26 };
         fillOutBtn.Click += (_, _) =>
         {
             int targetAtt = club.StadiumCapacity > 0 ? (int)(club.StadiumCapacity * 0.98) : 65000;
-            WriteFac(att: targetAtt, holders: (int)(targetAtt * 0.72));
-            ShowClub(club);
+            if (WriteFac(att: targetAtt, holders: (int)(targetAtt * 0.72)))
+                ShowClub(club);
         };
 
         var finRightBody = new StackPanel
@@ -1314,7 +1410,7 @@ public sealed class ClubsAndWorldView : UserControl
         OriginTheme.WireSoftFocusColumns(finLeftCard, finRightCard);
 
         // --- TAB 2: FACILITIES (1-20), REPUTATION & PROFILE ---
-        Control BuildFacilityRow(string title, byte initVal, int rowIdx, Action<byte> commit)
+        Control BuildFacilityRow(string title, byte initVal, int rowIdx, Func<byte, bool> commit)
         {
             int latestVal = Math.Clamp((int)initVal, 1, 20);
             var st = OriginTheme.AttrStyle(latestVal, false);
@@ -1336,6 +1432,17 @@ public sealed class ClubsAndWorldView : UserControl
             void CommitVal(byte v)
             {
                 byte clamped = Math.Clamp(v, (byte)1, (byte)20);
+                if (!commit(clamped))
+                {
+                    numBox.Text = latestVal.ToString();
+                    var revSt = OriginTheme.AttrStyle(latestVal, false);
+                    numBox.Foreground = revSt.Text;
+                    numBox.FontWeight = revSt.Weight;
+                    numBadge.Background = revSt.Fill;
+                    numBadge.BorderBrush = revSt.Border;
+                    barHost.Content = new MetricBar(latestVal, 20, revSt.Text) { Width = 44, Height = 4 };
+                    return;
+                }
                 latestVal = clamped;
                 var nextSt = OriginTheme.AttrStyle(clamped, false);
                 numBox.Text = clamped.ToString();
@@ -1344,7 +1451,6 @@ public sealed class ClubsAndWorldView : UserControl
                 numBadge.Background = nextSt.Fill;
                 numBadge.BorderBrush = nextSt.Border;
                 barHost.Content = new MetricBar(clamped, 20, nextSt.Text) { Width = 44, Height = 4 };
-                commit(clamped);
                 RefreshClubIndicators();
             }
 
@@ -1413,9 +1519,9 @@ public sealed class ClubsAndWorldView : UserControl
         };
 
         var maxAllFacBtn = new Button { Content = Loc.T("Maximize All Facilities (20/20)", "Tối đa toàn bộ cơ sở (20/20)"), Classes = { "accent" }, Height = 28 };
-        maxAllFacBtn.Click += (_, _) => { WriteFac(trn: 20, yth: 20, jCoach: 20, yRec: 20, corp: 20, yImp: 20); ShowClub(club); };
+        maxAllFacBtn.Click += (_, _) => { if (WriteFac(trn: 20, yth: 20, jCoach: 20, yRec: 20, corp: 20, yImp: 20)) ShowClub(club); };
         var maxAcademyBtn = new Button { Content = Loc.T("Max Academy Setup (20/20)", "Tối đa Học viện trẻ (20/20)"), Classes = { "chip" }, Height = 28 };
-        maxAcademyBtn.Click += (_, _) => { WriteFac(yth: 20, jCoach: 20, yRec: 20, yImp: 20); ShowClub(club); };
+        maxAcademyBtn.Click += (_, _) => { if (WriteFac(yth: 20, jCoach: 20, yRec: 20, yImp: 20)) ShowClub(club); };
 
         var facLeftCard = OriginTheme.Card(Loc.T("Facilities & Academy (1–20)", "Cơ sở vật chất & Học viện (1–20)"), new StackPanel
         {
@@ -1437,17 +1543,17 @@ public sealed class ClubsAndWorldView : UserControl
         }
         RefreshRepMoraleBars();
 
-        var repNud = MoneyNud(club.Reputation, 1, 10000, 250, v => { WriteFac(rep: (short)v); RefreshRepMoraleBars(); });
-        var clubMoraleNud = MoneyNud(club.Morale, 1, 20, 1, v => { WriteFac(morale: (byte)v); RefreshRepMoraleBars(); });
+        var repNud = MoneyNud(club.Reputation, 1, 10000, 250, v => { if (!WriteFac(rep: (short)v)) return false; RefreshRepMoraleBars(); return true; });
+        var clubMoraleNud = MoneyNud(club.Morale, 1, 20, 1, v => { if (!WriteFac(morale: (byte)v)) return false; RefreshRepMoraleBars(); return true; });
         var yearFoundedNud = MoneyNud(club.YearFounded, 1840, 2035, 1, v => WriteFac(yr: (short)v));
         yearFoundedNud.FormatString = "0";
 
         var rep9500Btn = new Button { Content = Loc.T("Elite Rep (9,500)", "Danh tiếng 9,500"), Classes = { "chip" }, Height = 26 };
-        rep9500Btn.Click += (_, _) => { WriteFac(rep: 9500); ShowClub(club); };
+        rep9500Btn.Click += (_, _) => { if (WriteFac(rep: 9500)) ShowClub(club); };
         var repMaxBtn = new Button { Content = Loc.T("Max Rep (10,000)", "Danh tiếng 10,000"), Classes = { "chip" }, Height = 26 };
-        repMaxBtn.Click += (_, _) => { WriteFac(rep: 10000); ShowClub(club); };
+        repMaxBtn.Click += (_, _) => { if (WriteFac(rep: 10000)) ShowClub(club); };
         var moraleMaxBtn = new Button { Content = Loc.T("Peak Morale (20)", "Tinh thần 20/20"), Classes = { "chip" }, Height = 26 };
-        moraleMaxBtn.Click += (_, _) => { WriteFac(morale: 20); ShowClub(club); };
+        moraleMaxBtn.Click += (_, _) => { if (WriteFac(morale: 20)) ShowClub(club); };
 
         var facRightCard = OriginTheme.Card(Loc.T("Reputation, Morale & Identity", "Danh tiếng, Tinh thần & Bản sắc"), new StackPanel
         {
@@ -1492,11 +1598,16 @@ public sealed class ClubsAndWorldView : UserControl
         var massMaxMoraleSquadBtn = new Button { Content = Loc.T("Max Morale Squad (20)", "Tinh thần 20/20 cả đội"), Classes = { "chip" }, Height = 28 };
         massMaxMoraleSquadBtn.Click += (_, _) =>
         {
-            MassEditEngine.ApplyBatch(squad, MassEditActionKind.MaxMoraleAndFreshness, 0, _state.LiveSession?.Abi, _state.Ledger);
+            if (GuardDisconnectedClub()) return;
+            int count = MassEditEngine.ApplyBatch(squad, MassEditActionKind.MaxMoraleAndFreshness, 0, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
-            _state.NotifyToast(Loc.T($"Maximized morale & freshness for {squad.Count} players.", $"Đã đặt tinh thần 20/20 cho {squad.Count} cầu thủ."));
-            ShowClub(club);
+            _state.NotifyToast(
+                count > 0
+                    ? Loc.T($"Maximized morale & freshness for {count} players.", $"Đã đặt tinh thần 20/20 cho {count} cầu thủ.")
+                    : Loc.T("No valid RAM-backed players modified.", "Không có cầu thủ nào có địa chỉ RAM hợp lệ để sửa."),
+                isWarning: count == 0);
+            if (count > 0) ShowClub(club);
         };
 
         var expiringCount = squad.Count(p => p.ContractExpiry <= _state.World.GameDate.AddMonths(12));
@@ -1509,6 +1620,7 @@ public sealed class ClubsAndWorldView : UserControl
         };
         massExtendExpiringBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedClub()) return;
             int count = 0;
             _state.Ledger.BeginBatch();
             try
@@ -1517,8 +1629,12 @@ public sealed class ClubsAndWorldView : UserControl
                 {
                     var oldExp = p.ContractExpiry;
                     var next = oldExp.AddYears(2);
-                    if (_state.LiveSession is not null) _state.LiveSession.WritePlayerContract(p, _state.Ledger, expiryDate: next);
-                    else
+                    if (_state.LiveSession is not null)
+                    {
+                        if (_state.LiveSession.WritePlayerContract(p, _state.Ledger, expiryDate: next))
+                            count++;
+                    }
+                    else if (_state.CanEditSandbox)
                     {
                         p.ContractExpiry = next;
                         _state.Ledger.Record(
@@ -1529,8 +1645,8 @@ public sealed class ClubsAndWorldView : UserControl
                             onUndo: () => p.ContractExpiry = oldExp,
                             onRedo: () => p.ContractExpiry = next,
                             isRamBacked: false);
+                        count++;
                     }
-                    count++;
                 }
             }
             finally
@@ -1539,19 +1655,28 @@ public sealed class ClubsAndWorldView : UserControl
             }
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
-            _state.NotifyToast(Loc.T($"Extended {count} expiring contracts by +2 years.", $"Đã gia hạn +2 năm cho {count} cầu thủ sắp hết hợp đồng."));
-            ShowClub(club);
+            _state.NotifyToast(
+                count > 0
+                    ? Loc.T($"Extended {count} expiring contracts by +2 years.", $"Đã gia hạn +2 năm cho {count} cầu thủ sắp hết hợp đồng.")
+                    : Loc.T("No contracts could be written to FM27 RAM.", "Không có hợp đồng nào ghi được vào RAM FM27."),
+                isWarning: count == 0);
+            if (count > 0) ShowClub(club);
         };
 
         var massU21CaBtn = new Button { Content = Loc.T("Match CA = PA (U21)", "Đẩy CA = PA lứa U21"), Classes = { "chip" }, Height = 28 };
         massU21CaBtn.Click += (_, _) =>
         {
+            if (GuardDisconnectedClub()) return;
             var u21 = squad.Where(p => p.AgeAt(_state.World.GameDate) <= 21).ToArray();
-            MassEditEngine.ApplyBatch(u21, MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger);
+            int count = MassEditEngine.ApplyBatch(u21, MassEditActionKind.MatchCaToPa, 0, _state.LiveSession?.Abi, _state.Ledger, allowSandboxFallback: _state.CanEditSandbox);
             _state.NotifyTacticsChanged();
             _state.NotifyLedgerMutated();
-            _state.NotifyToast(Loc.T($"Matched CA=PA for {u21.Length} U21 players.", $"Đã đẩy CA = PA cho {u21.Length} cầu thủ U21."));
-            ShowClub(club);
+            _state.NotifyToast(
+                count > 0
+                    ? Loc.T($"Matched CA=PA for {count} U21 players.", $"Đã đẩy CA = PA cho {count} cầu thủ U21.")
+                    : Loc.T("No U21 players eligible or modified.", "Không có cầu thủ U21 nào được cập nhật."),
+                isWarning: count == 0);
+            if (count > 0) ShowClub(club);
         };
 
         var risks = ScoutingAnalytics.AuditClubSquad(squad, _state.World.GameDate);

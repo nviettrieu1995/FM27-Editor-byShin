@@ -1,6 +1,8 @@
 using System.Text;
+using ShinryoOrigin.Analytics.Tactics;
 using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Core.Memory;
+using ShinryoOrigin.Core.Storage;
 
 namespace ShinryoOrigin.Tests;
 
@@ -763,5 +765,208 @@ public class MemoryEngineTests
         Assert.Equal(1, ledger.LastCommittedSandboxCount);
         Assert.Equal(0, ledger.LastFailedCommitCount);
         Assert.Equal((byte)95, ram.ReadByte(writableAddr + 0x10UL));
+    }
+
+    [Fact]
+    public void StrictQaRegression_NullAbiRebindCommittedUndoGuardMassFallbackAndTacticVault()
+    {
+        // 1. FreezeRegistry.RebindToWorld(world, null) handles null ABI cleanly
+        var freezes = new FreezeRegistry();
+        freezes.AddOrReplace(new FreezeEntry(
+            77,
+            "Guard Test",
+            0x5200_004AUL,
+            TransactionLedger.Int16Bytes(10000),
+            "100% Fit",
+            "Condition",
+            true,
+            new MemoryTargetGuard(0x5200_2000UL, 0x0C, 77)));
+        var world = new WorldSnapshot { IsLiveProcess = true };
+        world.Players.Add(new PlayerEntity { Id = 77, Address = 0x5200_0000UL, PersonSubobjectAddress = 0x5200_2000UL });
+        Assert.Equal(1, freezes.RebindToWorld(world, null));
+
+        // 2. TransactionLedger.Undo(null) refuses to pop or revert a committed RAM-backed patch when disconnected
+        const ulong modBase = 0x7FF6_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(modBase, 0x1000, 1);
+        ulong addr = 0x5400_0010UL;
+        ram.AllocateRegion(addr, 32);
+        ram.WriteInt16(addr, 120);
+
+        short caMirror = 120;
+        var ledger = new TransactionLedger();
+        ledger.Record(addr, TransactionLedger.Int16Bytes(120), TransactionLedger.Int16Bytes(190), "CA=190",
+            onUndo: () => caMirror = 120, onRedo: () => caMirror = 190, isRamBacked: true);
+        caMirror = 190;
+        Assert.Equal(1, ledger.CommitAll(ram));
+        Assert.True(ledger.CanUndo);
+
+        Assert.Null(ledger.Undo(null));
+        Assert.True(ledger.CanUndo);
+        Assert.Equal((short)190, caMirror);
+        Assert.Equal((short)190, ram.ReadInt16(addr));
+
+        // 3. MassEditEngine with allowSandboxFallback: false skips non-RAM targets without mutating entity
+        var liveOrUnmapped = new PlayerEntity { Id = 55, Ca = 130, Pa = 180 };
+        var noOpLedger = new TransactionLedger();
+        int modified = MassEditEngine.ApplyBatch([liveOrUnmapped], MassEditActionKind.MatchCaToPa, 0, null, noOpLedger, allowSandboxFallback: false);
+        Assert.Equal(0, modified);
+        Assert.Equal((short)130, liveOrUnmapped.Ca);
+        Assert.Equal(0, noOpLedger.PendingCount);
+
+        // 4. TacticVault persists Mentality, OptimizeRolesPerSlot, and CustomSlotRoleKeys
+        string tmpVault = Path.Combine(Path.GetTempPath(), $"shinryo-tactics-{Guid.NewGuid():N}.json");
+        try
+        {
+            var vault = new TacticVault(tmpVault);
+            vault.SaveTactic(
+                "Shinryo",
+                "High Press 4231",
+                "4-2-3-1",
+                TacticalPresetKind.Gegenpress.ToString(),
+                "QA regression check",
+                null,
+                null,
+                mentality: TeamMentality.Attacking.ToString(),
+                optimizeRolesPerSlot: true,
+                customSlotRoleKeys: new Dictionary<int, string> { [10] = "ST:AF:A", [7] = "AMR:IF:A" });
+            var listed = vault.List();
+            Assert.Single(listed);
+            Assert.Equal(TeamMentality.Attacking.ToString(), listed[0].Mentality);
+            Assert.True(listed[0].OptimizeRolesPerSlot);
+            Assert.NotNull(listed[0].CustomSlotRoleKeys);
+            Assert.Equal("ST:AF:A", listed[0].CustomSlotRoleKeys![10]);
+        }
+        finally
+        {
+            if (File.Exists(tmpVault)) File.Delete(tmpVault);
+        }
+    }
+
+    [Fact]
+    public void StrictQaRound2Regression_AtomicRedoCommitLastBatchAndFreezeEnforceChannelDrop()
+    {
+        const ulong modBase = 0x7FF6_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(modBase, 0x2000, 1);
+        ulong addr1 = 0x5500_0010UL;
+        ulong addr2 = 0x5500_0020UL;
+        ram.AllocateRegion(addr1, 64);
+        ram.WriteInt16(addr1, 110);
+        ram.WriteInt16(addr2, 220);
+
+        // 1. CommitLastBatch commits only the latest batch and keeps earlier unrelated pending edits staged
+        var ledger = new TransactionLedger();
+        ledger.Record(addr1, TransactionLedger.Int16Bytes(110), TransactionLedger.Int16Bytes(175), "Unrelated pending");
+        ledger.BeginBatch();
+        ledger.Record(addr2, TransactionLedger.Int16Bytes(220), TransactionLedger.Int16Bytes(250), "Last batch item");
+        ledger.EndBatch();
+        Assert.Equal(1, ledger.CommitLastBatch(ram));
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.Equal((short)110, ram.ReadInt16(addr1));
+        Assert.Equal((short)250, ram.ReadInt16(addr2));
+
+        // 2. Redo(null) refuses committed RAM patch without popping stack, mutating C# mirror, or demoting to pending
+        short mirror2 = 250;
+        var redoLedger = new TransactionLedger();
+        redoLedger.Record(addr2, TransactionLedger.Int16Bytes(220), TransactionLedger.Int16Bytes(260), "CA=260",
+            onUndo: () => mirror2 = 220, onRedo: () => mirror2 = 260, isRamBacked: true);
+        mirror2 = 260;
+        Assert.Equal(1, redoLedger.CommitAll(ram));
+        Assert.NotNull(redoLedger.Undo(ram));
+        Assert.Equal((short)220, mirror2);
+        Assert.True(redoLedger.CanRedo);
+
+        Assert.Null(redoLedger.Redo(null));
+        Assert.True(redoLedger.CanRedo);
+        Assert.Equal(0, redoLedger.PendingCount);
+        Assert.Equal((short)220, mirror2);
+        Assert.Equal((short)220, ram.ReadInt16(addr2));
+
+        // 3. FreezeRegistry.Enforce does not purge freezes when channel turns !IsAlive mid-loop
+        var freezes = new FreezeRegistry();
+        freezes.AddOrReplace(new FreezeEntry(
+            1, "Player1", addr1, TransactionLedger.Int16Bytes(10000), "Fit", "Condition", true,
+            new MemoryTargetGuard(addr2, 0, 220)));
+        freezes.AddOrReplace(new FreezeEntry(
+            2, "Player2", addr1 + 4, TransactionLedger.Int16Bytes(10000), "Fit", "Condition", true,
+            new MemoryTargetGuard(addr2, 0, 220)));
+        using var dropChannel = new DropOnReadChannel(ram);
+        Assert.Equal(0, freezes.Enforce(dropChannel));
+        Assert.Equal(2, freezes.Entries.Count);
+    }
+
+    [Fact]
+    public void PreReleaseQaRegression_CommitBatchEmptyDoesNotCommitEarlierPendingEdits()
+    {
+        const ulong modBase = 0x7FF6_0000_0000UL;
+        using var ram = new SyntheticMemoryChannel(modBase, 0x2000, 1);
+        ulong addr1 = 0x5500_0010UL;
+        ulong addr2 = 0x5500_0020UL;
+        ram.AllocateRegion(addr1, 64);
+        ram.WriteInt16(addr1, 110);
+        ram.WriteInt16(addr2, 220);
+
+        var ledger = new TransactionLedger();
+        ledger.Record(addr1, TransactionLedger.Int16Bytes(110), TransactionLedger.Int16Bytes(180), "Unrelated staged edit");
+        ledger.BeginBatch();
+        int populatedBatchId = ledger.ActiveBatchId;
+        ledger.Record(addr2, TransactionLedger.Int16Bytes(220), TransactionLedger.Int16Bytes(240), "Target batch edit");
+        ledger.EndBatch();
+
+        ledger.BeginBatch();
+        int emptyBatchId = ledger.ActiveBatchId;
+        ledger.EndBatch();
+
+        Assert.Equal(0, ledger.CommitBatch(ram, emptyBatchId));
+        Assert.Equal(2, ledger.PendingCount);
+        Assert.Equal((short)110, ram.ReadInt16(addr1));
+        Assert.Equal((short)220, ram.ReadInt16(addr2));
+
+        Assert.Equal(1, ledger.CommitBatch(ram, populatedBatchId));
+        Assert.Equal(1, ledger.PendingCount);
+        Assert.Equal((short)110, ram.ReadInt16(addr1));
+        Assert.Equal((short)240, ram.ReadInt16(addr2));
+
+        // CommitAll writes each pending RAM patch exactly once (no double-write loop)
+        using var countChannel = new WriteCountingChannel(ram);
+        var singleWriteLedger = new TransactionLedger();
+        singleWriteLedger.Record(addr1, TransactionLedger.Int16Bytes(110), TransactionLedger.Int16Bytes(190), "Write once 1");
+        singleWriteLedger.Record(addr2, TransactionLedger.Int16Bytes(240), TransactionLedger.Int16Bytes(260), "Write once 2");
+        Assert.Equal(2, singleWriteLedger.CommitAll(countChannel));
+        Assert.Equal(2, countChannel.WriteCalls);
+    }
+
+    sealed class WriteCountingChannel(IMemoryChannel inner) : IMemoryChannel
+    {
+        public int WriteCalls { get; private set; }
+        public bool IsAlive => inner.IsAlive;
+        public ulong ModuleBase => inner.ModuleBase;
+        public uint ModuleSize => inner.ModuleSize;
+        public uint PeTimestamp => inner.PeTimestamp;
+        public string ModuleName => inner.ModuleName;
+        public bool TryReadBytes(ulong address, Span<byte> buffer) => inner.TryReadBytes(address, buffer);
+        public bool TryWriteBytes(ulong address, ReadOnlySpan<byte> data)
+        {
+            WriteCalls++;
+            return inner.TryWriteBytes(address, data);
+        }
+        public IReadOnlyList<MemoryRegionInfo> EnumerateReadableRegions() => inner.EnumerateReadableRegions();
+        public void Dispose() { }
+    }
+
+    sealed class DropOnReadChannel(IMemoryChannel inner) : IMemoryChannel
+    {
+        public bool IsAlive { get; private set; } = true;
+        public ulong ModuleBase => inner.ModuleBase;
+        public uint ModuleSize => inner.ModuleSize;
+        public uint PeTimestamp => inner.PeTimestamp;
+        public string ModuleName => inner.ModuleName;
+        public bool TryReadBytes(ulong address, Span<byte> buffer)
+        {
+            IsAlive = false;
+            return false;
+        }
+        public bool TryWriteBytes(ulong address, ReadOnlySpan<byte> data) => false;
+        public IReadOnlyList<MemoryRegionInfo> EnumerateReadableRegions() => inner.EnumerateReadableRegions();
+        public void Dispose() { }
     }
 }
