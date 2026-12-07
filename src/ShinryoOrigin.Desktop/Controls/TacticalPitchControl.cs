@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ShinryoOrigin.Analytics.Tactics;
+using ShinryoOrigin.Core.Domain;
 using ShinryoOrigin.Desktop.Theme;
 
 namespace ShinryoOrigin.Desktop.Controls;
@@ -16,7 +17,10 @@ public sealed class TacticalPitchControl : Border
     IReadOnlyList<SlotAssignment> _lastPicks = [];
     int _selectedSlotIndex = -1;
     Action<int>? _onSelectSlot;
+    Action<PlayerEntity>? _onOpenPlayer;
     bool _showPlayerNames = true;
+    int _lastClickSlot = -1;
+    long _lastClickTickMs;
 
     public TacticalPitchControl(double pitchHeight = 500, double pitchWidth = 456)
     {
@@ -63,11 +67,13 @@ public sealed class TacticalPitchControl : Border
         IReadOnlyList<SlotAssignment> picks,
         int selectedSlotIndex = -1,
         Action<int>? onSelectSlot = null,
-        bool showPlayerNames = true)
+        bool showPlayerNames = true,
+        Action<PlayerEntity>? onOpenPlayer = null)
     {
         _lastPicks = picks;
         _selectedSlotIndex = selectedSlotIndex;
         _onSelectSlot = onSelectSlot;
+        _onOpenPlayer = onOpenPlayer;
         _showPlayerNames = showPlayerNames;
         double w = _overlay.Bounds.Width > 10 ? _overlay.Bounds.Width : Bounds.Width;
         double h = _overlay.Bounds.Height > 10 ? _overlay.Bounds.Height : Bounds.Height;
@@ -236,6 +242,7 @@ public sealed class TacticalPitchControl : Border
                 HorizontalAlignment = HorizontalAlignment.Center,
             });
 
+            bool canInteract = _onSelectSlot is not null || (_onOpenPlayer is not null && pick.Starter is not null);
             var btn = new Button
             {
                 Content = labelStack,
@@ -248,12 +255,51 @@ public sealed class TacticalPitchControl : Border
                 Height = tokenH,
                 ClipToBounds = false,
                 VerticalContentAlignment = VerticalAlignment.Center,
-                Cursor = _onSelectSlot is not null ? new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) : null,
+                Cursor = canInteract ? new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) : null,
             };
-            if (_onSelectSlot is { } handler)
+
+            int idx = pick.Slot.Index;
+            PlayerEntity? tokenPlayer = pick.Starter;
+            if (canInteract)
             {
-                int idx = pick.Slot.Index;
-                btn.Click += (_, _) => handler(idx);
+                btn.Click += (_, _) =>
+                {
+                    long now = Environment.TickCount64;
+                    if (_onOpenPlayer is { } openFn && tokenPlayer is not null && _lastClickSlot == idx && (now - _lastClickTickMs) <= 550)
+                    {
+                        _lastClickSlot = -1;
+                        _lastClickTickMs = 0;
+                        openFn(tokenPlayer);
+                        return;
+                    }
+                    _lastClickSlot = idx;
+                    _lastClickTickMs = now;
+                    _onSelectSlot?.Invoke(idx);
+                };
+            }
+
+            if (_onOpenPlayer is { } menuOpen && tokenPlayer is not null)
+            {
+                var openItem = new MenuItem { Header = Loc.T($"Open Profile · {tokenPlayer.DisplayName}", $"Mở hồ sơ · {tokenPlayer.DisplayName}") };
+                openItem.Click += (_, _) => menuOpen(tokenPlayer);
+                var menu = new ContextMenu();
+                menu.Items.Add(openItem);
+                if (_onSelectSlot is { } selSlot)
+                {
+                    var selectItem = new MenuItem { Header = Loc.T($"Select Slot ({pick.Slot.Label})", $"Chọn vị trí ({pick.Slot.Label})") };
+                    selectItem.Click += (_, _) => selSlot(idx);
+                    menu.Items.Add(selectItem);
+                }
+                btn.ContextMenu = menu;
+                ToolTip.SetTip(btn, Loc.T(
+                    $"{tokenPlayer.DisplayName} · Click: select slot · Double-click / Right-click: open Profile",
+                    $"{tokenPlayer.DisplayName} · Bấm: chọn vị trí · Nhấp đúp / Chuột phải: mở hồ sơ"));
+            }
+            else if (_onOpenPlayer is null && _onSelectSlot is not null && tokenPlayer is not null)
+            {
+                ToolTip.SetTip(btn, Loc.T(
+                    $"{tokenPlayer.DisplayName} · Click to open profile",
+                    $"{tokenPlayer.DisplayName} · Bấm để mở hồ sơ"));
             }
 
             Canvas.SetLeft(btn, left);

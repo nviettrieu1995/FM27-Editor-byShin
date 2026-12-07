@@ -104,6 +104,49 @@ public static class LegendCatalog
     public static LegendTemplate? Find(string? key) =>
         string.IsNullOrWhiteSpace(key) ? null : All.FirstOrDefault(l => string.Equals(l.Key, key, StringComparison.OrdinalIgnoreCase));
 
+    public static string LineCodeOf(PositionSlot pos) => pos switch
+    {
+        PositionSlot.Goalkeeper => "GK",
+        PositionSlot.DefenderLeft or PositionSlot.DefenderCentral or PositionSlot.DefenderRight
+            or PositionSlot.WingBackLeft or PositionSlot.WingBackRight => "DEF",
+        PositionSlot.DefensiveMidfielder or PositionSlot.MidfielderLeft
+            or PositionSlot.MidfielderCentral or PositionSlot.MidfielderRight => "MID",
+        PositionSlot.AttackingMidLeft or PositionSlot.AttackingMidCentral
+            or PositionSlot.AttackingMidRight => "AM",
+        PositionSlot.Striker => "ST",
+        _ => "MID",
+    };
+
+    public static int PositionMatchTier(LegendTemplate legend, PlayerEntity? player)
+    {
+        if (player is null) return 4;
+        PositionSlot primarySlot = WonderkidForge.DeterminePrimarySlot(player);
+        if (legend.PrimaryPosition == primarySlot) return 0;
+        if (player.GetPos(legend.PrimaryPosition) >= 15) return 1;
+        if (legend.SecondaryPositions.Any(sp => sp == primarySlot || player.GetPos(sp) >= 15)) return 2;
+        if (LineCodeOf(legend.PrimaryPosition) == LineCodeOf(primarySlot)) return 3;
+        return 4;
+    }
+
+    public static IReadOnlyList<LegendTemplate> RecommendForPlayer(PlayerEntity? player, bool strictPositionOnly = false)
+    {
+        if (player is null) return All;
+        var ordered = All
+            .Select((legend, idx) => (legend, idx, tier: PositionMatchTier(legend, player), posScore: player.GetPos(legend.PrimaryPosition)))
+            .OrderBy(x => x.tier)
+            .ThenByDescending(x => x.posScore)
+            .ThenBy(x => x.idx)
+            .Select(x => x.legend)
+            .ToArray();
+        if (!strictPositionOnly) return ordered;
+
+        var strongMatches = ordered.Where(l => PositionMatchTier(l, player) <= 2).ToArray();
+        if (strongMatches.Length > 0) return strongMatches;
+
+        var lineMatches = ordered.Where(l => PositionMatchTier(l, player) <= 3).ToArray();
+        return lineMatches.Length > 0 ? lineMatches : ordered;
+    }
+
     static Dictionary<Attr, byte> BuildAttrs(params (Attr Attr, int Val)[] pairs)
     {
         var map = new Dictionary<Attr, byte>();

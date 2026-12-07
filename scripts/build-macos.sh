@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="3.10.3"
+VERSION="3.10.4"
 RID=""
 SKIP_TESTS=0
 

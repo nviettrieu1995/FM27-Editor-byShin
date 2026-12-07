@@ -22,6 +22,8 @@ public sealed class SquadBuilderView : UserControl
     bool _poolOnlyClub = true;
     string _searchNeedle = "";
     TacticalReviewSummary _currentSummary = null!;
+    PlayerEntity? _activeStarter;
+    IReadOnlyList<CandidateRankItem> _lastCandidates = [];
 
     readonly ComboBox _formationCombo = new() { MinWidth = 140, Height = 30 };
     readonly ComboBox _presetCombo = new() { MinWidth = 170, Height = 30 };
@@ -36,11 +38,20 @@ public sealed class SquadBuilderView : UserControl
     readonly ContentControl _leftClubBriefHost = new();
     readonly TextBlock _pinCountHint = new() { FontSize = 11, Foreground = OriginTheme.TextMuted };
     readonly TacticalPitchControl _pitch = new(475, 420);
+    readonly TextBlock _pitchInteractionHint = new() { FontSize = 11, Foreground = OriginTheme.TextMuted, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly ListBox _candidatesList = new() { MinHeight = 320, MaxHeight = 460 };
     readonly TextBlock _summaryHeader = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = OriginTheme.AccentEmerald };
     readonly TextBlock _slotRoleHeader = new() { FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary };
     readonly TextBlock _slotSubHeader = new() { FontSize = 11.5, Foreground = OriginTheme.TextMuted };
     readonly ContentControl _slotPortraitHost = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _openStarterProfileBtn = new() { Height = 28 };
+    Button _slotHeroProfileBtn = null!;
+    readonly Button _scopeClubBtn = new() { Height = 26 };
+    readonly Button _scopeWorldBtn = new() { Height = 26 };
+    readonly TextBlock _candidateScopeHint = new() { FontSize = 11.5, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock _candidateEmptyText = new() { FontSize = 12, Foreground = OriginTheme.AccentAmber, TextWrapping = TextWrapping.Wrap };
+    readonly Button _switchWorldEmptyBtn = new() { Height = 28, Classes = { "accent" }, IsVisible = false };
+    Border _candidateEmptyPanel = null!;
     readonly WrapPanel _slotTraitsPreview = new() { ItemSpacing = 6, LineSpacing = 6 };
     readonly TextBlock _fmfStatus = new() { FontSize = 12, Foreground = OriginTheme.TextMuted, TextWrapping = TextWrapping.Wrap };
     readonly Grid _lineTelemetryGrid = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 6 };
@@ -48,6 +59,9 @@ public sealed class SquadBuilderView : UserControl
     readonly ContentControl _depthMatrixHost = new() { IsVisible = false };
     readonly TextBlock _simBannerText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     Border _simBanner = null!;
+    readonly TextBlock _fmfBannerText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    readonly ContentControl _fmfBannerPillHost = new() { VerticalAlignment = VerticalAlignment.Center };
+    Border _fmfBanner = null!;
     Grid _mainGrid = null!;
     Button _modePitchBtn = null!;
     Button _modeDepthBtn = null!;
@@ -97,8 +111,13 @@ public sealed class SquadBuilderView : UserControl
         {
             _poolMyClubCheck.Content = Loc.T("My club only", "Chỉ CLB đang chọn");
             _optRoleCheck.Content = Loc.T("Auto best role per slot", "Tối ưu role từng vị trí");
-            _candidateSearch.Watermark = Loc.T("Search candidate or club…", "Tìm tên cầu thủ hoặc CLB…");
             _clearPinsBtn.Content = Loc.T("Clear pinned XI", "Xóa chốt vị trí");
+            _openStarterProfileBtn.Content = Loc.T("Open Profile →", "Mở hồ sơ →");
+            _switchWorldEmptyBtn.Content = Loc.T("Switch to All Clubs · Hunt", "Chuyển sang Săn toàn cầu");
+            _pitchInteractionHint.Text = Loc.T(
+                "Click a player to select slot · Double-click or right-click to open Profile",
+                "Bấm cầu thủ để chọn vị trí · Nhấp đúp hoặc chuột phải để mở hồ sơ");
+            UpdateScopeChrome();
         });
 
         _formationCombo.SelectionChanged += (_, _) =>
@@ -133,8 +152,16 @@ public sealed class SquadBuilderView : UserControl
         };
         _poolMyClubCheck.IsCheckedChanged += (_, _) =>
         {
-            _poolOnlyClub = _poolMyClubCheck.IsChecked == true;
-            RefreshCandidates();
+            if (_suppress) return;
+            SetPoolOnlyClub(_poolMyClubCheck.IsChecked == true);
+        };
+        _scopeClubBtn.Click += (_, _) => SetPoolOnlyClub(true);
+        _scopeWorldBtn.Click += (_, _) => SetPoolOnlyClub(false);
+        _switchWorldEmptyBtn.Click += (_, _) => SetPoolOnlyClub(false);
+        _openStarterProfileBtn.Click += (_, _) =>
+        {
+            if (_activeStarter is { } starter)
+                _openPlayer(starter);
         };
         OriginTheme.BindDebouncedTextChanged(_candidateSearch, () =>
         {
@@ -264,11 +291,56 @@ public sealed class SquadBuilderView : UserControl
                 await OpenCandidateReviewAsync(item.Player);
         };
 
-        var compareBtn = new Button { Content = Loc.T("Review Selected Candidate…", "So sánh & Xếp ứng viên…"), Height = 30, Classes = { "accent" } };
-        compareBtn.Click += async (_, _) =>
+        var candCompareMenuItem = new MenuItem { Header = Loc.T("Compare & Place in Slot…", "So sánh & Xếp vào vị trí…") };
+        candCompareMenuItem.Click += async (_, _) =>
         {
             if (_candidatesList.SelectedItem is CandidateRankItem item)
                 await OpenCandidateReviewAsync(item.Player);
+        };
+        var candProfileMenuItem = new MenuItem { Header = Loc.T("Open Player Profile", "Mở hồ sơ cầu thủ") };
+        candProfileMenuItem.Click += (_, _) =>
+        {
+            if (_candidatesList.SelectedItem is CandidateRankItem item)
+                _openPlayer(item.Player);
+        };
+        var candCtxMenu = new ContextMenu();
+        candCtxMenu.Items.Add(candCompareMenuItem);
+        candCtxMenu.Items.Add(candProfileMenuItem);
+        _candidatesList.ContextMenu = candCtxMenu;
+
+        var compareBtn = new Button { Content = Loc.T("Review Selected Candidate…", "So sánh & Xếp ứng viên…"), Height = 30, Classes = { "accent" } };
+        compareBtn.Click += async (_, _) =>
+        {
+            var target = (_candidatesList.SelectedItem as CandidateRankItem) ?? _lastCandidates.FirstOrDefault();
+            if (target is null)
+            {
+                _state.NotifyToast(
+                    _poolOnlyClub
+                        ? Loc.T(
+                            "No matching candidate in your club. Switch to 'All Clubs · Hunt' or clear filters.",
+                            "Không có ứng viên phù hợp trong CLB. Hãy chuyển sang 'Săn toàn cầu' hoặc nới bộ lọc.")
+                        : Loc.T(
+                            "No matching candidates found for the current filters.",
+                            "Không tìm thấy ứng viên nào khớp với bộ lọc hiện tại."),
+                    isWarning: true);
+                return;
+            }
+            if (_candidatesList.SelectedItem is null)
+                _candidatesList.SelectedItem = target;
+            await OpenCandidateReviewAsync(target.Player);
+        };
+
+        var openCandProfileBtn = new Button { Content = Loc.T("Profile", "Hồ sơ"), Height = 30 };
+        ToolTip.SetTip(openCandProfileBtn, Loc.T("Open selected candidate's profile", "Mở hồ sơ cầu thủ của ứng viên đang chọn"));
+        openCandProfileBtn.Click += (_, _) =>
+        {
+            var target = (_candidatesList.SelectedItem as CandidateRankItem) ?? _lastCandidates.FirstOrDefault();
+            if (target is null)
+            {
+                _state.NotifyToast(Loc.T("Select a candidate first.", "Chưa có ứng viên để mở hồ sơ."), isWarning: true);
+                return;
+            }
+            _openPlayer(target.Player);
         };
 
         _mainGrid = new Grid
@@ -307,6 +379,7 @@ public sealed class SquadBuilderView : UserControl
                 new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { autoXiBtn, matchdayReadyBtn, syncTacticsBtn, _summaryHeader } },
                 _lineTelemetryGrid,
                 _pitch,
+                _pitchInteractionHint,
             },
         };
         var centerCard = OriginTheme.Card(Loc.T("Formation & Roles on Pitch", "Sơ đồ & Vai trò trên sân"), centerStack);
@@ -336,14 +409,56 @@ public sealed class SquadBuilderView : UserControl
             },
         };
 
-        var slotHeroHead = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
-        slotHeroHead.Children.Add(_slotPortraitHost);
-        slotHeroHead.Children.Add(SetColSimple(new StackPanel
+        var slotHeroBody = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+        slotHeroBody.Children.Add(_slotPortraitHost);
+        slotHeroBody.Children.Add(SetColSimple(new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
             Spacing = 2,
             Children = { _slotRoleHeader, _slotSubHeader },
         }, 1));
+
+        _slotHeroProfileBtn = new Button
+        {
+            Content = slotHeroBody,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            MinWidth = 0,
+            MinHeight = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+        };
+        _slotHeroProfileBtn.Click += (_, _) =>
+        {
+            if (_activeStarter is { } starter)
+                _openPlayer(starter);
+        };
+        ToolTip.SetTip(_slotHeroProfileBtn, Loc.T("Click to open this starter's Player Profile", "Bấm để mở hồ sơ cầu thủ đang đá chính ở vị trí này"));
+
+        var slotHeroHead = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        slotHeroHead.Children.Add(_slotHeroProfileBtn);
+        _openStarterProfileBtn.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_openStarterProfileBtn, 1);
+        slotHeroHead.Children.Add(_openStarterProfileBtn);
+
+        _candidateEmptyPanel = new Border
+        {
+            IsVisible = false,
+            Background = new SolidColorBrush(OriginTheme.AccentAmber.Color, 0.12),
+            BorderBrush = new SolidColorBrush(OriginTheme.AccentAmber.Color, 0.45),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 8),
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children = { _candidateEmptyText, _switchWorldEmptyBtn },
+            },
+        };
+
+        var scopeToggleStrip = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { _scopeClubBtn, _scopeWorldBtn } };
 
         var rightStack = new StackPanel
         {
@@ -365,7 +480,10 @@ public sealed class SquadBuilderView : UserControl
                     Spacing = 8,
                     Children =
                     {
-                        new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _candidateSearch, compareBtn } },
+                        scopeToggleStrip,
+                        _candidateScopeHint,
+                        new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _candidateSearch, compareBtn, openCandProfileBtn } },
+                        _candidateEmptyPanel,
                         new StackPanel { Spacing = 0, Children = { candHeader, _candidatesList } },
                     },
                 }),
@@ -412,6 +530,32 @@ public sealed class SquadBuilderView : UserControl
             },
         };
 
+        var fmfAnalyzeBtn = new Button { Content = Loc.T("Analyze →", "Đánh giá →"), Height = 26, Classes = { "ghost" } };
+        fmfAnalyzeBtn.Click += (_, _) => _navigateToTactics();
+        var fmfClearBtn = new Button { Content = "✕", Height = 26, MinWidth = 28, Padding = new Thickness(6, 0), Classes = { "ghost" } };
+        fmfClearBtn.Click += (_, _) => _state.ClearLoadedFmf();
+        _fmfBanner = new Border
+        {
+            IsVisible = false,
+            Background = new SolidColorBrush(OriginTheme.AccentEmerald.Color, 0.12),
+            BorderBrush = new SolidColorBrush(OriginTheme.AccentEmerald.Color, 0.45),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 7),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
+                ColumnSpacing = 8,
+                Children =
+                {
+                    _fmfBannerPillHost,
+                    SetColSimple(_fmfBannerText, 1),
+                    SetColSimple(fmfAnalyzeBtn, 2),
+                    SetColSimple(fmfClearBtn, 3),
+                },
+            },
+        };
+
         Content = new ScrollViewer
         {
             Content = new StackPanel
@@ -425,6 +569,7 @@ public sealed class SquadBuilderView : UserControl
                         null,
                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _modePitchBtn, _modeDepthBtn } }),
                     _simBanner,
+                    _fmfBanner,
                     _mainGrid,
                     _depthMatrixHost,
                 },
@@ -458,6 +603,46 @@ public sealed class SquadBuilderView : UserControl
             else
             {
                 _simBanner.IsVisible = false;
+            }
+            if (_state.LoadedFmf is { } fmf)
+            {
+                _fmfBanner.IsVisible = true;
+                if (fmf.HasDetectedHint)
+                {
+                    _fmfBanner.Background = new SolidColorBrush(OriginTheme.AccentEmerald.Color, 0.12);
+                    _fmfBanner.BorderBrush = new SolidColorBrush(OriginTheme.AccentEmerald.Color, 0.45);
+                    _fmfBannerPillHost.Content = OriginTheme.Pill(Loc.T("FMF APPLIED", "ĐÃ ÁP DỤNG .FMF"), OriginTheme.AccentEmerald, 10.5);
+                    string formNote = fmf.FormationName is null
+                        ? _state.SelectedFormationName
+                        : (fmf.MappedFromAlias is { } al ? $"{fmf.FormationName} (từ {al})" : fmf.FormationName);
+                    string presetNote = TacticalPresets.NameOf(fmf.Preset ?? _state.SelectedPreset, Loc.IsVi);
+                    _fmfBannerText.Text = Loc.T(
+                        $"Loaded '{fmf.FileName}' and applied it directly onto the pitch below ({formNote} · {presetNote}). No extra Apply button is needed — click any player slot to adjust its exact Role.",
+                        $"Đã nạp '{fmf.FileName}' và tự động hiển thị ngay trên sân bên dưới ({formNote} · {presetNote}). Không cần bấm thêm nút áp dụng — bấm vào từng vị trí trên sân để tinh chỉnh Role.");
+                    _fmfStatus.Foreground = OriginTheme.AccentEmerald;
+                    _fmfStatus.Text = $"✓ {fmf.FileName} → {formNote} · {presetNote}";
+                }
+                else
+                {
+                    _fmfBanner.Background = new SolidColorBrush(OriginTheme.AccentAmber.Color, 0.12);
+                    _fmfBanner.BorderBrush = new SolidColorBrush(OriginTheme.AccentAmber.Color, 0.45);
+                    _fmfBannerPillHost.Content = OriginTheme.Pill(Loc.T("MANUAL MATCH", "CẦN CHỌN SƠ ĐỒ"), OriginTheme.AccentAmber, 10.5);
+                    _fmfBannerText.Text = Loc.T(
+                        $"Opened '{fmf.FileName}'. Because custom-named .fmf binaries do not always carry plain formation labels, select your closest Formation & Preset on the left — the 2D pitch updates immediately without pressing any Apply button.",
+                        $"Đã mở '{fmf.FileName}', nhưng file .fmf đặt tên riêng này không chứa nhãn sơ đồ/lối đá dạng chữ. Hãy chọn Sơ đồ & Phong cách gần nhất ở cột bên trái — sân 2D tự cập nhật ngay lập tức, không cần bấm thêm nút nào.");
+                    _fmfStatus.Foreground = OriginTheme.AccentAmber;
+                    _fmfStatus.Text = Loc.T(
+                        $"⚠ {fmf.FileName} · Pick formation on left",
+                        $"⚠ {fmf.FileName} · Chọn sơ đồ ở trên");
+                }
+            }
+            else
+            {
+                _fmfBanner.IsVisible = false;
+                _fmfBannerPillHost.Content = null;
+                _fmfBannerText.Text = "";
+                _fmfStatus.Foreground = OriginTheme.TextMuted;
+                _fmfStatus.Text = "";
             }
             double avgCa = squad.Count > 0 ? squad.Average(p => p.Ca) : 0;
             if (_state.TargetClub is { } activeClub)
@@ -537,12 +722,16 @@ public sealed class SquadBuilderView : UserControl
             {
                 _selectedSlotIndex = idx;
                 RefreshAll();
-            });
+            }, showPlayerNames: true, onOpenPlayer: _openPlayer);
 
             if (_selectedSlotIndex < 0 || _selectedSlotIndex >= _currentSummary.Picks.Count)
                 _selectedSlotIndex = 0;
 
             var activePick = _currentSummary.Picks[_selectedSlotIndex];
+            _activeStarter = activePick.Starter;
+            _openStarterProfileBtn.IsVisible = activePick.Starter is not null;
+            _slotHeroProfileBtn.IsEnabled = activePick.Starter is not null;
+
             var validRoles = RoleCatalog.ForSlot(activePick.Slot.Position);
             _slotRoleCombo.ItemsSource = validRoles;
             _slotRoleCombo.SelectedItem = validRoles.FirstOrDefault(r => r.UniqueKey == activePick.Role.UniqueKey) ?? validRoles.FirstOrDefault();
@@ -578,6 +767,7 @@ public sealed class SquadBuilderView : UserControl
                     _slotTraitsPreview.Children.Add(OriginTheme.Pill(Loc.IsVi ? ev.NameVi : ev.NameEn, color, 11));
                 }
             }
+            UpdateScopeChrome();
             RebuildDepthMatrix(squad);
         }
         finally
@@ -708,10 +898,51 @@ public sealed class SquadBuilderView : UserControl
             new StackPanel { Spacing = 10, Children = { kpiRow, rowsStack } });
     }
 
+    void SetPoolOnlyClub(bool onlyClub)
+    {
+        if (_poolOnlyClub == onlyClub && _poolMyClubCheck.IsChecked == onlyClub)
+        {
+            UpdateScopeChrome();
+            return;
+        }
+        _poolOnlyClub = onlyClub;
+        _suppress = true;
+        try
+        {
+            _poolMyClubCheck.IsChecked = onlyClub;
+        }
+        finally
+        {
+            _suppress = false;
+        }
+        UpdateScopeChrome();
+        RefreshCandidates();
+    }
+
+    void UpdateScopeChrome()
+    {
+        string clubName = _state.TargetClub?.Name ?? Loc.T("Club", "CLB");
+        _scopeClubBtn.Content = Loc.T($"My Club ({clubName})", $"Chỉ CLB ({clubName})");
+        _scopeWorldBtn.Content = Loc.T($"All Clubs · Hunt ({_state.World.Players.Count:N0})", $"Săn toàn cầu ({_state.World.Players.Count:N0})");
+
+        _scopeClubBtn.Classes.Remove("accent");
+        _scopeWorldBtn.Classes.Remove("accent");
+        if (_poolOnlyClub)
+            _scopeClubBtn.Classes.Add("accent");
+        else
+            _scopeWorldBtn.Classes.Add("accent");
+
+        _candidateSearch.Watermark = _poolOnlyClub
+            ? Loc.T($"Search in {clubName}…", $"Tìm trong {clubName}…")
+            : Loc.T("Search any player or club worldwide…", "Tìm mọi cầu thủ / CLB toàn thế giới…");
+    }
+
     void RefreshCandidates()
     {
-        if (_currentSummary is null || _selectedSlotIndex >= _currentSummary.Picks.Count) return;
+        if (_currentSummary is null || _selectedSlotIndex < 0 || _selectedSlotIndex >= _currentSummary.Picks.Count) return;
         var activePick = _currentSummary.Picks[_selectedSlotIndex];
+        int? prevSelectedId = (_candidatesList.SelectedItem as CandidateRankItem)?.Player.Id;
+
         IEnumerable<PlayerEntity> pool = _poolOnlyClub ? _state.SquadOf(_state.TargetClub) : _state.World.Players;
         if (!string.IsNullOrWhiteSpace(_searchNeedle))
         {
@@ -725,23 +956,67 @@ public sealed class SquadBuilderView : UserControl
             pool = pool.Where(p => p.AgeAt(_state.World.GameDate) <= maxAge);
         if (minCa > 0)
             pool = pool.Where(p => p.Ca >= minCa);
-        _candidatesList.ItemsSource = TacticsEngine.RankCandidatesForSlot(pool, activePick.Slot, activePick.Role, activePick.StarterScore, 100);
+
+        var ranked = TacticsEngine.RankCandidatesForSlot(pool, activePick.Slot, activePick.Role, activePick.StarterScore, 100);
+        _lastCandidates = ranked;
+        _candidatesList.ItemsSource = ranked;
+
+        var nextSelected = (prevSelectedId is { } pid ? ranked.FirstOrDefault(c => c.Player.Id == pid) : null)
+            ?? ranked.FirstOrDefault(c => activePick.Starter is null || c.Player.Id != activePick.Starter.Id)
+            ?? ranked.FirstOrDefault();
+        _candidatesList.SelectedItem = nextSelected;
+
+        string clubName = _state.TargetClub?.Name ?? Loc.T("Club", "CLB");
+        _candidateScopeHint.Text = _poolOnlyClub
+            ? Loc.T(
+                $"Club-only mode ({clubName}): click 'All Clubs · Hunt' above or uncheck 'My club only' on the left to scout external players.",
+                $"Đang lọc nội bộ {clubName}: bấm 'Săn toàn cầu' ở trên hoặc bỏ tick 'Chỉ CLB đang chọn' bên trái để tìm cầu thủ ngoài CLB.")
+            : Loc.T(
+                $"Global Hunt active ({_state.World.Players.Count:N0} players across all clubs) — showing {ranked.Count} top matches.",
+                $"Đang săn toàn cầu ({_state.World.Players.Count:N0} cầu thủ mọi CLB) — hiển thị {ranked.Count} ứng viên hàng đầu.");
+        _candidateScopeHint.Foreground = _poolOnlyClub ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald;
+
+        if (ranked.Count == 0)
+        {
+            _candidateEmptyPanel.IsVisible = true;
+            _switchWorldEmptyBtn.IsVisible = _poolOnlyClub;
+            _candidateEmptyText.Text = _poolOnlyClub
+                ? Loc.T(
+                    $"No candidates found in {clubName} for the current search/filter. External stars are hidden while 'My club only' is enabled.",
+                    $"Không tìm thấy cầu thủ nào trong {clubName} khớp bộ lọc hiện tại. Cầu thủ CLB khác đang bị ẩn vì bật 'Chỉ CLB đang chọn'.")
+                : Loc.T(
+                    "No players matched your current search / Max Age / Min CA filters.",
+                    "Không có cầu thủ nào khớp bộ lọc tên / Tuổi tối đa / CA tối thiểu hiện tại.");
+        }
+        else
+        {
+            _candidateEmptyPanel.IsVisible = false;
+            _switchWorldEmptyBtn.IsVisible = false;
+        }
     }
 
     async Task OpenCandidateReviewAsync(PlayerEntity candidate)
     {
-        var activePick = _currentSummary.Picks[_selectedSlotIndex];
-        var report = TacticsEngine.BuildCandidateComparison(
-            activePick.Slot, activePick.Role, _state.SelectedPreset, activePick.Starter, candidate, Loc.IsVi);
-        var dlg = new CandidateReviewDialog(report, _state.World.GameDate, _openPlayer);
-        if (TopLevel.GetTopLevel(this) is Window owner)
-            await dlg.ShowDialog(owner);
-        if (dlg.Accepted)
+        if (_currentSummary is null || _selectedSlotIndex < 0 || _selectedSlotIndex >= _currentSummary.Picks.Count) return;
+        try
         {
-            foreach (var dupSlot in _state.PinnedStarters.Where(kv => kv.Value.Id == candidate.Id).Select(kv => kv.Key).ToArray())
-                _state.PinnedStarters.Remove(dupSlot);
-            _state.PinnedStarters[_selectedSlotIndex] = candidate;
-            _state.NotifyTacticsChanged();
+            var activePick = _currentSummary.Picks[_selectedSlotIndex];
+            var report = TacticsEngine.BuildCandidateComparison(
+                activePick.Slot, activePick.Role, _state.SelectedPreset, activePick.Starter, candidate, Loc.IsVi);
+            var dlg = new CandidateReviewDialog(report, _state.World.GameDate, _openPlayer);
+            if (TopLevel.GetTopLevel(this) is Window owner)
+                await dlg.ShowDialog(owner);
+            if (dlg.Accepted)
+            {
+                foreach (var dupSlot in _state.PinnedStarters.Where(kv => kv.Value.Id == candidate.Id).Select(kv => kv.Key).ToArray())
+                    _state.PinnedStarters.Remove(dupSlot);
+                _state.PinnedStarters[_selectedSlotIndex] = candidate;
+                _state.NotifyTacticsChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast(Loc.T($"Could not open candidate comparison: {ex.Message}", $"Không mở được bảng so sánh ứng viên: {ex.Message}"), isWarning: true);
         }
     }
 
@@ -761,10 +1036,22 @@ public sealed class SquadBuilderView : UserControl
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
-            if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
-            if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
-            _fmfStatus.Text = $"{probe.FileName} -> {probe.FormationName ?? _state.SelectedFormationName} · {TacticalPresets.NameOf(_state.SelectedPreset, Loc.IsVi)}";
-            _state.NotifyTacticsChanged();
+            _state.ApplyLoadedFmf(probe);
+            if (probe.HasDetectedHint)
+            {
+                string formLabel = probe.FormationName ?? _state.SelectedFormationName;
+                string presetLabel = TacticalPresets.NameOf(probe.Preset ?? _state.SelectedPreset, Loc.IsVi);
+                _state.NotifyToast(Loc.T(
+                    $"Applied '{probe.FileName}' directly onto the pitch ({formLabel} · {presetLabel}).",
+                    $"Đã áp dụng '{probe.FileName}' lên sân ngay ({formLabel} · {presetLabel})."));
+            }
+            else
+            {
+                _state.NotifyToast(Loc.T(
+                    $"Loaded '{probe.FileName}', but formation labels weren't detected — pick your Formation & Preset on the left (updates pitch live).",
+                    $"Đã đọc '{probe.FileName}', nhưng file không ghi sẵn tên sơ đồ — hãy chọn Sơ đồ & Phong cách ở cột trái để sân hiển thị ngay."),
+                    isWarning: true);
+            }
         }
         catch (Exception ex)
         {

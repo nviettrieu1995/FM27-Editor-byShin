@@ -2006,6 +2006,253 @@ public class DesktopUiTests
         });
     }
 
+    [Fact]
+    public void SquadBuilder_StarterProfileAndGlobalCandidateHunt_Work()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            var shell = new MainShellWindow(new WorkspaceState(SandboxWorldGenerator.Create()), suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+            try
+            {
+                shell.SelectSection(2);
+                ForceLayout(shell);
+                var sb = shell.GetVisualDescendants().OfType<SquadBuilderView>().First();
+
+                // 1. Opening active starter profile via top-right "Mở hồ sơ →" button opens that starter's profile tab
+                var openProfileBtn = sb.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "") is "Mở hồ sơ →" or "Open Profile →");
+                Assert.True(openProfileBtn.IsVisible);
+                openProfileBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                var openedEditor = shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().FirstOrDefault();
+                Assert.NotNull(openedEditor);
+
+                // Switch back to Squad Builder and verify double-clicking a pitch token opens a starter's profile tab
+                shell.SelectSection(2);
+                ForceLayout(shell);
+                var pitch = sb.GetVisualDescendants().OfType<TacticalPitchControl>().First();
+                var targetToken = pitch.GetVisualDescendants().OfType<Button>().Skip(2).First();
+                double tx = Canvas.GetLeft(targetToken);
+                double ty = Canvas.GetTop(targetToken);
+                targetToken.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                // Re-acquire token button after slot selection re-renders pitch overlay, then click again within double-click window
+                var tokenAfterSelect = pitch.GetVisualDescendants().OfType<Button>()
+                    .First(b => Math.Abs(Canvas.GetLeft(b) - tx) < 2 && Math.Abs(Canvas.GetTop(b) - ty) < 2);
+                tokenAfterSelect.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.NotNull(shell.GetVisualDescendants().OfType<PlayerProfileEditorView>().FirstOrDefault());
+
+                // 2. Return to Squad Builder and verify candidate pool scope & auto-selection
+                shell.SelectSection(2);
+                ForceLayout(shell);
+
+                var clubOnlyCheck = sb.GetVisualDescendants().OfType<CheckBox>()
+                    .First(c => (c.Content?.ToString() ?? "").Contains("Chỉ CLB đang chọn") || (c.Content?.ToString() ?? "").Contains("My club only"));
+                Assert.True(clubOnlyCheck.IsChecked == true);
+
+                var candList = sb.GetVisualDescendants().OfType<ListBox>().First();
+                Assert.NotNull(candList.SelectedItem);
+                var targetClubId = shell.State.TargetClub?.Id;
+                var clubItems = candList.ItemsSource!.Cast<CandidateRankItem>().ToArray();
+                Assert.NotEmpty(clubItems);
+                if (targetClubId is { } cid)
+                    Assert.All(clubItems, c => Assert.Equal(cid, c.Player.ClubId));
+
+                // 3. Switch to All Clubs Hunt -> unchecks "Chỉ CLB đang chọn", includes external players, and finds Mbappé
+                var worldHuntBtn = sb.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "").StartsWith("Săn toàn cầu", StringComparison.Ordinal)
+                             || (b.Content?.ToString() ?? "").StartsWith("All Clubs · Hunt", StringComparison.Ordinal));
+                worldHuntBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.False(clubOnlyCheck.IsChecked == true);
+
+                var worldItems = candList.ItemsSource!.Cast<CandidateRankItem>().ToArray();
+                Assert.Contains(worldItems, c => c.Player.ClubId != targetClubId);
+
+                var searchBox = sb.GetVisualDescendants().OfType<TextBox>()
+                    .First(t => (t.Watermark ?? "").Contains("toàn thế giới") || (t.Watermark ?? "").Contains("worldwide"));
+                searchBox.Text = "Mbappé";
+                HeadlessDispatcher.Pump();
+                searchBox.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Input.InputElement.LostFocusEvent));
+                ForceLayout(shell);
+                var filteredWorld = candList.ItemsSource!.Cast<CandidateRankItem>().ToArray();
+                Assert.NotEmpty(filteredWorld);
+                Assert.All(filteredWorld, c => Assert.True(
+                    c.Player.DisplayName.Contains("Mbappé", StringComparison.OrdinalIgnoreCase)
+                    || c.Player.ClubName.Contains("Mbappé", StringComparison.OrdinalIgnoreCase)));
+
+                // 4. Switch back to My Club with "Mbappé" filter active -> empty-state switch button becomes visible and restores Global Hunt on click
+                var myClubBtn = sb.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "").StartsWith("Chỉ CLB (", StringComparison.Ordinal)
+                             || (b.Content?.ToString() ?? "").StartsWith("My Club (", StringComparison.Ordinal));
+                myClubBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.True(clubOnlyCheck.IsChecked == true);
+                Assert.Empty(candList.ItemsSource!.Cast<CandidateRankItem>());
+
+                var switchFromEmptyBtn = sb.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "") is "Chuyển sang Săn toàn cầu" or "Switch to All Clubs · Hunt");
+                Assert.True(switchFromEmptyBtn.IsVisible);
+                switchFromEmptyBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+
+                Assert.False(clubOnlyCheck.IsChecked == true);
+                Assert.Contains(candList.ItemsSource!.Cast<CandidateRankItem>(), c => c.Player.DisplayName.Contains("Mbappé", StringComparison.OrdinalIgnoreCase));
+            }
+            finally
+            {
+                shell.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void RegenLabAndMakeWonderkid_DefaultToPlayerMatchingLegends()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            var shell = new MainShellWindow(new WorkspaceState(SandboxWorldGenerator.Create()), suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+            try
+            {
+                // 1. RegenLabView -> Make Wonderkid (C-SS) tab defaults to matching the selected player's position
+                RegenLabView? regenView = null;
+                foreach (int sec in new[] { 5, 4, 6 })
+                {
+                    shell.SelectSection(sec);
+                    ForceLayout(shell);
+                    regenView = shell.GetVisualDescendants().OfType<RegenLabView>().FirstOrDefault();
+                    if (regenView is not null) break;
+                }
+                Assert.NotNull(regenView);
+
+                var regenTabs = regenView.GetVisualDescendants().OfType<TabControl>().First();
+                regenTabs.SelectedIndex = 1; // Make Wonderkid (C-SS)
+                ForceLayout(shell);
+
+                var wkCombos = regenView.GetVisualDescendants().OfType<ComboBox>().ToArray();
+                var playerCombo = wkCombos.First(c => c.SelectedItem is PlayerEntity);
+                var legendCombo = wkCombos.First(c => c.SelectedItem is LegendTemplate);
+                var selectedPlayer = (PlayerEntity)playerCombo.SelectedItem!;
+
+                var matchChip = regenView.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "").StartsWith("Cùng vị trí (", StringComparison.Ordinal)
+                             || (b.Content?.ToString() ?? "").StartsWith("Match (", StringComparison.Ordinal));
+                Assert.Contains(selectedPlayer.PrimaryPositionCode(), matchChip.Content?.ToString() ?? "");
+
+                var matchedLegends = legendCombo.ItemsSource!.Cast<LegendTemplate>().ToArray();
+                Assert.NotEmpty(matchedLegends);
+                Assert.True(matchedLegends.Length < LegendCatalog.All.Count);
+                Assert.All(matchedLegends, l => Assert.True(LegendCatalog.PositionMatchTier(l, selectedPlayer) <= 2));
+                Assert.Equal(matchedLegends[0].Key, ((LegendTemplate)legendCombo.SelectedItem!).Key);
+
+                var allChip = regenView.GetVisualDescendants().OfType<Button>()
+                    .First(b => (b.Content?.ToString() ?? "").StartsWith($"Tất cả ({LegendCatalog.All.Count})", StringComparison.Ordinal)
+                             || (b.Content?.ToString() ?? "").StartsWith($"All ({LegendCatalog.All.Count})", StringComparison.Ordinal));
+                allChip.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                var allLegends = legendCombo.ItemsSource!.Cast<LegendTemplate>().ToArray();
+                Assert.Equal(LegendCatalog.All.Count, allLegends.Length);
+                Assert.True(LegendCatalog.PositionMatchTier(allLegends[0], selectedPlayer) <= 1);
+
+                // 2. MakeWonderkidDialog for Christian Pulisic (AMR/AML/AMC) defaults to attacking midfield/winger legends
+                var pulisic = shell.State.World.Players.First(p => p.DisplayName == "Christian Pulisic");
+                var dlg = new MakeWonderkidDialog(shell.State, pulisic);
+                dlg.Show();
+                ForceLayout(dlg);
+                try
+                {
+                    var dlgLegendList = dlg.GetVisualDescendants().OfType<ListBox>().First();
+                    var dlgMatched = dlgLegendList.ItemsSource!.Cast<LegendTemplate>().ToArray();
+                    Assert.NotEmpty(dlgMatched);
+                    Assert.True(dlgMatched.Length < LegendCatalog.All.Count);
+                    Assert.All(dlgMatched, l => Assert.True(LegendCatalog.PositionMatchTier(l, pulisic) <= 2));
+                    Assert.DoesNotContain(dlgMatched, l => l.PrimaryPosition == PositionSlot.Goalkeeper);
+
+                    var dlgAllChip = dlg.GetVisualDescendants().OfType<Button>()
+                        .First(b => (b.Content?.ToString() ?? "").StartsWith($"Tất cả ({LegendCatalog.All.Count})", StringComparison.Ordinal)
+                                 || (b.Content?.ToString() ?? "").StartsWith($"All ({LegendCatalog.All.Count})", StringComparison.Ordinal));
+                    dlgAllChip.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    ForceLayout(dlg);
+                    Assert.Equal(LegendCatalog.All.Count, dlgLegendList.ItemsSource!.Cast<LegendTemplate>().Count());
+                }
+                finally
+                {
+                    dlg.Close();
+                }
+            }
+            finally
+            {
+                shell.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void SquadBuilder_ApplyLoadedFmf_ShowsHonestAppliedAndFallbackBanners()
+    {
+        HeadlessDispatcher.Run(() =>
+        {
+            Loc.SetLanguage(UiLanguage.Vietnamese);
+            var shell = new MainShellWindow(new WorkspaceState(SandboxWorldGenerator.Create()), suppressAutoOnboarding: true, autoConnectLive: false);
+            shell.Width = 1480;
+            shell.Height = 920;
+            shell.Show();
+            ForceLayout(shell);
+            try
+            {
+                shell.SelectSection(2);
+                ForceLayout(shell);
+                var sb = shell.GetVisualDescendants().OfType<SquadBuilderView>().First();
+
+                // 1. Detected .fmf updates formation & preset and displays unmistakable FMF APPLIED banner
+                shell.State.ApplyLoadedFmf(new FmfProbeResult(
+                    "3-4-3",
+                    TacticalPresetKind.Gegenpress,
+                    "AttackV3.fmf",
+                    TeamMentality.Attacking,
+                    WasZlibDecompressed: true,
+                    MappedFromAlias: "3-4-2-1"));
+                ForceLayout(shell);
+
+                Assert.Equal("3-4-3", shell.State.SelectedFormationName);
+                Assert.Equal(TacticalPresetKind.Gegenpress, shell.State.SelectedPreset);
+                Assert.Contains(sb.GetVisualDescendants().OfType<TextBlock>(),
+                    t => t.IsVisible && (t.Text ?? "").Contains("ĐÃ ÁP DỤNG .FMF"));
+                Assert.Contains(sb.GetVisualDescendants().OfType<TextBlock>(),
+                    t => (t.Text ?? "").Contains("AttackV3.fmf") && (t.Text ?? "").Contains("3-4-3"));
+
+                // 2. Undetected binary .fmf must display honest manual-match guidance rather than pretending it parsed a formation
+                shell.State.ApplyLoadedFmf(new FmfProbeResult(null, null, "SecretCustom.fmf"));
+                ForceLayout(shell);
+                Assert.Contains(sb.GetVisualDescendants().OfType<TextBlock>(),
+                    t => t.IsVisible && (t.Text ?? "").Contains("CẦN CHỌN SƠ ĐỒ"));
+                Assert.Contains(sb.GetVisualDescendants().OfType<TextBlock>(),
+                    t => (t.Text ?? "").Contains("SecretCustom.fmf") && (t.Text ?? "").Contains("không chứa nhãn sơ đồ"));
+
+                // 3. Clearing LoadedFmf hides the banner cleanly
+                shell.State.ClearLoadedFmf();
+                ForceLayout(shell);
+                Assert.DoesNotContain(sb.GetVisualDescendants().OfType<TextBlock>(),
+                    t => t.IsEffectivelyVisible && (t.Text ?? "").Contains("SecretCustom.fmf"));
+            }
+            finally
+            {
+                shell.Close();
+            }
+        });
+    }
+
     static void SavePng(Window win, string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

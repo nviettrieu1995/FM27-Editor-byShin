@@ -19,6 +19,7 @@ public sealed class MakeWonderkidDialog : Window
     readonly PlayerEntity _player;
     WonderkidTier _selectedTier = WonderkidTier.S;
     bool _useLegendTemplate = true;
+    string _posFilter = "MATCH";
     LegendTemplate _selectedLegend = LegendCatalog.All[0];
 
     public MakeWonderkidResult? AppliedResult { get; private set; }
@@ -39,13 +40,12 @@ public sealed class MakeWonderkidDialog : Window
 
         // Pre-pick matching Legend for player's position
         var bestPos = WonderkidForge.DeterminePrimarySlot(player);
-        _selectedLegend = LegendCatalog.All.FirstOrDefault(l => l.PrimaryPosition == bestPos)
-                          ?? LegendCatalog.All.FirstOrDefault(l => l.SecondaryPositions.Contains(bestPos))
-                          ?? LegendCatalog.All[0];
+        _selectedLegend = LegendCatalog.RecommendForPlayer(player, strictPositionOnly: true).FirstOrDefault() ?? LegendCatalog.All[0];
 
         var modePanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var tierChipsWrap = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
         var tierDescText = new TextBlock { FontSize = OriginTheme.TypeSm, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap };
+        var posFilterWrap = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
 
         var legendFilterBox = new TextBox
         {
@@ -100,29 +100,83 @@ public sealed class MakeWonderkidDialog : Window
             tierDescText.Text = $"{(vi ? cur.LabelVi : cur.LabelEn)} — {(vi ? cur.SubtitleVi : cur.SubtitleEn)}";
         }
 
-        void RefreshLegendList()
+        void RefreshLegendList(bool preferBestMatch = false)
         {
             string q = legendFilterBox.Text?.Trim() ?? "";
-            var filtered = string.IsNullOrWhiteSpace(q)
-                ? LegendCatalog.All.ToArray()
-                : LegendCatalog.All.Where(l =>
-                    l.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || l.RoleCode.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || l.FavouredClub.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || l.NationalityName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || l.ArchetypeVi.Contains(q, StringComparison.OrdinalIgnoreCase)).ToArray();
+            IReadOnlyList<LegendTemplate> basePool = _posFilter == "MATCH"
+                ? LegendCatalog.RecommendForPlayer(_player, strictPositionOnly: true)
+                : LegendCatalog.RecommendForPlayer(_player, strictPositionOnly: false)
+                    .Where(l => _posFilter == "ALL" || LegendCatalog.LineCodeOf(l.PrimaryPosition) == _posFilter)
+                    .ToArray();
+
+            bool MatchesQuery(LegendTemplate l) =>
+                string.IsNullOrWhiteSpace(q)
+                || l.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || l.RoleCode.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || l.FavouredClub.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || l.NationalityName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || EnumCatalog.ShortPosCode(l.PrimaryPosition).Contains(q, StringComparison.OrdinalIgnoreCase)
+                || l.SecondaryPositions.Any(sp => EnumCatalog.ShortPosCode(sp).Contains(q, StringComparison.OrdinalIgnoreCase))
+                || l.ArchetypeVi.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || l.ArchetypeEn.Contains(q, StringComparison.OrdinalIgnoreCase);
+
+            var filtered = basePool.Where(MatchesQuery).ToArray();
+            if (filtered.Length == 0 && !string.IsNullOrWhiteSpace(q))
+                filtered = LegendCatalog.RecommendForPlayer(_player, strictPositionOnly: false).Where(MatchesQuery).ToArray();
+            if (filtered.Length == 0)
+                filtered = [.. LegendCatalog.RecommendForPlayer(_player, strictPositionOnly: false)];
 
             legendList.ItemsSource = filtered;
             if (filtered.Length > 0)
             {
-                int idx = Array.FindIndex(filtered, x => x.Key == _selectedLegend.Key);
+                int idx = preferBestMatch ? 0 : Array.FindIndex(filtered, x => x.Key == _selectedLegend.Key);
                 legendList.SelectedIndex = idx >= 0 ? idx : 0;
+            }
+        }
+
+        void RefreshPosFilterChips()
+        {
+            posFilterWrap.Children.Clear();
+            string posTag = _player.PrimaryPositionCode();
+            foreach (var (code, label) in new[]
+            {
+                ("MATCH", Loc.T($"Match ({posTag})", $"Cùng vị trí ({posTag})")),
+                ("ALL", Loc.T($"All ({LegendCatalog.All.Count})", $"Tất cả ({LegendCatalog.All.Count})")),
+                ("GK", Loc.T("GK", "Thủ môn")),
+                ("DEF", Loc.T("DEF", "Hậu vệ")),
+                ("MID", Loc.T("MID", "Tiền vệ")),
+                ("AM", Loc.T("AM/W", "TVC / Cánh")),
+                ("ST", Loc.T("ST", "Tiền đạo")),
+            })
+            {
+                bool active = _posFilter == code;
+                var b = new Button
+                {
+                    Content = label,
+                    Classes = { "chip" },
+                    Height = 26,
+                    Padding = new Thickness(9, 0),
+                    FontSize = 11.5,
+                    FontWeight = active ? FontWeight.Bold : FontWeight.Medium,
+                    BorderBrush = active ? OriginTheme.AccentViolet : OriginTheme.BorderSubtle,
+                    Foreground = active ? OriginTheme.AccentViolet : OriginTheme.TextSecondary,
+                };
+                string cap = code;
+                b.Click += (_, _) =>
+                {
+                    _posFilter = cap;
+                    RefreshPosFilterChips();
+                    RefreshLegendList(preferBestMatch: cap == "MATCH");
+                    RefreshPreview();
+                };
+                posFilterWrap.Children.Add(b);
             }
         }
 
         legendList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LegendTemplate>((l, _) =>
         {
             if (l is null) return new TextBlock();
+            string star = LegendCatalog.PositionMatchTier(l, _player) <= 1 ? "★ " : "";
             return new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
@@ -131,7 +185,7 @@ public sealed class MakeWonderkidDialog : Window
                 {
                     new TextBlock
                     {
-                        Text = $"{l.Name} · {EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.RoleCode}",
+                        Text = $"{star}{l.Name} · {EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.RoleCode}",
                         FontSize = OriginTheme.TypeBody,
                         FontWeight = FontWeight.SemiBold,
                         Foreground = OriginTheme.TextPrimary,
@@ -284,10 +338,12 @@ public sealed class MakeWonderkidDialog : Window
             }
         };
 
+        legendSection.Children.Add(posFilterWrap);
         legendSection.Children.Add(legendFilterBox);
         legendSection.Children.Add(legendList);
 
         RefreshTierUi();
+        RefreshPosFilterChips();
         RefreshLegendList();
         RefreshModeUi();
         RefreshPreview();

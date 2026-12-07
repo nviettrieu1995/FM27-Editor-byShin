@@ -228,4 +228,38 @@ public sealed class WonderkidAndRegenTests
             Assert.Equal(preset.NameEn, classified.NameEn);
         }
     }
+
+    [Fact]
+    public void LegendCatalog_RecommendForPlayer_PrioritizesAndFiltersByPlayerPositions()
+    {
+        var world = SandboxWorldGenerator.Create();
+        var template = world.Players[0].Clone();
+
+        // 1. Midfielder DM/MC/AMC (like Christian Comotto): exact DM primary ranked first, strict mode excludes GK / DC / pure ST
+        var mid = template.Clone();
+        Array.Fill(mid.Positions, (byte)1);
+        mid.Positions[(int)PositionSlot.DefensiveMidfielder] = 20;
+        mid.Positions[(int)PositionSlot.MidfielderCentral] = 18;
+        mid.Positions[(int)PositionSlot.AttackingMidCentral] = 15;
+
+        var strictMid = LegendCatalog.RecommendForPlayer(mid, strictPositionOnly: true);
+        Assert.NotEmpty(strictMid);
+        Assert.Equal(PositionSlot.DefensiveMidfielder, strictMid[0].PrimaryPosition);
+        Assert.DoesNotContain(strictMid, l => l.PrimaryPosition == PositionSlot.Goalkeeper);
+        Assert.All(strictMid, l => Assert.True(LegendCatalog.PositionMatchTier(l, mid) <= 2));
+
+        var allOrderedMid = LegendCatalog.RecommendForPlayer(mid, strictPositionOnly: false);
+        Assert.Equal(LegendCatalog.All.Count, allOrderedMid.Count);
+        Assert.True(LegendCatalog.PositionMatchTier(allOrderedMid[0], mid) == 0);
+        Assert.True(LegendCatalog.PositionMatchTier(allOrderedMid[^1], mid) >= 3);
+
+        // 2. Goalkeeper: strict mode returns only Goalkeeper legends
+        var gk = template.Clone();
+        Array.Fill(gk.Positions, (byte)1);
+        gk.Positions[(int)PositionSlot.Goalkeeper] = 20;
+
+        var strictGk = LegendCatalog.RecommendForPlayer(gk, strictPositionOnly: true);
+        Assert.NotEmpty(strictGk);
+        Assert.All(strictGk, l => Assert.Equal(PositionSlot.Goalkeeper, l.PrimaryPosition));
+    }
 }

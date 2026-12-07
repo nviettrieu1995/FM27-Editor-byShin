@@ -383,7 +383,8 @@ public sealed class RegenLabView : UserControl
         var refDate = _state.World.GameDate;
         WonderkidTier wkTier = WonderkidTier.S;
         bool wkUseLegend = true;
-        string wkPosFilter = "ALL";
+        string wkPosFilter = "MATCH";
+        bool suppressLegendSelect = false;
         LegendTemplate wkLegend = LegendCatalog.All.FirstOrDefault(l => l.Key == "pirlo") ?? LegendCatalog.All[0];
 
         var wkSearchBox = new TextBox
@@ -427,8 +428,13 @@ public sealed class RegenLabView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        string FormatLegendItem(LegendTemplate? l) =>
-            l is null ? "" : $"{EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.Name} · {l.RoleCode} ({l.FavouredClub})";
+        string FormatLegendItem(LegendTemplate? l)
+        {
+            if (l is null) return "";
+            var sel = wkPlayerCombo.SelectedItem as PlayerEntity;
+            string prefix = sel is not null && LegendCatalog.PositionMatchTier(l, sel) <= 1 ? "★ " : "";
+            return $"{prefix}{EnumCatalog.ShortPosCode(l.PrimaryPosition)} · {l.Name} · {l.RoleCode} ({l.FavouredClub})";
+        }
 
         var wkLegendCombo = new ComboBox
         {
@@ -609,72 +615,58 @@ public sealed class RegenLabView : UserControl
             }
         }
 
-        void RefreshWkPlayerCombo()
+        void RefreshWkLegendList(bool preferBestMatch = false)
         {
-            string q = wkSearchBox.Text?.Trim() ?? "";
-            var clubId = _state.TargetClub?.Id ?? 0;
-            var matches = _state.World.Players
-                .Where(p => !string.IsNullOrWhiteSpace(p.DisplayName)
-                            && (string.IsNullOrWhiteSpace(q)
-                                || p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                                || p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(p => p.ClubId == clubId ? 0 : 1)
-                .ThenBy(p => { int age = p.AgeAt(refDate); return age is >= 15 and <= 23 ? 0 : 1; })
-                .ThenByDescending(p => p.Pa)
-                .Take(80)
-                .ToArray();
-            wkPlayerCombo.ItemsSource = matches;
-            if (matches.Length > 0)
-            {
-                wkPlayerCombo.SelectedItem = matches[0];
-                wkPlayerCombo.SelectedIndex = 0;
-            }
-            else
-            {
-                wkPlayerCombo.SelectedItem = null;
-            }
-            RefreshPlayerChip();
-            RefreshWkPreview();
-        }
-        OriginTheme.BindDebouncedTextChanged(wkSearchBox, RefreshWkPlayerCombo);
-        wkPlayerCombo.SelectionChanged += (_, _) => { RefreshPlayerChip(); RefreshWkPreview(); };
-
-        void RefreshWkLegendList()
-        {
+            var selPlayer = wkPlayerCombo.SelectedItem as PlayerEntity;
             string lq = wkLegendFilterBox.Text?.Trim() ?? "";
-            bool MatchesLine(LegendTemplate l) => wkPosFilter switch
-            {
-                "GK" => l.PrimaryPosition == PositionSlot.Goalkeeper,
-                "DEF" => l.PrimaryPosition is PositionSlot.DefenderLeft or PositionSlot.DefenderCentral or PositionSlot.DefenderRight or PositionSlot.WingBackLeft or PositionSlot.WingBackRight,
-                "MID" => l.PrimaryPosition is PositionSlot.DefensiveMidfielder or PositionSlot.MidfielderLeft or PositionSlot.MidfielderCentral or PositionSlot.MidfielderRight,
-                "AM" => l.PrimaryPosition is PositionSlot.AttackingMidLeft or PositionSlot.AttackingMidCentral or PositionSlot.AttackingMidRight,
-                "ST" => l.PrimaryPosition == PositionSlot.Striker,
-                _ => true,
-            };
 
-            var filtered = LegendCatalog.All
-                .Where(l => MatchesLine(l) && (string.IsNullOrWhiteSpace(lq)
-                    || l.Name.Contains(lq, StringComparison.OrdinalIgnoreCase)
-                    || l.FavouredClub.Contains(lq, StringComparison.OrdinalIgnoreCase)
-                    || l.NationalityName.Contains(lq, StringComparison.OrdinalIgnoreCase)
-                    || EnumCatalog.ShortPosCode(l.PrimaryPosition).Contains(lq, StringComparison.OrdinalIgnoreCase)
-                    || l.RoleCode.Contains(lq, StringComparison.OrdinalIgnoreCase)))
-                .ToArray();
+            IReadOnlyList<LegendTemplate> basePool = wkPosFilter == "MATCH" && selPlayer is not null
+                ? LegendCatalog.RecommendForPlayer(selPlayer, strictPositionOnly: true)
+                : LegendCatalog.RecommendForPlayer(selPlayer, strictPositionOnly: false)
+                    .Where(l => wkPosFilter == "ALL" || LegendCatalog.LineCodeOf(l.PrimaryPosition) == wkPosFilter)
+                    .ToArray();
+
+            bool MatchesQuery(LegendTemplate l) =>
+                string.IsNullOrWhiteSpace(lq)
+                || l.Name.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                || l.FavouredClub.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                || l.NationalityName.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                || EnumCatalog.ShortPosCode(l.PrimaryPosition).Contains(lq, StringComparison.OrdinalIgnoreCase)
+                || l.SecondaryPositions.Any(sp => EnumCatalog.ShortPosCode(sp).Contains(lq, StringComparison.OrdinalIgnoreCase))
+                || l.RoleCode.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                || l.ArchetypeVi.Contains(lq, StringComparison.OrdinalIgnoreCase)
+                || l.ArchetypeEn.Contains(lq, StringComparison.OrdinalIgnoreCase);
+
+            var filtered = basePool.Where(MatchesQuery).ToArray();
+            if (filtered.Length == 0 && !string.IsNullOrWhiteSpace(lq))
+                filtered = LegendCatalog.RecommendForPlayer(selPlayer, strictPositionOnly: false).Where(MatchesQuery).ToArray();
             if (filtered.Length == 0)
-                filtered = [.. LegendCatalog.All];
+                filtered = [.. LegendCatalog.RecommendForPlayer(selPlayer, strictPositionOnly: false)];
 
-            wkLegendCombo.ItemsSource = filtered;
-            var picked = filtered.FirstOrDefault(l => l.Key == wkLegend.Key) ?? filtered[0];
-            wkLegend = picked;
-            wkLegendCombo.SelectedItem = picked;
+            suppressLegendSelect = true;
+            try
+            {
+                wkLegendCombo.ItemsSource = filtered;
+                var picked = preferBestMatch
+                    ? filtered[0]
+                    : filtered.FirstOrDefault(l => l.Key == wkLegend.Key) ?? filtered[0];
+                wkLegend = picked;
+                wkLegendCombo.SelectedItem = picked;
+            }
+            finally
+            {
+                suppressLegendSelect = false;
+            }
         }
 
         void RefreshPosFilterChips()
         {
             wkPosFilterWrap.Children.Clear();
+            string posTag = (wkPlayerCombo.SelectedItem as PlayerEntity)?.PrimaryPositionCode() ?? Loc.T("Pos", "Vị trí");
             foreach (var (code, label) in new[]
             {
-                ("ALL", Loc.T("All 64", $"Tất cả ({LegendCatalog.All.Count})")),
+                ("MATCH", Loc.T($"Match ({posTag})", $"Cùng vị trí ({posTag})")),
+                ("ALL", Loc.T($"All ({LegendCatalog.All.Count})", $"Tất cả ({LegendCatalog.All.Count})")),
                 ("GK", Loc.T("GK", "Thủ môn")),
                 ("DEF", Loc.T("DEF", "Hậu vệ")),
                 ("MID", Loc.T("MID", "Tiền vệ")),
@@ -695,10 +687,58 @@ public sealed class RegenLabView : UserControl
                     Foreground = active ? OriginTheme.AccentViolet : OriginTheme.TextSecondary,
                 };
                 string cap = code;
-                b.Click += (_, _) => { wkPosFilter = cap; RefreshPosFilterChips(); RefreshWkLegendList(); RefreshWkPreview(); };
+                b.Click += (_, _) => { wkPosFilter = cap; RefreshPosFilterChips(); RefreshWkLegendList(preferBestMatch: cap == "MATCH"); RefreshWkPreview(); };
                 wkPosFilterWrap.Children.Add(b);
             }
         }
+
+        bool suppressPlayerSelect = false;
+        void RefreshWkPlayerCombo()
+        {
+            string q = wkSearchBox.Text?.Trim() ?? "";
+            var clubId = _state.TargetClub?.Id ?? 0;
+            var matches = _state.World.Players
+                .Where(p => !string.IsNullOrWhiteSpace(p.DisplayName)
+                            && (string.IsNullOrWhiteSpace(q)
+                                || p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                                || p.ClubName.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(p => p.ClubId == clubId ? 0 : 1)
+                .ThenBy(p => { int age = p.AgeAt(refDate); return age is >= 15 and <= 23 ? 0 : 1; })
+                .ThenByDescending(p => p.Pa)
+                .Take(80)
+                .ToArray();
+            suppressPlayerSelect = true;
+            try
+            {
+                wkPlayerCombo.ItemsSource = matches;
+                if (matches.Length > 0)
+                {
+                    wkPlayerCombo.SelectedItem = matches[0];
+                    wkPlayerCombo.SelectedIndex = 0;
+                }
+                else
+                {
+                    wkPlayerCombo.SelectedItem = null;
+                }
+            }
+            finally
+            {
+                suppressPlayerSelect = false;
+            }
+            RefreshPlayerChip();
+            RefreshPosFilterChips();
+            RefreshWkLegendList(preferBestMatch: wkPosFilter == "MATCH");
+            RefreshWkPreview();
+        }
+        OriginTheme.BindDebouncedTextChanged(wkSearchBox, RefreshWkPlayerCombo);
+        wkPlayerCombo.SelectionChanged += (_, _) =>
+        {
+            if (suppressPlayerSelect) return;
+            RefreshPlayerChip();
+            RefreshPosFilterChips();
+            RefreshWkLegendList(preferBestMatch: wkPosFilter == "MATCH");
+            RefreshWkPreview();
+        };
 
         void RefreshWkControls()
         {
@@ -756,7 +796,15 @@ public sealed class RegenLabView : UserControl
         }
 
         OriginTheme.BindDebouncedTextChanged(wkLegendFilterBox, () => { RefreshWkLegendList(); RefreshWkPreview(); });
-        wkLegendCombo.SelectionChanged += (_, _) => { if (wkLegendCombo.SelectedItem is LegendTemplate lt) { wkLegend = lt; RefreshWkPreview(); } };
+        wkLegendCombo.SelectionChanged += (_, _) =>
+        {
+            if (suppressLegendSelect) return;
+            if (wkLegendCombo.SelectedItem is LegendTemplate lt)
+            {
+                wkLegend = lt;
+                RefreshWkPreview();
+            }
+        };
         wkKeepPos.IsCheckedChanged += (_, _) => RefreshWkPreview();
         wkTraits.IsCheckedChanged += (_, _) => RefreshWkPreview();
         wkTwoFoot.IsCheckedChanged += (_, _) => RefreshWkPreview();
@@ -769,8 +817,6 @@ public sealed class RegenLabView : UserControl
         legendSearchRow.Children.Add(wkLegendCombo);
         wkLegendSection.Children.Add(legendSearchRow);
 
-        RefreshPosFilterChips();
-        RefreshWkLegendList();
         RefreshWkPlayerCombo();
         RefreshWkControls();
 

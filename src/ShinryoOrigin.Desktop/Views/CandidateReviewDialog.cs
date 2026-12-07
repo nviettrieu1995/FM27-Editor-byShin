@@ -44,7 +44,10 @@ public sealed class CandidateReviewDialog : Window
             report.Starter,
             report.StarterScore,
             OriginTheme.AccentCyan,
-            referenceDate));
+            referenceDate,
+            openProfile is not null && report.Starter is not null
+                ? () => { openProfile(report.Starter); Close(); }
+                : null));
 
         var vsPill = new StackPanel
         {
@@ -76,7 +79,10 @@ public sealed class CandidateReviewDialog : Window
             report.Candidate,
             report.CandidateScore,
             OriginTheme.AccentEmerald,
-            referenceDate);
+            referenceDate,
+            openProfile is not null
+                ? () => { openProfile(report.Candidate); Close(); }
+                : null);
         Grid.SetColumn(candCluster, 2);
         topClusterGrid.Children.Add(candCluster);
 
@@ -295,7 +301,7 @@ public sealed class CandidateReviewDialog : Window
     static Control SetRow(Control c, int row) { Grid.SetRow(c, row); return c; }
     static Control SetColSimple(Control c, int col) { Grid.SetColumn(c, col); return c; }
 
-    static Border PlayerHeaderCluster(string tag, PlayerEntity? p, double roleScore, IBrush accent, DateOnly refDate)
+    static Border PlayerHeaderCluster(string tag, PlayerEntity? p, double roleScore, IBrush accent, DateOnly refDate, Action? onClickHeader = null)
     {
         if (p is null)
         {
@@ -310,7 +316,8 @@ public sealed class CandidateReviewDialog : Window
             };
         }
 
-        var crestShort = p.ClubName.Length >= 3 ? p.ClubName[..3].ToUpperInvariant() : p.ClubName.ToUpperInvariant();
+        string clubName = p.ClubName ?? "";
+        var crestShort = clubName.Length >= 3 ? clubName[..3].ToUpperInvariant() : clubName.ToUpperInvariant();
         var info = new StackPanel
         {
             Spacing = 4,
@@ -325,8 +332,8 @@ public sealed class CandidateReviewDialog : Window
                     Spacing = 5,
                     Children =
                     {
-                        new ClubCrestControl(p.ClubId, p.ClubName, crestShort, 16),
-                        new TextBlock { Text = $"{p.PrimaryPositionCode()} · {p.ClubName} · {p.AgeAt(refDate)} {(Loc.IsVi ? "tuổi" : "yrs")}", FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                        new ClubCrestControl(p.ClubId, clubName, crestShort, 16),
+                        new TextBlock { Text = $"{p.PrimaryPositionCode()} · {clubName} · {p.AgeAt(refDate)} {(Loc.IsVi ? "tuổi" : "yrs")}", FontSize = 12, Foreground = OriginTheme.TextMuted, VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
                 new StackPanel
@@ -362,7 +369,7 @@ public sealed class CandidateReviewDialog : Window
         Grid.SetColumn(scoreBox, 2);
         grid.Children.Add(scoreBox);
 
-        return new Border
+        var card = new Border
         {
             Background = OriginTheme.CardElevatedBg,
             BorderBrush = accent,
@@ -371,6 +378,13 @@ public sealed class CandidateReviewDialog : Window
             Padding = new Thickness(14, 10),
             Child = grid,
         };
+        if (onClickHeader is not null)
+        {
+            card.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+            ToolTip.SetTip(card, Loc.T($"Click to open {p.DisplayName}'s profile", $"Bấm để mở hồ sơ của {p.DisplayName}"));
+            card.PointerPressed += (_, _) => onClickHeader();
+        }
+        return card;
     }
 
     static Border TraitPanel(string title, string playerName, TraitAuditReport report, IBrush accent, bool vi)

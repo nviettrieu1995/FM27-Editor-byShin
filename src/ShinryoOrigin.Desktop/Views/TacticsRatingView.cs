@@ -1753,9 +1753,22 @@ public sealed class TacticsRatingView : UserControl
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             var probe = FormationCatalog.ProbeFmf(files[0].Name, ms.ToArray());
-            if (probe.Preset is not null) _state.SelectedPreset = probe.Preset.Value;
-            if (probe.FormationName is not null) _state.SetFormation(probe.FormationName);
-            _state.NotifyTacticsChanged();
+            _state.ApplyLoadedFmf(probe);
+            if (probe.HasDetectedHint)
+            {
+                string formLabel = probe.FormationName ?? _state.SelectedFormationName;
+                string presetLabel = TacticalPresets.NameOf(probe.Preset ?? _state.SelectedPreset, Loc.IsVi);
+                _state.NotifyToast(Loc.T(
+                    $"Applied '{probe.FileName}' ({formLabel} · {presetLabel}).",
+                    $"Đã áp dụng '{probe.FileName}' ({formLabel} · {presetLabel})."));
+            }
+            else
+            {
+                _state.NotifyToast(Loc.T(
+                    $"Loaded '{probe.FileName}' — pick your Formation & Preset in the top bar if it wasn't auto-detected.",
+                    $"Đã đọc '{probe.FileName}' — chọn Sơ đồ & Phong cách ở thanh trên nếu chưa tự nhận diện đúng sơ đồ."),
+                    isWarning: true);
+            }
         }
         catch (Exception ex)
         {

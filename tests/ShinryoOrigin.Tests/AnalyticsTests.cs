@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using ShinryoOrigin.Analytics.DataHub;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Analytics.Scouting;
@@ -409,5 +411,38 @@ public class AnalyticsTests
         var stRecs = TraitFitEngine.EvaluateAllTraits(stWeakAgility, PositionSlot.Striker, afA, TacticalPresetKind.Balanced);
         Assert.Contains("Khéo léo", stRecs.First(r => r.Trait == TraitFlag.AttemptsOverheadKicks).AttrNoteVi ?? "");
         Assert.Null(cbRecs.First(r => r.Trait == TraitFlag.AvoidsUsingWeakerFoot).AttrNoteEn); // partial foot 0/18 ignored
+    }
+
+    [Fact]
+    public void FormationCatalog_ProbeFmf_DecompressesZlibAndHandlesAliasesHonestly()
+    {
+        // 1. Zlib-compressed binary payload with generic filename containing UTF-16LE "3-4-2-1" + ASCII "Gegenpress" & "Attacking"
+        using var compressedBody = new MemoryStream();
+        using (var zlib = new ZLibStream(compressedBody, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            byte[] headerMarker = Encoding.ASCII.GetBytes("TACTIC_HDR\0");
+            byte[] utf16Form = Encoding.Unicode.GetBytes("Formation: 3-4-2-1 Wide");
+            byte[] tailAscii = Encoding.ASCII.GetBytes("\0Style=Gegenpress\0Mentality=Attacking\0");
+            zlib.Write(headerMarker);
+            zlib.Write(utf16Form);
+            zlib.Write(tailAscii);
+        }
+
+        byte[] fmfBytes = [0x01, 0x02, 0x66, 0x6D, 0x66, 0x00, .. compressedBody.ToArray()];
+        var detected = FormationCatalog.ProbeFmf("CustomV3.fmf", fmfBytes);
+        Assert.True(detected.WasZlibDecompressed);
+        Assert.True(detected.HasDetectedHint);
+        Assert.Equal("3-4-3", detected.FormationName);
+        Assert.Equal("3-4-2-1", detected.MappedFromAlias);
+        Assert.Equal(TacticalPresetKind.Gegenpress, detected.Preset);
+        Assert.Equal(TeamMentality.Attacking, detected.Mentality);
+
+        // 2. Opaque binary .fmf with generic filename and no readable tokens must report HasDetectedHint == false
+        byte[] opaque = [0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01, 0x02, 0x03, 0x11, 0x22, 0x33, 0x44];
+        var undetected = FormationCatalog.ProbeFmf("MySecretTac.fmf", opaque);
+        Assert.False(undetected.HasDetectedHint);
+        Assert.Null(undetected.FormationName);
+        Assert.Null(undetected.Preset);
+        Assert.Null(undetected.Mentality);
     }
 }

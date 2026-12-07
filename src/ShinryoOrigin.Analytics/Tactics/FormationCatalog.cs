@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using ShinryoOrigin.Analytics.Roles;
 using ShinryoOrigin.Core.Domain;
@@ -17,7 +18,16 @@ public sealed record FormationSlot(
 
 public sealed record FormationTemplate(string Name, IReadOnlyList<FormationSlot> Slots);
 
-public sealed record FmfProbeResult(string? FormationName, TacticalPresetKind? Preset, string FileName);
+public sealed record FmfProbeResult(
+    string? FormationName,
+    TacticalPresetKind? Preset,
+    string FileName,
+    TeamMentality? Mentality = null,
+    bool WasZlibDecompressed = false,
+    string? MappedFromAlias = null)
+{
+    public bool HasDetectedHint => FormationName is not null || Preset is not null || Mentality is not null;
+}
 
 /// <summary>All 12 official FM27 formations with normalized pitch coordinates (0..1) and default roles.</summary>
 public static class FormationCatalog
@@ -190,41 +200,218 @@ public static class FormationCatalog
     public static FormationTemplate FindOrDefault(string? name) =>
         All.FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? All[0];
 
-    /// <summary>Detects formation & tactical style hints from an FM .fmf filename or raw ASCII markers.</summary>
+    /// <summary>Detects formation, tactical style, and mentality hints from an FM .fmf filename, raw strings, or embedded Zlib streams.</summary>
     public static FmfProbeResult ProbeFmf(string filePath, ReadOnlySpan<byte> bytes)
     {
         string name = Path.GetFileNameWithoutExtension(filePath);
-        string textHint = name + " " + ExtractAsciiTokens(bytes, 4096);
-        string? matchedFormation = All.Select(f => f.Name)
-            .FirstOrDefault(fn => textHint.Contains(fn.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)
-                || textHint.Contains(fn, StringComparison.OrdinalIgnoreCase));
-        if (matchedFormation is null && textHint.Contains("343", StringComparison.OrdinalIgnoreCase)) matchedFormation = "3-4-3";
-        if (matchedFormation is null && textHint.Contains("4231", StringComparison.OrdinalIgnoreCase)) matchedFormation = "4-2-3-1";
-        if (matchedFormation is null && textHint.Contains("433", StringComparison.OrdinalIgnoreCase)) matchedFormation = "4-3-3";
-        if (matchedFormation is null && textHint.Contains("442", StringComparison.OrdinalIgnoreCase)) matchedFormation = "4-4-2";
+        var (streams, wasZlib) = TryExtractDecompressedBuffers(bytes);
 
+        var hintSb = new StringBuilder(4096);
+        hintSb.Append(name).Append(' ');
+        AppendReadableStrings(hintSb, bytes, maxBytes: 8192, maxChars: 4096);
+        foreach (byte[] buf in streams)
+        {
+            hintSb.Append(' ');
+            AppendReadableStrings(hintSb, buf, maxBytes: Math.Min(buf.Length, 256 * 1024), maxChars: 16384);
+        }
+
+        string textHint = hintSb.ToString();
+        string? matchedFormation = null;
+        string? mappedFromAlias = null;
+
+        // 1. Exact official names (longest first so "4-1-2-1-2 Narrow" beats shorter tokens)
+        foreach (string fn in All.Select(f => f.Name).OrderByDescending(n => n.Length))
+        {
+            if (textHint.Contains(fn, StringComparison.OrdinalIgnoreCase)
+                || textHint.Contains(fn.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
+            {
+                matchedFormation = fn;
+                break;
+            }
+        }
+
+        // 2. Common FM formation codes & closest-template aliases
+        if (matchedFormation is null)
+        {
+            (string Pattern, string Target, string? Alias)[] aliases =
+            [
+                ("4-1-2-1-2", "4-1-2-1-2 Narrow", "4-1-2-1-2"),
+                ("41212", "4-1-2-1-2 Narrow", "4-1-2-1-2"),
+                ("4-4-2 diamond", "4-4-2 Diamond", null),
+                ("diamond", "4-4-2 Diamond", null),
+                ("4-2-3-1", "4-2-3-1", null),
+                ("4231", "4-2-3-1", null),
+                ("4-1-2-2-1", "4-3-3", "4-1-2-2-1"),
+                ("41221", "4-3-3", "4-1-2-2-1"),
+                ("4-3-3", "4-3-3", null),
+                ("433", "4-3-3", null),
+                ("3-4-2-1", "3-4-3", "3-4-2-1"),
+                ("3421", "3-4-3", "3-4-2-1"),
+                ("3-4-3", "3-4-3", null),
+                ("343", "3-4-3", null),
+                ("4-2-4", "4-2-2-2", "4-2-4"),
+                ("424", "4-2-2-2", "4-2-4"),
+                ("4-2-2-2", "4-2-2-2", null),
+                ("4222", "4-2-2-2", null),
+                ("5-2-1-2", "5-3-2", "5-2-1-2"),
+                ("5212", "5-3-2", "5-2-1-2"),
+                ("5-2-3", "5-2-3", null),
+                ("523", "5-2-3", null),
+                ("5-3-2", "5-3-2", null),
+                ("532", "5-3-2", null),
+                ("4-3-2-1", "4-3-2-1", null),
+                ("4321", "4-3-2-1", null),
+                ("4-1-4-1", "4-1-4-1", null),
+                ("4141", "4-1-4-1", null),
+                ("4-5-1", "4-1-4-1", "4-5-1"),
+                ("451", "4-1-4-1", "4-5-1"),
+                ("4-4-1-1", "4-2-3-1", "4-4-1-1"),
+                ("4411", "4-2-3-1", "4-4-1-1"),
+                ("3-5-2", "3-5-2", null),
+                ("352", "3-5-2", null),
+                ("4-4-2", "4-4-2", null),
+                ("442", "4-4-2", null),
+            ];
+
+            foreach (var (pat, target, alias) in aliases)
+            {
+                if (textHint.Contains(pat, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedFormation = target;
+                    mappedFromAlias = alias;
+                    break;
+                }
+            }
+        }
+
+        // 3. Preset matching (all 10 official presets, specific before general)
         TacticalPresetKind? preset = null;
-        if (textHint.Contains("gegen", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.Gegenpress;
+        if (textHint.Contains("vertical tiki", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.VerticalTikiTaka;
         else if (textHint.Contains("tiki", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.TikiTaka;
+        else if (textHint.Contains("gegen", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.Gegenpress;
         else if (textHint.Contains("wing", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.WingPlay;
-        else if (textHint.Contains("route", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.RouteOne;
-        else if (textHint.Contains("counter", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.FluidCounterAttack;
-        else if (textHint.Contains("control", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.ControlPossession;
+        else if (textHint.Contains("route", StringComparison.OrdinalIgnoreCase) || textHint.Contains("long ball", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.RouteOne;
+        else if (textHint.Contains("direct counter", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.DirectCounterAttack;
+        else if (textHint.Contains("fluid counter", StringComparison.OrdinalIgnoreCase) || textHint.Contains("counter", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.FluidCounterAttack;
+        else if (textHint.Contains("control", StringComparison.OrdinalIgnoreCase) || textHint.Contains("possession", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.ControlPossession;
         else if (textHint.Contains("catenaccio", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.Catenaccio;
+        else if (textHint.Contains("park the bus", StringComparison.OrdinalIgnoreCase) || textHint.Contains("parkthebus", StringComparison.OrdinalIgnoreCase)) preset = TacticalPresetKind.ParkTheBus;
 
-        return new FmfProbeResult(matchedFormation, preset, Path.GetFileName(filePath));
+        // 4. Mentality matching (check "very *" before single word)
+        TeamMentality? mentality = null;
+        if (textHint.Contains("very attacking", StringComparison.OrdinalIgnoreCase)) mentality = TeamMentality.VeryAttacking;
+        else if (textHint.Contains("attacking", StringComparison.OrdinalIgnoreCase)) mentality = TeamMentality.Attacking;
+        else if (textHint.Contains("positive", StringComparison.OrdinalIgnoreCase)) mentality = TeamMentality.Positive;
+        else if (textHint.Contains("cautious", StringComparison.OrdinalIgnoreCase)) mentality = TeamMentality.Cautious;
+        else if (textHint.Contains("very defensive", StringComparison.OrdinalIgnoreCase)) mentality = TeamMentality.VeryDefensive;
+        else if (textHint.Contains("defensive", StringComparison.OrdinalIgnoreCase)) mentality = TeamMentality.Defensive;
+        else if (textHint.Contains("balanced", StringComparison.OrdinalIgnoreCase)) mentality = TeamMentality.Balanced;
+
+        return new FmfProbeResult(matchedFormation, preset, Path.GetFileName(filePath), mentality, wasZlib, mappedFromAlias);
     }
 
-    static string ExtractAsciiTokens(ReadOnlySpan<byte> bytes, int maxBytes)
+    static (List<byte[]> Streams, bool AnyDecompressed) TryExtractDecompressedBuffers(ReadOnlySpan<byte> bytes)
+    {
+        var result = new List<byte[]>();
+        bool any = false;
+        if (bytes.Length < 6) return (result, false);
+
+        const int maxStreams = 6;
+        const int maxDecompressBytes = 512 * 1024;
+        byte[]? rawCopy = null;
+
+        for (int i = 0; i <= bytes.Length - 6 && result.Count < maxStreams; i++)
+        {
+            byte cmf = bytes[i];
+            byte flg = bytes[i + 1];
+            if (cmf != 0x78 || flg is not (0x01 or 0x5E or 0x9C or 0xDA))
+                continue;
+            if (((cmf << 8) | flg) % 31 != 0)
+                continue;
+
+            rawCopy ??= bytes.ToArray();
+            try
+            {
+                using var input = new MemoryStream(rawCopy, i, rawCopy.Length - i, writable: false);
+                using var zlib = new ZLibStream(input, CompressionMode.Decompress, leaveOpen: true);
+                using var output = new MemoryStream();
+                byte[] chunk = new byte[8192];
+                int total = 0;
+                int read;
+                while (total < maxDecompressBytes && (read = zlib.Read(chunk, 0, Math.Min(chunk.Length, maxDecompressBytes - total))) > 0)
+                {
+                    output.Write(chunk, 0, read);
+                    total += read;
+                }
+                if (total >= 16)
+                {
+                    result.Add(output.ToArray());
+                    any = true;
+                }
+            }
+            catch
+            {
+                // False-positive 0x78 header or truncated stream: ignore and continue scanning.
+            }
+        }
+        return (result, any);
+    }
+
+    static void AppendReadableStrings(StringBuilder sb, ReadOnlySpan<byte> bytes, int maxBytes, int maxChars)
     {
         int len = Math.Min(bytes.Length, maxBytes);
-        var sb = new StringBuilder(len / 2);
-        for (int i = 0; i < len; i++)
+        int startChars = sb.Length;
+
+        // Pass A: ASCII printable runs >= 3 chars
+        int runStart = -1;
+        for (int i = 0; i < len && sb.Length - startChars < maxChars; i++)
         {
             byte b = bytes[i];
-            if (b is >= 32 and <= 126) sb.Append((char)b);
-            else if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
+            if (b is >= 32 and <= 126)
+            {
+                if (runStart < 0) runStart = i;
+            }
+            else
+            {
+                if (runStart >= 0 && i - runStart >= 3)
+                {
+                    for (int k = runStart; k < i && sb.Length - startChars < maxChars; k++)
+                        sb.Append((char)bytes[k]);
+                    sb.Append(' ');
+                }
+                runStart = -1;
+            }
         }
-        return sb.ToString();
+        if (runStart >= 0 && len - runStart >= 3)
+        {
+            for (int k = runStart; k < len && sb.Length - startChars < maxChars; k++)
+                sb.Append((char)bytes[k]);
+            sb.Append(' ');
+        }
+
+        // Pass B: UTF-16LE printable ASCII runs >= 3 chars
+        for (int parity = 0; parity <= 1 && sb.Length - startChars < maxChars; parity++)
+        {
+            var utfRun = new StringBuilder(64);
+            for (int i = parity; i + 1 < len && sb.Length - startChars < maxChars; i += 2)
+            {
+                byte lo = bytes[i];
+                byte hi = bytes[i + 1];
+                if (hi == 0 && lo is >= 32 and <= 126)
+                {
+                    utfRun.Append((char)lo);
+                }
+                else
+                {
+                    if (utfRun.Length >= 3)
+                    {
+                        sb.Append(utfRun).Append(' ');
+                    }
+                    utfRun.Clear();
+                }
+            }
+            if (utfRun.Length >= 3 && sb.Length - startChars < maxChars)
+                sb.Append(utfRun).Append(' ');
+        }
     }
 }

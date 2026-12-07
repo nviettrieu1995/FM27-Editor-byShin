@@ -1,10 +1,10 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.10.3`
+# ShinryoFM27-Origin `v3.10.4`
 
 **Clean-Room Windows x64 & macOS (Apple Silicon / Intel) Live Memory Editor, 3-Axis Tactical & Trait Advisor, Scouting Workbench, Data Hub & Interactive Bilingual Onboarding Suite for Football Manager 27**
 
-[![Download Latest Release](https://img.shields.io/badge/DOWNLOAD_LATEST-v3.10.3_(.exe_%2F_.app)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
+[![Download Latest Release](https://img.shields.io/badge/DOWNLOAD_LATEST-v3.10.4_(.exe_%2F_.app)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#quick-download-no-coding--no-net-required)
@@ -27,9 +27,9 @@
 
 | Your Computer | Which File to Download | How to Run (30 Seconds) |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit PC / Laptop)** | **[`ShinryoFM27-Origin-v3.10.3-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.3/ShinryoFM27-Origin-v3.10.3-Windows-64bit.exe)** *(Recommended — Single `.exe`)*<br>or **[`ShinryoFM27-Origin-v3.10.3-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.3/ShinryoFM27-Origin-v3.10.3-Windows-Portable.zip)** *(ZIP archive)* | Double-click `.exe` to run immediately (no `.NET` install needed). If Windows SmartScreen appears, click **More info → Run anyway**. |
-| **MacBook Apple Silicon (M1 / M2 / M3 / M4, 2020+)** | **[`ShinryoFM27-Origin-v3.10.3-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.3/ShinryoFM27-Origin-v3.10.3-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Unzip → drag **`ShinryoFM27-Origin.app`** to **Applications**.<br>First-time unlock (unsigned app): run `xattr -cr /Applications/ShinryoFM27-Origin.app` in Terminal once. |
-| **MacBook Intel (2019 & older)** | **[`ShinryoFM27-Origin-v3.10.3-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.3/ShinryoFM27-Origin-v3.10.3-MacBook-Intel-OldMac.zip)** | Same steps: unzip → drag to **Applications** → run `xattr -cr /Applications/ShinryoFM27-Origin.app` once if macOS warns. |
+| **Windows 10 / 11 (64-bit PC / Laptop)** | **[`ShinryoFM27-Origin-v3.10.4-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.4/ShinryoFM27-Origin-v3.10.4-Windows-64bit.exe)** *(Recommended — Single `.exe`)*<br>or **[`ShinryoFM27-Origin-v3.10.4-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.4/ShinryoFM27-Origin-v3.10.4-Windows-Portable.zip)** *(ZIP archive)* | Double-click `.exe` to run immediately (no `.NET` install needed). If Windows SmartScreen appears, click **More info → Run anyway**. |
+| **MacBook Apple Silicon (M1 / M2 / M3 / M4, 2020+)** | **[`ShinryoFM27-Origin-v3.10.4-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.4/ShinryoFM27-Origin-v3.10.4-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Unzip → drag **`ShinryoFM27-Origin.app`** to **Applications**.<br>First-time unlock (unsigned app): run `xattr -cr /Applications/ShinryoFM27-Origin.app` in Terminal once. |
+| **MacBook Intel (2019 & older)** | **[`ShinryoFM27-Origin-v3.10.4-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.10.4/ShinryoFM27-Origin-v3.10.4-MacBook-Intel-OldMac.zip)** | Same steps: unzip → drag to **Applications** → run `xattr -cr /Applications/ShinryoFM27-Origin.app` once if macOS warns. |
 
 > **Not sure which MacBook file to pick?** Click the **Apple logo (``)** top-left → **About This Mac**: if **Chip** says `Apple M1 / M2 / M3 / M4` pick **AppleSilicon**; if **Processor** says `Intel` pick **Intel-OldMac**.
 
@@ -47,7 +47,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ## What Sets It Apart from Conventional FM Utilities
 
-| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.10.3** |
+| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.10.4** |
 | :--- | :--- | :--- |
 | **Attribute Editing** | Edit raw 1–20 boxes blindly with no CA impact visibility | **Pure-Editor Studio**: live **Recommended CA (RCA)** estimator, **98-Role Budget Rebalancer** (shifts surplus points into core role primaries without inflating CA), **Surgical Clone DNA**, inline **`+N`/`-N` Delta Ghosting**, per-tab dirty counters (`•N`), and **Right-Click Field Revert** |
 | **Positions & Preferred Feet** | Type 14 numbers manually; basic Left/Right flag | **1-Click `20 ↔ 1` Position Code Toggles** (click any badge like `ST`, `AMC`, `DR` to flip between `20` and `1`), interactive **2D Pitch Map**, and **1–20 Left/Right Foot familiarity sliders** with 4 instant presets (`20/20 Either`, `20/12 Left`, `12/20 Right`, `Swap L ↔ R`) |
@@ -64,7 +64,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ## Step-by-Step Visual Screen Guide
 
-*(All workspace screenshots below show the English UI of `v3.10.3`. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, or switch anytime between **EN** and **VI** from the bottom-right footer or inside the Interactive Guide.)*
+*(All workspace screenshots below show the English UI of `v3.10.4`. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, or switch anytime between **EN** and **VI** from the bottom-right footer or inside the Interactive Guide.)*
 
 ### 0. First-Launch Language Selection (Vietnam & USA Flags)
 ![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
@@ -238,20 +238,20 @@ dotnet test ShinryoOrigin.slnx -c Release
 ### Package Standalone Portable Releases
 - **Windows x64:**
   ```powershell
-  .\scripts\build-release.ps1 -Version 3.10.3
+  .\scripts\build-release.ps1 -Version 3.10.4
   ```
-  Produces standalone `dist\release-v3.10.3\ShinryoFM27-Origin-v3.10.3-Windows-64bit.exe` and `dist\release-v3.10.3\ShinryoFM27-Origin-v3.10.3-Windows-Portable.zip`.
+  Produces standalone `dist\release-v3.10.4\ShinryoFM27-Origin-v3.10.4-Windows-64bit.exe` and `dist\release-v3.10.4\ShinryoFM27-Origin-v3.10.4-Windows-Portable.zip`.
 - **macOS (`osx-arm64` Apple Silicon & `osx-x64` Intel `.app` Bundles):**
   - Cross-build from Windows:
     ```powershell
-    .\scripts\build-macos.ps1 -Version 3.10.3
+    .\scripts\build-macos.ps1 -Version 3.10.4
     ```
   - Native build on MacBook:
     ```bash
     chmod +x scripts/build-macos.sh
-    ./scripts/build-macos.sh 3.10.3
+    ./scripts/build-macos.sh 3.10.4
     ```
-  - Produces `dist\release-v3.10.3\ShinryoFM27-Origin-v3.10.3-MacBook-AppleSilicon-M1-M2-M3-M4.zip` and `dist\release-v3.10.3\ShinryoFM27-Origin-v3.10.3-MacBook-Intel-OldMac.zip`.
+  - Produces `dist\release-v3.10.4\ShinryoFM27-Origin-v3.10.4-MacBook-AppleSilicon-M1-M2-M3-M4.zip` and `dist\release-v3.10.4\ShinryoFM27-Origin-v3.10.4-MacBook-Intel-OldMac.zip`.
   - On macOS first launch (for unsigned/ad-hoc `.app` bundles), run once if Gatekeeper warns: `xattr -cr /Applications/ShinryoFM27-Origin.app`
   - **macOS Live Memory Note:** Live RAM reading/writing on macOS uses `Mach VM` (`task_for_pid` / `mach_vm_read_overwrite`). Desktop Steam builds may require debugger/task permission; sandboxed Apple Arcade builds block external `task_for_pid` by macOS design (Sandbox Demo mode always works out of the box).
 

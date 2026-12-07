@@ -48,6 +48,7 @@ public sealed class WorkspaceState : IDisposable
     public int? OpponentClubId { get; set; }
     public Dictionary<int, RoleDefinition> CustomSlotRoles { get; } = [];
     public Dictionary<int, PlayerEntity> PinnedStarters { get; } = [];
+    public FmfProbeResult? LoadedFmf { get; private set; }
 
     // Global 2-Slot Compare Tray
     public PlayerEntity? PinnedCompareA { get; private set; }
@@ -165,6 +166,26 @@ public sealed class WorkspaceState : IDisposable
         CustomSlotRoles.Clear();
         PinnedStarters.Clear();
         ExitSimulateInXi(silent: true);
+        NotifyTacticsChanged();
+    }
+
+    public void ApplyLoadedFmf(FmfProbeResult probe)
+    {
+        LoadedFmf = probe;
+        if (probe.Preset is { } p) SelectedPreset = p;
+        if (probe.Mentality is { } m) SelectedMentality = m;
+        if (probe.FormationName is { } f && !string.Equals(SelectedFormationName, f, StringComparison.OrdinalIgnoreCase))
+        {
+            SetFormation(f);
+            return;
+        }
+        NotifyTacticsChanged();
+    }
+
+    public void ClearLoadedFmf()
+    {
+        if (LoadedFmf is null) return;
+        LoadedFmf = null;
         NotifyTacticsChanged();
     }
 
