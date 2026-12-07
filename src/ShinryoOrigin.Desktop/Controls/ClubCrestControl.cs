@@ -36,7 +36,11 @@ public sealed class ClubCrestControl : Control
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
 
-        AttachedToVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
+        AttachedToVisualTree += (_, _) =>
+        {
+            MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
+            InvalidateVisual();
+        };
         DetachedFromVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
     }
 

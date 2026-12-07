@@ -307,6 +307,79 @@ public static class MediaAssetResolver
         }
     }
 
+    static IEnumerable<string> EnumerateConfigXmlFiles(
+        string root,
+        HashSet<string> visitedCanonicalDirs,
+        StringComparer pathComparer)
+    {
+        var dirOpts = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.System,
+        };
+        var queue = new Queue<string>();
+        var seenLocal = new HashSet<string>(pathComparer);
+
+        if (Directory.Exists(root))
+        {
+            string rootCanon = CanonicalizeDirectory(root);
+            if (visitedCanonicalDirs.Add(rootCanon) && seenLocal.Add(root))
+                queue.Enqueue(root);
+        }
+
+        while (queue.Count > 0)
+        {
+            string dir = queue.Dequeue();
+            string? cfgFound = null;
+            string p1 = Path.Combine(dir, "config.xml");
+            if (File.Exists(p1))
+            {
+                cfgFound = p1;
+            }
+            else if (!OperatingSystem.IsWindows())
+            {
+                string p2 = Path.Combine(dir, "Config.xml");
+                if (File.Exists(p2))
+                    cfgFound = p2;
+                else
+                {
+                    string p3 = Path.Combine(dir, "CONFIG.XML");
+                    if (File.Exists(p3))
+                        cfgFound = p3;
+                }
+            }
+
+            if (cfgFound is not null)
+                yield return cfgFound;
+
+            string[] subDirs;
+            try
+            {
+                subDirs = Directory.GetDirectories(dir, "*", dirOpts);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (string sub in subDirs)
+            {
+                try
+                {
+                    string canon = CanonicalizeDirectory(sub);
+                    if (!visitedCanonicalDirs.Add(canon) || !seenLocal.Add(sub))
+                        continue;
+                    queue.Enqueue(sub);
+                }
+                catch
+                {
+                    // skip broken junctions or invalid paths
+                }
+            }
+        }
+    }
+
     static void RunIndexCore(IReadOnlyList<string> roots, string sig)
     {
         var faces = new Dictionary<int, string>();
@@ -315,27 +388,21 @@ public static class MediaAssetResolver
         var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var faceDirs = new HashSet<string>(pathComparer);
         var logoDirs = new HashSet<string>(pathComparer);
+        var visitedCanon = new HashSet<string>(pathComparer);
+        var dirOpts = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.System,
+        };
         int cfgCount = 0;
 
-        var cfgEnumOpts = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            IgnoreInaccessible = true,
-            MatchCasing = MatchCasing.CaseInsensitive,
-        };
-
+        // 1. Collect direct face/logo directories upfront (< 15ms) so portraits/crests resolve immediately
         foreach (string root in roots)
         {
             try
             {
-                foreach (string cfg in Directory.EnumerateFiles(root, "config.xml", cfgEnumOpts))
-                {
-                    cfgCount++;
-                    ParseConfigXml(cfg, faces, logos, compLogos);
-                }
-
-                // Collect directory paths only (depth <= 1) — never enumerate 350k PNG files up front.
-                foreach (string sub in Directory.EnumerateDirectories(root))
+                foreach (string sub in Directory.EnumerateDirectories(root, "*", dirOpts))
                 {
                     string subName = Path.GetFileName(sub);
                     bool isDirectLogo = subName.Equals("logos", StringComparison.OrdinalIgnoreCase);
@@ -346,13 +413,36 @@ public static class MediaAssetResolver
 
                     var targetSet = isDirectLogo ? logoDirs : faceDirs;
                     targetSet.Add(sub);
-                    foreach (string childDir in Directory.EnumerateDirectories(sub, "*", new EnumerationOptions { IgnoreInaccessible = true }))
+                    foreach (string childDir in Directory.EnumerateDirectories(sub, "*", dirOpts))
                         targetSet.Add(childDir);
                 }
             }
             catch
             {
                 // skip unreadable junction/permission folders
+            }
+        }
+
+        lock (IndexLock)
+        {
+            _directFaceDirs = faceDirs.ToArray();
+            _directLogoDirs = logoDirs.ToArray();
+        }
+
+        // 2. Fast Directory-Only BFS to discover config.xml without enumerating 700k+ PNG files
+        foreach (string root in roots)
+        {
+            try
+            {
+                foreach (string cfg in EnumerateConfigXmlFiles(root, visitedCanon, pathComparer))
+                {
+                    cfgCount++;
+                    ParseConfigXml(cfg, faces, logos, compLogos);
+                }
+            }
+            catch
+            {
+                // skip unreadable root folders
             }
         }
 
@@ -367,8 +457,6 @@ public static class MediaAssetResolver
             IndexedCompLogos.Clear();
             foreach (var kv in compLogos) IndexedCompLogos[kv.Key] = kv.Value;
 
-            _directFaceDirs = faceDirs.ToArray();
-            _directLogoDirs = logoDirs.ToArray();
             _indexedConfigCount = cfgCount;
             _indexedSignature = sig;
         }
@@ -575,12 +663,15 @@ public static class MediaAssetResolver
     {
         if (playerId <= 0) return null;
         EnsureIndexedAsync();
-        return FaceCache.GetOrAdd(playerId, id =>
+        if (FaceCache.TryGetValue(playerId, out var cached) && (cached is not null || !IsIndexing))
+            return cached;
+
+        Bitmap? Resolve()
         {
-            if (IndexedFaces.TryGetValue(id, out string? indexedPath) && TryOpenByBaseOrPath(indexedPath) is { } indexedBmp)
+            if (IndexedFaces.TryGetValue(playerId, out string? indexedPath) && TryOpenByBaseOrPath(indexedPath) is { } indexedBmp)
                 return indexedBmp;
 
-            string s = id.ToString();
+            string s = playerId.ToString();
             foreach (string dir in _directFaceDirs)
             {
                 if (TryOpenByBaseOrPath(Path.Combine(dir, s)) is { } directBmp)
@@ -603,19 +694,27 @@ public static class MediaAssetResolver
                 }
             }
             return null;
-        });
+        }
+
+        var result = Resolve();
+        if (result is not null || !IsIndexing)
+            FaceCache[playerId] = result;
+        return result;
     }
 
     public static Bitmap? TryLoadClubLogo(int clubId)
     {
         if (clubId <= 0) return null;
         EnsureIndexedAsync();
-        return LogoCache.GetOrAdd(clubId, id =>
+        if (LogoCache.TryGetValue(clubId, out var cached) && (cached is not null || !IsIndexing))
+            return cached;
+
+        Bitmap? Resolve()
         {
-            if (IndexedLogos.TryGetValue(id, out var indexedEntry) && TryOpenByBaseOrPath(indexedEntry.Path) is { } indexedBmp)
+            if (IndexedLogos.TryGetValue(clubId, out var indexedEntry) && TryOpenByBaseOrPath(indexedEntry.Path) is { } indexedBmp)
                 return indexedBmp;
 
-            string s = id.ToString();
+            string s = clubId.ToString();
             foreach (string dir in _directLogoDirs)
             {
                 if (TryOpenByBaseOrPath(Path.Combine(dir, s)) is { } directBmp)
@@ -638,7 +737,12 @@ public static class MediaAssetResolver
                 }
             }
             return null;
-        });
+        }
+
+        var result = Resolve();
+        if (result is not null || !IsIndexing)
+            LogoCache[clubId] = result;
+        return result;
     }
 
     public static string SummaryText(bool isVi)

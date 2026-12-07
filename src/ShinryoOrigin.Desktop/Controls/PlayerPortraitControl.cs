@@ -73,7 +73,11 @@ public sealed class PlayerPortraitControl : Control
         VerticalAlignment = VerticalAlignment.Center;
         ClipToBounds = true;
 
-        AttachedToVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
+        AttachedToVisualTree += (_, _) =>
+        {
+            MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
+            InvalidateVisual();
+        };
         DetachedFromVisualTree += (_, _) => MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
     }
 

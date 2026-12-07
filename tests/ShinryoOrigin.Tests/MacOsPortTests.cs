@@ -158,6 +158,61 @@ public sealed class MacOsPortTests
     }
 
     [Fact]
+    public void MediaAssetResolverIndexesNestedConfigsViaDirBfsAndDeduplicatesRoots()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"shinryo-bfs-{Guid.NewGuid():N}");
+        string gfxRoot = Path.Combine(tempRoot, "graphics");
+        string tcmClubsDir = Path.Combine(gfxRoot, "Megapack TCM27", "Men", "Europe", "Italy", "Clubs");
+        string df11Dir = Path.Combine(gfxRoot, "faces", "DF11 Classic");
+        Directory.CreateDirectory(tcmClubsDir);
+        Directory.CreateDirectory(df11Dir);
+
+        try
+        {
+            MediaAssetResolver.AutoDetectSystemRoots = false;
+            HeadlessDispatcher.Run(() =>
+            {
+                using (var clubBmp = new RenderTargetBitmap(new PixelSize(14, 14), new Vector(96, 96)))
+                    clubBmp.Save(Path.Combine(tcmClubsDir, "TCM1_1099.png"));
+                using (var faceBmp = new RenderTargetBitmap(new PixelSize(16, 16), new Vector(96, 96)))
+                    faceBmp.Save(Path.Combine(df11Dir, "28115000.png"));
+
+                File.WriteAllText(Path.Combine(tcmClubsDir, "config.xml"), """
+                    <record>
+                      <list id="maps">
+                        <record from="TCM1_1099" to="graphics/pictures/club/1099/logo"/>
+                      </list>
+                    </record>
+                    """);
+                File.WriteAllText(Path.Combine(df11Dir, "config.xml"), """
+                    <record>
+                      <list id="maps">
+                        <record from="28115000" to="graphics/pictures/person/28115000/portrait"/>
+                      </list>
+                    </record>
+                    """);
+
+                MediaAssetResolver.SetCustomDirectory(gfxRoot);
+                MediaAssetResolver.EnsureIndexedSynchronously();
+                Assert.Equal(2, MediaAssetResolver.IndexedConfigCount);
+
+                var clubLogo = MediaAssetResolver.TryLoadClubLogo(1099);
+                var playerFace = MediaAssetResolver.TryLoadFace(28115000);
+                Assert.NotNull(clubLogo);
+                Assert.NotNull(playerFace);
+                Assert.Equal(14, clubLogo!.PixelSize.Width);
+                Assert.Equal(16, playerFace!.PixelSize.Width);
+            });
+        }
+        finally
+        {
+            MediaAssetResolver.AutoDetectSystemRoots = true;
+            MediaAssetResolver.SetCustomDirectory(null);
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ShiftZTriggersRedoCleanlyInMainShellWindow()
     {
         HeadlessDispatcher.Run(() =>
