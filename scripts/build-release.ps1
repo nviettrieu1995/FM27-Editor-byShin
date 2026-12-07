@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$SkipTests,
-    [string]$Version = "3.10.0"
+    [string]$Version = "3.10.2"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -70,7 +70,16 @@ $zipPath = Join-Path $repoRoot "dist\ShinryoFM27-Origin-v$Version-win-x64.zip"
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path "$outDir\*" -DestinationPath $zipPath -CompressionLevel Optimal -Force
 
+$releaseDir = Join-Path $repoRoot "dist\release-v$Version"
+New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+$friendlyExe = Join-Path $releaseDir "ShinryoFM27-Origin-v$Version-Windows-64bit.exe"
+$friendlyZip = Join-Path $releaseDir "ShinryoFM27-Origin-v$Version-Windows-Portable.zip"
+Copy-Item $exePath $friendlyExe -Force
+Copy-Item $zipPath $friendlyZip -Force
+
 Write-Output "Published clean-room release to: $outDir"
 Write-Output "Packaged portable zip to: $zipPath"
+Write-Output "Release Windows .exe:      $friendlyExe"
+Write-Output "Release Windows .zip:      $friendlyZip"
 Get-ChildItem $outDir | Select-Object Name, Length, LastWriteTime
 Write-Output ("SHA256SUMS.txt: $hash  ShinryoFM27-Origin.exe")

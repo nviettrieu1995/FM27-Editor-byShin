@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="3.10.0"
+VERSION="3.10.2"
 RID=""
 SKIP_TESTS=0
 
@@ -115,5 +115,16 @@ else
   echo "Neither ditto nor zip found to archive $STAGE_DIR" >&2
   exit 1
 fi
+RELEASE_DIR="$REPO_ROOT/dist/release-v${VERSION}"
+mkdir -p "$RELEASE_DIR"
+if [[ "$RID" == "osx-arm64" ]]; then
+  FRIENDLY_ZIP="$RELEASE_DIR/ShinryoFM27-Origin-v${VERSION}-MacBook-AppleSilicon-M1-M2-M3-M4.zip"
+elif [[ "$RID" == "osx-x64" ]]; then
+  FRIENDLY_ZIP="$RELEASE_DIR/ShinryoFM27-Origin-v${VERSION}-MacBook-Intel-OldMac.zip"
+else
+  FRIENDLY_ZIP="$RELEASE_DIR/ShinryoFM27-Origin-v${VERSION}-${RID}.zip"
+fi
+cp "$ZIP_PATH" "$FRIENDLY_ZIP"
 echo "Built macOS bundle: $APP_BUNDLE"
 echo "Packaged macOS zip: $ZIP_PATH"
+echo "Release macOS zip:  $FRIENDLY_ZIP"

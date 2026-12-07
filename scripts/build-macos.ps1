@@ -1,6 +1,6 @@
 param(
     [switch]$SkipTests,
-    [string]$Version = "3.10.0",
+    [string]$Version = "3.10.2",
     [string[]]$Rids = @("osx-arm64", "osx-x64")
 )
 
@@ -214,7 +214,21 @@ ShinryoFM27-Origin v$Version (macOS $rid)
 
     $zipPath = Join-Path $repoRoot "dist\ShinryoFM27-Origin-v$Version-$rid.zip"
     New-MacZipWithUnixPermissions -SourceRoot $stageDir -ZipPath $zipPath -ExecutableRelativePath "ShinryoFM27-Origin.app/Contents/MacOS/ShinryoFM27-Origin"
+
+    $releaseDir = Join-Path $repoRoot "dist\release-v$Version"
+    New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+    $friendlyName = if ($rid -eq 'osx-arm64') {
+        "ShinryoFM27-Origin-v$Version-MacBook-AppleSilicon-M1-M2-M3-M4.zip"
+    } elseif ($rid -eq 'osx-x64') {
+        "ShinryoFM27-Origin-v$Version-MacBook-Intel-OldMac.zip"
+    } else {
+        "ShinryoFM27-Origin-v$Version-$rid.zip"
+    }
+    $friendlyMacZip = Join-Path $releaseDir $friendlyName
+    Copy-Item $zipPath $friendlyMacZip -Force
+
     Write-Output "Published macOS ($rid) bundle: $appBundle"
     Write-Output "Packaged macOS ($rid) zip:    $zipPath"
+    Write-Output "Release macOS ($rid) zip:     $friendlyMacZip"
     Write-Output ("SHA256SUMS ($rid): $hash")
 }
