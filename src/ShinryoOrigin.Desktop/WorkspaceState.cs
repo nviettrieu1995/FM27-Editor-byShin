@@ -23,13 +23,38 @@ public sealed record ActiveTacticAssignment(
 public sealed class WorkspaceState : IDisposable
 {
     DispatcherTimer? _freezeTimer;
+    int _freezeEnforceInFlight;
+    bool _disposed;
+    public bool IsDisposed => _disposed;
     public bool AutoFreezeEnabled { get; private set; }
     public event Action? FreezeStateChanged;
     public event Action? LedgerMutated;
+    public event Action? LedgerBusyChanged;
     public event Action? LiveSessionDisconnected;
+    public event Action? EditionModeChanged;
+    public event Action? ConnectionBusyChanged;
+    public event Action? UsbDevicesChanged;
     public WorldSnapshot World { get; private set; }
     public Fm27LiveSession? LiveSession { get; private set; }
+    public FmEditionMode EditionMode { get; private set; }
+    public bool IsTouchMode => EditionMode == FmEditionMode.Touch;
+    public UsbMobileDevice? ActiveUsbDevice { get; private set; }
+    public string? ActiveUsbTransport { get; private set; }
+    public bool IsTouchSessionWorld { get; private set; }
+    public bool IsUsbLiveSession => LiveSession?.Memory is PagedMemoryChannel or GdbRspMemoryChannel or AdbRootMemoryChannel;
+    public bool IsConnectingLive { get; private set; }
+    public bool IsLedgerBusy { get; private set; }
+    public string? DraftUsbHost { get; set; }
+    public string? DraftUsbPort { get; set; }
+    public string? DraftUsbPid { get; set; }
+    public string? DraftUsbModuleBase { get; set; }
+    public string? DraftDateAnchor { get; set; }
+    public string? SelectedUsbDeviceId { get; set; }
+    public IReadOnlyList<UsbMobileDevice> CachedUsbDevices { get; set; } = [];
+    public UsbEnvironmentDiagnostics? LastUsbDiagnostics { get; set; }
     public bool IsDisconnectedLiveWorld { get; private set; }
+
+    public void NotifyUsbDevicesChanged() => UsbDevicesChanged?.Invoke();
     public bool IsSandboxMode => !World.IsLiveProcess && !IsDisconnectedLiveWorld && World.Players.Count > 0;
     public bool CanEditSandbox => IsSandboxMode && LiveSession is null;
     public TransactionLedger Ledger { get; } = new();
@@ -78,8 +103,84 @@ public sealed class WorkspaceState : IDisposable
 
     public WorkspaceState(WorldSnapshot? initial = null)
     {
+        EditionMode = Preferences.Edition;
         World = initial ?? CreateEmptyLiveReadyWorld();
         SelectDefaultClubsFromWorld();
+    }
+
+    public void SetConnectingLive(bool busy)
+    {
+        if (IsConnectingLive == busy) return;
+        IsConnectingLive = busy;
+        ConnectionBusyChanged?.Invoke();
+    }
+
+    void SetLedgerBusy(bool busy)
+    {
+        if (IsLedgerBusy == busy) return;
+        IsLedgerBusy = busy;
+        LedgerBusyChanged?.Invoke();
+    }
+
+    public bool IsSessionMismatchedFor(FmEditionMode targetMode) =>
+        (LiveSession is not null || IsDisconnectedLiveWorld) &&
+        ((targetMode == FmEditionMode.Touch && !IsTouchSessionWorld) ||
+         (targetMode == FmEditionMode.Desktop && IsTouchSessionWorld));
+
+    public void SetEditionMode(FmEditionMode mode, bool savePreference = true)
+    {
+        if (EditionMode == mode) return;
+        EditionMode = mode;
+        if (savePreference)
+        {
+            Preferences.Edition = mode;
+            Preferences.Save();
+        }
+
+        // Prevent a PC/Mac live or disconnected session from masquerading as an FM-Touch USB session (or vice versa)
+        if (IsSessionMismatchedFor(mode))
+            ResetLiveSessionForEditionSwitch();
+
+        EditionModeChanged?.Invoke();
+    }
+
+    public void ResetLiveSessionForEditionSwitch()
+    {
+        AutoFreezeEnabled = false;
+        _freezeTimer?.Stop();
+        LiveSession?.Dispose();
+        LiveSession = null;
+        ActiveUsbDevice = null;
+        ActiveUsbTransport = null;
+        IsTouchSessionWorld = false;
+        IsDisconnectedLiveWorld = false;
+        Ledger.Clear();
+        Freezes.Clear();
+        CustomSlotRoles.Clear();
+        PinnedStarters.Clear();
+        ExitSimulateInXi(silent: true, restorePreviousPins: false);
+        PinnedCompareA = null;
+        PinnedCompareB = null;
+        World = CreateEmptyLiveReadyWorld();
+        World.SourceLabel = IsTouchMode ? "Waiting for FM Touch USB" : "Waiting for FM27";
+        WorldReloaded?.Invoke();
+        FreezeStateChanged?.Invoke();
+        CompareTrayChanged?.Invoke();
+    }
+
+    public bool ApplyUsbLiveWorld(Fm27LiveSession session, WorldSnapshot world, UsbMobileDevice? device, string transportLabel)
+    {
+        bool switchedEdition = EditionMode != FmEditionMode.Touch;
+        if (switchedEdition)
+        {
+            EditionMode = FmEditionMode.Touch;
+            Preferences.Edition = FmEditionMode.Touch;
+            Preferences.Save();
+        }
+        bool ok = ApplyLiveWorld(session, world, device, transportLabel);
+        if (ok && switchedEdition)
+            EditionModeChanged?.Invoke();
+        return ok;
     }
 
     public ClubEntity? TargetClub => World.Clubs.FirstOrDefault(c => c.Id == SelectedClubId) ?? World.Clubs.FirstOrDefault();
@@ -124,21 +225,43 @@ public sealed class WorkspaceState : IDisposable
         return selected;
     }
 
-    public bool ApplyLiveWorld(Fm27LiveSession? next, WorldSnapshot world)
+    public bool ApplyLiveWorld(Fm27LiveSession? next, WorldSnapshot world, UsbMobileDevice? usbDevice = null, string? usbTransport = null)
     {
+        if (_disposed)
+        {
+            if (!ReferenceEquals(LiveSession, next))
+                next?.Dispose();
+            return false;
+        }
         if (next is not null && world.Players.Count == 0 && world.Clubs.Count == 0)
         {
-            next.Dispose();
+            if (!ReferenceEquals(LiveSession, next))
+                next.Dispose();
             bool vi = Preferences.Language == UiLanguage.Vietnamese;
             string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            bool touchTarget = IsTouchMode || next.Memory is PagedMemoryChannel or GdbRspMemoryChannel or AdbRootMemoryChannel;
+            string gameName = touchTarget ? "FM Touch" : "FM27";
             NotifyToast(
-                vi ? $"FM27 đang ở màn hình chính (0 cầu thủ) — hãy Load Save rồi bấm Tải lại ({reloadKey})."
-                   : $"FM27 is on the main menu (0 players) — load a save first, then press Reload ({reloadKey}).",
+                vi ? $"{gameName} đang ở màn hình chính (0 cầu thủ) — hãy Load Save rồi bấm Tải lại ({reloadKey})."
+                   : $"{gameName} is on the main menu (0 players) — load a save first, then press Reload ({reloadKey}).",
                 isWarning: true);
             return false;
         }
-        LiveSession?.Dispose();
+        if (!ReferenceEquals(LiveSession, next))
+            LiveSession?.Dispose();
         LiveSession = next;
+        bool isUsb = next?.Memory is PagedMemoryChannel or GdbRspMemoryChannel or AdbRootMemoryChannel;
+        IsTouchSessionWorld = isUsb;
+        if (isUsb)
+        {
+            ActiveUsbDevice = usbDevice ?? ActiveUsbDevice;
+            ActiveUsbTransport = usbTransport ?? ActiveUsbTransport;
+        }
+        else
+        {
+            ActiveUsbDevice = null;
+            ActiveUsbTransport = null;
+        }
         IsDisconnectedLiveWorld = false;
         Ledger.Clear();
         CustomSlotRoles.Clear();
@@ -154,11 +277,21 @@ public sealed class WorkspaceState : IDisposable
         }
         else if (AutoFreezeEnabled)
         {
-            Freezes.Enforce(next.Memory);
-            if (Freezes.Entries.Count == 0)
-                SetAutoFreeze(false);
-            else
+            if (isUsb)
+            {
                 SyncFrozenEntitiesFromRegistry();
+                if (_freezeTimer is not null)
+                    _freezeTimer.Interval = TimeSpan.FromSeconds(4);
+                _ = EnforceFreezesBackgroundAsync(next);
+            }
+            else
+            {
+                Freezes.Enforce(next.Memory);
+                if (Freezes.Entries.Count == 0)
+                    SetAutoFreeze(false);
+                else
+                    SyncFrozenEntitiesFromRegistry();
+            }
         }
         SelectDefaultClubsFromWorld();
         WorldReloaded?.Invoke();
@@ -254,7 +387,7 @@ public sealed class WorkspaceState : IDisposable
         {
             if (_freezeTimer is null)
             {
-                _freezeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                _freezeTimer = new DispatcherTimer { Interval = IsUsbLiveSession ? TimeSpan.FromSeconds(4) : TimeSpan.FromSeconds(2) };
                 _freezeTimer.Tick += (_, _) =>
                 {
                     if (!AutoFreezeEnabled || LiveSession is not { } sess) return;
@@ -263,20 +396,19 @@ public sealed class WorkspaceState : IDisposable
                         DetachDeadLiveSession();
                         return;
                     }
+                    if (IsUsbLiveSession)
+                    {
+                        _ = EnforceFreezesBackgroundAsync(sess);
+                        return;
+                    }
                     int removedBefore = Freezes.LastStaleRemovedCount;
                     Freezes.Enforce(sess.Memory);
-                    if (Freezes.LastStaleRemovedCount > removedBefore)
-                    {
-                        if (Freezes.Entries.Count == 0) SetAutoFreeze(false);
-                        bool vi = Preferences.Language == UiLanguage.Vietnamese;
-                        string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
-                        NotifyToast(
-                            vi ? $"Một số cầu thủ đóng băng đã bị FM27 giải phóng vùng nhớ — hãy bấm {reloadKey} để đồng bộ lại."
-                               : $"Some frozen player pointers expired in FM27 — press {reloadKey} to re-sync.",
-                            isWarning: true);
-                        FreezeStateChanged?.Invoke();
-                    }
+                    HandlePostFreezeEnforce(sess, removedBefore);
                 };
+            }
+            else
+            {
+                _freezeTimer.Interval = IsUsbLiveSession ? TimeSpan.FromSeconds(4) : TimeSpan.FromSeconds(2);
             }
             _freezeTimer.Start();
         }
@@ -287,6 +419,47 @@ public sealed class WorkspaceState : IDisposable
         FreezeStateChanged?.Invoke();
     }
 
+    void HandlePostFreezeEnforce(Fm27LiveSession targetSess, int removedBefore)
+    {
+        if (!ReferenceEquals(LiveSession, targetSess)) return;
+        if (!targetSess.Memory.IsAlive)
+        {
+            DetachDeadLiveSession();
+            return;
+        }
+        if (Freezes.LastStaleRemovedCount > removedBefore)
+        {
+            if (Freezes.Entries.Count == 0) SetAutoFreeze(false);
+            bool vi = Preferences.Language == UiLanguage.Vietnamese;
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            NotifyToast(
+                vi ? $"Một số cầu thủ đóng băng đã bị {(IsTouchMode ? "FM Touch" : "FM27")} giải phóng vùng nhớ — hãy bấm {reloadKey} để đồng bộ lại."
+                   : $"Some frozen player pointers expired in {(IsTouchMode ? "FM Touch" : "FM27")} — press {reloadKey} to re-sync.",
+                isWarning: true);
+            FreezeStateChanged?.Invoke();
+        }
+    }
+
+    async Task EnforceFreezesBackgroundAsync(Fm27LiveSession targetSess)
+    {
+        if (Interlocked.CompareExchange(ref _freezeEnforceInFlight, 1, 0) != 0)
+            return;
+        int removedBefore = Freezes.LastStaleRemovedCount;
+        try
+        {
+            await Task.Run(() => Freezes.Enforce(targetSess.Memory));
+        }
+        catch
+        {
+            // Keep UI alive if USB drops mid-tick; IsAlive check below handles disconnect cleanly.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _freezeEnforceInFlight, 0);
+        }
+        Dispatcher.UIThread.Post(() => HandlePostFreezeEnforce(targetSess, removedBefore));
+    }
+
     public void DetachDeadLiveSession()
     {
         if (LiveSession is not null || World.IsLiveProcess)
@@ -295,6 +468,8 @@ public sealed class WorkspaceState : IDisposable
         _freezeTimer?.Stop();
         LiveSession?.Dispose();
         LiveSession = null;
+        ActiveUsbDevice = null;
+        ActiveUsbTransport = null;
         World.IsLiveProcess = false;
         LiveSessionDisconnected?.Invoke();
         FreezeStateChanged?.Invoke();
@@ -307,8 +482,8 @@ public sealed class WorkspaceState : IDisposable
             string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
             return (0, 0, Ledger.PendingCount, true,
                 isVi
-                    ? $"Đã mất kết nối FM27 — hãy bấm {reloadKey} (Tải lại) để kết nối lại trước khi lưu."
-                    : $"FM27 disconnected — press {reloadKey} (Reload) to reconnect before saving.",
+                    ? $"Đã mất kết nối {(IsTouchMode ? "FM Touch USB" : "FM27")} — hãy bấm {reloadKey} (Tải lại) để kết nối lại trước khi lưu."
+                    : $"{(IsTouchMode ? "FM Touch USB" : "FM27")} disconnected — press {reloadKey} (Reload) to reconnect before saving.",
                 true);
         }
 
@@ -316,17 +491,136 @@ public sealed class WorkspaceState : IDisposable
         if (LiveSession is { } sess)
             Freezes.Enforce(sess.Memory);
 
+        return FormatCommitResult(total, isVi);
+    }
+
+    public async Task<(int RamCommitted, int SandboxCommitted, int Failed, bool DisconnectedLive, string Message, bool IsWarning)> CommitPendingEditsWithMessageAsync(bool isVi)
+    {
+        if (IsDisconnectedLiveWorld)
+        {
+            string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            return (0, 0, Ledger.PendingCount, true,
+                isVi
+                    ? $"Đã mất kết nối {(IsTouchMode ? "FM Touch USB" : "FM27")} — hãy bấm {reloadKey} (Tải lại) để kết nối lại trước khi lưu."
+                    : $"{(IsTouchMode ? "FM Touch USB" : "FM27")} disconnected — press {reloadKey} (Reload) to reconnect before saving.",
+                true);
+        }
+
+        if (!IsUsbLiveSession)
+            return CommitPendingEditsWithMessage(isVi);
+
+        if (IsLedgerBusy)
+        {
+            return (0, 0, 0, false,
+                isVi ? "Đang ghi dữ liệu qua cáp USB, vui lòng đợi…" : "USB RAM operation in progress, please wait…",
+                false);
+        }
+
+        SetLedgerBusy(true);
+        try
+        {
+            var sess = LiveSession;
+            int total = await Ledger.CommitAllAsync(sess?.Memory);
+            if (sess is not null && ReferenceEquals(LiveSession, sess) && sess.Memory.IsAlive && Freezes.Entries.Count > 0)
+                await Task.Run(() => Freezes.Enforce(sess.Memory));
+            return FormatCommitResult(total, isVi);
+        }
+        finally
+        {
+            SetLedgerBusy(false);
+        }
+    }
+
+    public async Task<MemoryPatch?> UndoAsync()
+    {
+        if (!IsUsbLiveSession)
+            return Ledger.Undo(LiveSession?.Memory);
+        if (IsLedgerBusy)
+            return null;
+        SetLedgerBusy(true);
+        try
+        {
+            return await Ledger.UndoAsync(LiveSession?.Memory);
+        }
+        finally
+        {
+            SetLedgerBusy(false);
+        }
+    }
+
+    public async Task<MemoryPatch?> RedoAsync()
+    {
+        if (!IsUsbLiveSession)
+            return Ledger.Redo(LiveSession?.Memory);
+        if (IsLedgerBusy)
+            return null;
+        SetLedgerBusy(true);
+        try
+        {
+            return await Ledger.RedoAsync(LiveSession?.Memory);
+        }
+        finally
+        {
+            SetLedgerBusy(false);
+        }
+    }
+
+    public async Task<int> EnforceFreezesAsync()
+    {
+        if (LiveSession is not { } sess) return 0;
+        if (!IsUsbLiveSession)
+            return Freezes.Enforce(sess.Memory);
+        if (Interlocked.CompareExchange(ref _freezeEnforceInFlight, 1, 0) != 0)
+            return 0;
+        try
+        {
+            return await Task.Run(() => Freezes.Enforce(sess.Memory));
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _freezeEnforceInFlight, 0);
+        }
+    }
+
+    public async Task<int> CommitBatchAndEnforceAsync(int batchId)
+    {
+        if (LiveSession is not { } sess)
+            return IsDisconnectedLiveWorld ? 0 : Ledger.CommitBatch(null, batchId);
+        if (!IsUsbLiveSession)
+        {
+            int syncCount = Ledger.CommitBatch(sess.Memory, batchId);
+            Freezes.Enforce(sess.Memory);
+            return syncCount;
+        }
+        if (IsLedgerBusy) return 0;
+        SetLedgerBusy(true);
+        try
+        {
+            int count = await Ledger.CommitBatchAsync(sess.Memory, batchId);
+            if (ReferenceEquals(LiveSession, sess) && sess.Memory.IsAlive && Freezes.Entries.Count > 0)
+                await Task.Run(() => Freezes.Enforce(sess.Memory));
+            return count;
+        }
+        finally
+        {
+            SetLedgerBusy(false);
+        }
+    }
+
+    (int RamCommitted, int SandboxCommitted, int Failed, bool DisconnectedLive, string Message, bool IsWarning) FormatCommitResult(int total, bool isVi)
+    {
         int ram = Ledger.LastCommittedRamCount;
         int sbx = Ledger.LastCommittedSandboxCount;
         int failed = Ledger.LastFailedCommitCount;
+        string gameName = IsTouchMode ? "FM Touch" : "FM27";
 
         if (failed > 0)
         {
             string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
             return (ram, sbx, failed, false,
                 isVi
-                    ? $"Đã ghi RAM {ram} mục, THẤT BẠI {failed} mục (vùng nhớ FM27 đã đổi hoặc game vừa tắt) — hãy bấm {reloadKey}."
-                    : $"Committed {ram} RAM patch(es), FAILED {failed} (stale pointer or FM27 closed) — press {reloadKey}.",
+                    ? $"Đã ghi RAM {ram} mục, THẤT BẠI {failed} mục (vùng nhớ {gameName} đã đổi hoặc game vừa tắt) — hãy bấm {reloadKey}."
+                    : $"Committed {ram} RAM patch(es), FAILED {failed} (stale pointer or {gameName} closed) — press {reloadKey}.",
                 true);
         }
 
@@ -341,8 +635,8 @@ public sealed class WorkspaceState : IDisposable
         {
             return (ram, sbx, 0, false,
                 isVi
-                    ? $"Đã lưu thử {sbx} thay đổi trên Sandbox (KHÔNG ghi vào FM27)."
-                    : $"Saved {sbx} demo edit(s) in Sandbox only (NOT written to FM27).",
+                    ? $"Đã lưu thử {sbx} thay đổi trên Sandbox (KHÔNG ghi vào {gameName})."
+                    : $"Saved {sbx} demo edit(s) in Sandbox only (NOT written to {gameName}).",
                 false);
         }
 
@@ -350,8 +644,8 @@ public sealed class WorkspaceState : IDisposable
         {
             return (0, sbx, 0, false,
                 isVi
-                    ? $"Không ghi được byte nào xuống RAM FM27 ({sbx} thay đổi chỉ nằm tạm trên giao diện — thiếu địa chỉ bộ nhớ FM27)."
-                    : $"0 live RAM bytes written ({sbx} UI-only entry/entries lacked live FM27 memory addresses).",
+                    ? $"Không ghi được byte nào xuống RAM {gameName} ({sbx} thay đổi chỉ nằm tạm trên giao diện — thiếu địa chỉ bộ nhớ {gameName})."
+                    : $"0 live RAM bytes written ({sbx} UI-only entry/entries lacked live {gameName} memory addresses).",
                 true);
         }
 
@@ -361,8 +655,8 @@ public sealed class WorkspaceState : IDisposable
 
         return (ram, sbx, 0, false,
             (isVi
-                ? $"Đã ghi & xác minh {ram} thay đổi vào RAM FM27 — chuyển màn hình trong game để thấy cập nhật (KHÔNG Load lại save)."
-                : $"Verified {ram} live RAM edit(s) in FM27 — switch screen in-game to refresh (do NOT reload save).") + skippedNote,
+                ? $"Đã ghi & xác minh {ram} thay đổi vào RAM {gameName} — chuyển màn hình trong game để thấy cập nhật (KHÔNG Load lại save)."
+                : $"Verified {ram} live RAM edit(s) in {gameName} — switch screen in-game to refresh (do NOT reload save).") + skippedNote,
             false);
     }
 
@@ -598,6 +892,44 @@ public sealed class WorkspaceState : IDisposable
 
     public (int Modified, int Frozen) ApplyMatchdayReadyTop18(bool alsoFreeze = false)
     {
+        var result = PrepareMatchdayReadyTop18(alsoFreeze, out int matchdayBatchId);
+        if (alsoFreeze && result.Frozen > 0)
+        {
+            if (LiveSession is { } sess)
+            {
+                Ledger.CommitBatch(sess.Memory, matchdayBatchId);
+                Freezes.Enforce(sess.Memory);
+            }
+            SetAutoFreeze(true);
+        }
+        NotifyTacticsChanged();
+        NotifyLedgerMutated();
+        if (alsoFreeze)
+            NotifyFreezeChanged();
+        return result;
+    }
+
+    public async Task<(int Modified, int Frozen)> ApplyMatchdayReadyTop18Async(bool alsoFreeze = false)
+    {
+        if (!IsUsbLiveSession)
+            return ApplyMatchdayReadyTop18(alsoFreeze);
+
+        var result = PrepareMatchdayReadyTop18(alsoFreeze, out int matchdayBatchId);
+        if (alsoFreeze && result.Frozen > 0)
+        {
+            await CommitBatchAndEnforceAsync(matchdayBatchId);
+            SetAutoFreeze(true);
+        }
+        NotifyTacticsChanged();
+        NotifyLedgerMutated();
+        if (alsoFreeze)
+            NotifyFreezeChanged();
+        return result;
+    }
+
+    (int Modified, int Frozen) PrepareMatchdayReadyTop18(bool alsoFreeze, out int matchdayBatchId)
+    {
+        matchdayBatchId = 0;
         if (IsDisconnectedLiveWorld) return (0, 0);
         var club = TargetClub;
         var squad = SquadOf(club);
@@ -623,7 +955,7 @@ public sealed class WorkspaceState : IDisposable
         if (top18.Count == 0) return (0, 0);
 
         Ledger.BeginBatch();
-        int matchdayBatchId = Ledger.ActiveBatchId;
+        matchdayBatchId = Ledger.ActiveBatchId;
         int modifiedCount = 0;
         try
         {
@@ -664,21 +996,7 @@ public sealed class WorkspaceState : IDisposable
                 }
                 frozen++;
             }
-            if (frozen > 0)
-            {
-                if (LiveSession is { } sess)
-                {
-                    Ledger.CommitBatch(sess.Memory, matchdayBatchId);
-                    Freezes.Enforce(sess.Memory);
-                }
-                SetAutoFreeze(true);
-            }
         }
-
-        NotifyTacticsChanged();
-        NotifyLedgerMutated();
-        if (alsoFreeze)
-            NotifyFreezeChanged();
         return (Math.Max(modifiedCount, frozen), frozen);
     }
 
@@ -708,6 +1026,7 @@ public sealed class WorkspaceState : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         AutoFreezeEnabled = false;
         _freezeTimer?.Stop();
         _freezeTimer = null;

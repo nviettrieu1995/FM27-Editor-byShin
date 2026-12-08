@@ -29,6 +29,7 @@ public sealed class Fm27ProfileMissingException : InvalidOperationException
 public sealed class Fm27LiveSession : IDisposable
 {
     uint _resolvedDirectGameDateRva;
+    readonly bool _isItanium;
 
     public IMemoryChannel Memory { get; }
     public Fm27BuildCatalog Catalog { get; }
@@ -41,7 +42,13 @@ public sealed class Fm27LiveSession : IDisposable
         Catalog = catalog;
         Build = build;
         _resolvedDirectGameDateRva = build.DirectGameDateRva;
+        _isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(memory);
     }
+
+    ulong NormalizePtr(ulong ptr) => _isItanium ? (ptr & 0x0000_FFFF_FFFF_FFFFUL) : ptr;
+    bool IsValidPtr(ulong ptr) => ptr >= (_isItanium ? 0x10000UL : 0x1_0000_0000UL) && ptr <= (_isItanium ? 0xFFFF_FFFF_FFFFUL : 0x7FFF_FFFF_FFFFUL);
+    ulong ReadSafePtr(byte[] buf, uint off) => NormalizePtr(ReadSafeUInt64(buf, off));
+    ulong ReadMemPtr(ulong addr) => NormalizePtr(Memory.ReadUInt64(addr));
 
     public static IMemoryChannel AttachPlatformChannel()
     {
@@ -55,22 +62,31 @@ public sealed class Fm27LiveSession : IDisposable
     public static Fm27LiveSession ConnectWindowsLive(bool autoCalibrate = true) =>
         ConnectLive(autoCalibrate);
 
-    public static Fm27LiveSession ConnectLive(bool autoCalibrate = true)
+    public static Fm27LiveSession ConnectLive(bool autoCalibrate = true) =>
+        ConnectFromChannel(AttachPlatformChannel(), autoCalibrate);
+
+    /// <summary>
+    /// Connects a live session over an arbitrary <see cref="IMemoryChannel"/> (Windows, macOS,
+    /// Android USB ADB Root, iOS USB usbmuxd, or TCP GDB-RSP tunnel), running build-profile match
+    /// and optional Itanium/MSVC auto-calibration.
+    /// </summary>
+    public static Fm27LiveSession ConnectFromChannel(IMemoryChannel channel, bool autoCalibrate = true)
     {
-        var catalog = Fm27BuildCatalog.LoadDefault();
-        var channel = AttachPlatformChannel();
         try
         {
-            var matched = catalog.Match(channel.PeTimestamp, channel.ModuleSize);
+            string profilePath = Fm27RuntimeScanner.ResolveProfilePath(channel);
+            bool isTouchChannel = channel is PagedMemoryChannel or GdbRspMemoryChannel or AdbRootMemoryChannel;
+            var catalog = Fm27BuildCatalog.LoadDefault(profilePath);
+            var matched = catalog.Match(channel.PeTimestamp, channel.ModuleSize, channel.ModuleName);
             bool needsCalibration = matched is null ||
                                     (matched.PersonTableRva == 0 && matched.PlayerListRva == 0) ||
                                     (matched.PersonTableRva != 0 && catalog.Abi.PlayerCa == 0) ||
-                                    (matched.PersonTableRva != 0 && catalog.Abi.PlayerPreferredMoves == 0) ||
-                                    (matched.PersonTableRva != 0 && (matched.TacticsManagerRva == 0 || matched.PlayFixtureManagerRva == 0));
+                                    (!isTouchChannel && matched.PersonTableRva != 0 && catalog.Abi.PlayerPreferredMoves == 0) ||
+                                    (!isTouchChannel && matched.PersonTableRva != 0 && (matched.TacticsManagerRva == 0 || matched.PlayFixtureManagerRva == 0));
 
             if (needsCalibration && autoCalibrate)
             {
-                var (calCatalog, calProfile, _) = Fm27AutoCalibrator.AutoCalibrateAndSave(channel);
+                var (calCatalog, calProfile, _) = Fm27AutoCalibrator.AutoCalibrateAndSave(channel, savePath: profilePath);
                 if (calProfile.PersonTableRva != 0 && calCatalog.Abi.PlayerCa > 0)
                 {
                     catalog = calCatalog;
@@ -86,7 +102,7 @@ public sealed class Fm27LiveSession : IDisposable
             {
                 var sections = Fm27RuntimeScanner.ReadPeSections(channel);
                 string secList = string.Join(", ", sections.Select(s => $"{s.Name}@0x{s.VirtualAddress:X}"));
-                throw new Fm27ProfileMissingException(channel.PeTimestamp, channel.ModuleSize, secList, Fm27RuntimeScanner.UserProfilePath);
+                throw new Fm27ProfileMissingException(channel.PeTimestamp, channel.ModuleSize, secList, profilePath);
             }
 
             return new Fm27LiveSession(channel, catalog, matched);
@@ -98,8 +114,95 @@ public sealed class Fm27LiveSession : IDisposable
         }
     }
 
+    public static Fm27LiveSession ConnectAndroidUsbRoot(
+        string serial,
+        int pid,
+        string? adbPath = null,
+        bool autoCalibrate = true)
+    {
+        string resolvedAdb = UsbMobileDiscovery.ResolveAdbPath(adbPath)
+            ?? throw new FileNotFoundException("Android Platform-Tools (adb) not found in PATH or ANDROID_HOME.");
+        var raw = AdbRootMemoryChannel.Attach(resolvedAdb, serial, pid);
+        var paged = new PagedMemoryChannel(raw, ttlMs: 30_000);
+        return ConnectFromChannel(paged, autoCalibrate);
+    }
+
+    public static Fm27LiveSession ConnectIosUsb(
+        int usbmuxDeviceId,
+        ushort devicePort,
+        ulong moduleBase = 0,
+        int usbmuxPortOverride = 0,
+        bool autoCalibrate = true)
+    {
+        var raw = GdbRspMemoryChannel.ConnectIosUsbmux(usbmuxDeviceId, devicePort, moduleBase, tcpPortOverride: usbmuxPortOverride);
+        var paged = new PagedMemoryChannel(raw, ttlMs: 30_000);
+        return ConnectFromChannel(paged, autoCalibrate);
+    }
+
+    /// <summary>
+    /// Dual-probe iOS connector: tries Apple <c>usbmuxd</c> USB tunnel first (device-side debugserver),
+    /// then automatically falls back to host TCP GDB-RSP (<c>host:port</c>, e.g. iOS 17+ <c>pymobiledevice3</c> / <c>iproxy</c>).
+    /// </summary>
+    public static (Fm27LiveSession Session, string UsedTransport) ConnectIosUsbOrLocalTunnel(
+        int usbmuxDeviceId,
+        ushort port,
+        string host = "127.0.0.1",
+        ulong moduleBase = 0,
+        int usbmuxPortOverride = 0,
+        bool autoCalibrate = true)
+    {
+        Exception? muxErr = null;
+        if (usbmuxDeviceId > 0)
+        {
+            try
+            {
+                return (ConnectIosUsb(usbmuxDeviceId, port, moduleBase, usbmuxPortOverride, autoCalibrate), $"iOS USB usbmuxd :{port}");
+            }
+            catch (Fm27ProfileMissingException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                muxErr = ex;
+            }
+        }
+
+        try
+        {
+            return (ConnectUsbGdbRsp(host, port, moduleBase, "game_plugin", autoCalibrate), $"iOS Local Tunnel {host}:{port}");
+        }
+        catch (Fm27ProfileMissingException)
+        {
+            throw;
+        }
+        catch (Exception tcpErr)
+        {
+            throw new IOException(
+                muxErr is not null
+                    ? $"Could not attach to iOS GDB-RSP on port {port} via usbmuxd ({muxErr.Message}) or local tunnel {host}:{port} ({tcpErr.Message}). Start debugserver / pymobiledevice3 / iproxy first."
+                    : tcpErr.Message,
+                tcpErr);
+        }
+    }
+
+    public static Fm27LiveSession ConnectUsbGdbRsp(
+        string host,
+        int port,
+        ulong moduleBase = 0,
+        string moduleName = "game_plugin",
+        bool autoCalibrate = true)
+    {
+        var raw = GdbRspMemoryChannel.ConnectTcp(host, port, moduleBase, moduleName: moduleName);
+        var paged = new PagedMemoryChannel(raw, ttlMs: 30_000);
+        return ConnectFromChannel(paged, autoCalibrate);
+    }
+
     public WorldSnapshot ReadWorldSnapshot(int maxPlayers = 50000)
     {
+        if (Memory is PagedMemoryChannel paged)
+            paged.InvalidateCache();
+
         if (Build.PersonTableRva != 0 && Build.PlayerSubobjectOffsets is { Count: > 0 })
             return ReadDatabaseTableWorldSnapshot(maxPlayers);
 
@@ -108,26 +211,29 @@ public sealed class Fm27LiveSession : IDisposable
 
     WorldSnapshot ReadDatabaseTableWorldSnapshot(int maxPlayers)
     {
+        string labelPrefix = Memory is PagedMemoryChannel ? $"FM Touch USB ({Memory.ModuleName})" : $"Live FM27 {Build.Build}";
         var snapshot = new WorldSnapshot
         {
             GameDate = ReadGameDate(),
-            SourceLabel = $"Live FM27 {Build.Build} (PE 0x{Build.PeTimestamp:X8})",
+            SourceLabel = $"{labelPrefix} (0x{Build.PeTimestamp:X8})",
             IsLiveProcess = true,
         };
 
         var directStrCache = new Dictionary<ulong, string>(16384);
         var nameEntryCache = new Dictionary<ulong, string>(32768);
-        string ReadStrAt(ulong ptr)
+        string ReadStrAt(ulong rawPtr)
         {
-            if (ptr < 0x1_0000_0000UL || ptr > 0x7FFF_FFFF_FFFFUL) return "";
+            ulong ptr = NormalizePtr(rawPtr);
+            if (!IsValidPtr(ptr)) return "";
             if (directStrCache.TryGetValue(ptr, out string? cached)) return cached;
             string s = SiBinaryCodec.ReadSiString(Memory, ptr);
             directStrCache[ptr] = s;
             return s;
         }
-        string ReadNameAt(ulong ptr)
+        string ReadNameAt(ulong rawPtr)
         {
-            if (ptr < 0x1_0000_0000UL || ptr > 0x7FFF_FFFF_FFFFUL) return "";
+            ulong ptr = NormalizePtr(rawPtr);
+            if (!IsValidPtr(ptr)) return "";
             if (nameEntryCache.TryGetValue(ptr, out string? cached)) return cached;
             string s = SiBinaryCodec.ReadSiNameField(Memory, ptr);
             nameEntryCache[ptr] = s;
@@ -163,11 +269,12 @@ public sealed class Fm27LiveSession : IDisposable
         var nonPlayerEntries = new List<(ulong PersonSubAddr, uint SubOff)>(12000);
         ulong userFirstTeamAddr = 0;
 
-        foreach (ulong personSubAddr in rawPersons)
+        foreach (ulong rawPersonSubAddr in rawPersons)
         {
-            if (personSubAddr < 0x1_0000_0000UL || personSubAddr > 0x7FFF_FFFF_FFFFUL) continue;
+            ulong personSubAddr = NormalizePtr(rawPersonSubAddr);
+            if (!IsValidPtr(personSubAddr)) continue;
             if (!Memory.TryReadBytes(personSubAddr, vtableBuf)) continue;
-            ulong vt = BinaryPrimitives.ReadUInt64LittleEndian(vtableBuf);
+            ulong vt = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(vtableBuf));
             if (vt < Memory.ModuleBase || vt >= Memory.ModuleBase + Memory.ModuleSize) continue;
             uint vtRva = (uint)(vt - Memory.ModuleBase);
 
@@ -175,7 +282,7 @@ public sealed class Fm27LiveSession : IDisposable
             if (Build.HumanVtableRva != 0 && vtRva == Build.HumanVtableRva)
             {
                 ulong ht = MarkUserControlledClub(personSubAddr, relContract, relClub, clubMap, teamMap);
-                if (userFirstTeamAddr == 0 && ht >= 0x1_0000_0000UL)
+                if (userFirstTeamAddr == 0 && IsValidPtr(ht))
                     userFirstTeamAddr = ht;
                 continue;
             }
@@ -203,10 +310,10 @@ public sealed class Fm27LiveSession : IDisposable
                 if (string.IsNullOrWhiteSpace(fn) && string.IsNullOrWhiteSpace(ln) && string.IsNullOrWhiteSpace(cn))
                     continue;
 
-                ulong natAddr = ReadSubPtr(relNat);
+                ulong natAddr = NormalizePtr(ReadSubPtr(relNat));
                 nationMap.TryGetValue(natAddr, out var nation);
 
-                ulong contractAddr = ReadSubPtr(relContract);
+                ulong contractAddr = NormalizePtr(ReadSubPtr(relContract));
                 int wage = 0;
                 DateOnly expiry = new(2028, 6, 30);
                 DateOnly? started = null;
@@ -218,7 +325,7 @@ public sealed class Fm27LiveSession : IDisposable
                 ClubEntity? club = null;
                 string compName = "";
 
-                if (contractAddr >= 0x1_0000_0000UL && Memory.TryReadBytes(contractAddr, contractBuf))
+                if (IsValidPtr(contractAddr) && Memory.TryReadBytes(contractAddr, contractBuf))
                 {
                     uint wageOff = Abi.ContractWage;
                     uint expOff = Abi.ContractExpiryDate;
@@ -265,9 +372,9 @@ public sealed class Fm27LiveSession : IDisposable
                         }
                         if (expOff + 0x28 <= (uint)contractBuf.Length)
                         {
-                            ulong vecBegin = BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)expOff + 0x20, 8));
-                            ulong vecEnd = BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)expOff + 0x28, 8));
-                            if (vecBegin >= 0x1_0000_0000UL && vecBegin <= 0x7FFF_FFFF_FFFFUL
+                            ulong vecBegin = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)expOff + 0x20, 8)));
+                            ulong vecEnd = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)expOff + 0x28, 8)));
+                            if (IsValidPtr(vecBegin)
                                 && vecEnd > vecBegin && (vecEnd - vecBegin) % 8 == 0 && (vecEnd - vecBegin) <= 8 * 24)
                             {
                                 byte[] rawClauses = new byte[vecEnd - vecBegin];
@@ -303,7 +410,7 @@ public sealed class Fm27LiveSession : IDisposable
 
                     if (Abi.ContractTeam > 0 && Abi.ContractTeam + 8 <= (uint)contractBuf.Length)
                     {
-                        ulong teamAddr = BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)Abi.ContractTeam, 8));
+                        ulong teamAddr = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(contractBuf.AsSpan((int)Abi.ContractTeam, 8)));
                         if (teamMap.TryGetValue(teamAddr, out var tInfo))
                         {
                             club = tInfo.Club;
@@ -314,7 +421,7 @@ public sealed class Fm27LiveSession : IDisposable
 
                 if (club is null && relClub > 0 && subStart + (int)relClub + 8 <= buf.Length)
                 {
-                    ulong directClubAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relClub, 8));
+                    ulong directClubAddr = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(subStart + (int)relClub, 8)));
                     if (clubMap.TryGetValue(directClubAddr, out var dc))
                     {
                         club = dc;
@@ -337,7 +444,7 @@ public sealed class Fm27LiveSession : IDisposable
                 {
                     Address = playerBase,
                     PersonSubobjectAddress = personSubAddr,
-                    ContractAddress = contractAddr >= 0x1_0000_0000UL ? contractAddr : 0,
+                    ContractAddress = IsValidPtr(contractAddr) ? contractAddr : 0,
                     Id = id,
                     FirstName = fn,
                     LastName = ln,
@@ -486,7 +593,7 @@ public sealed class Fm27LiveSession : IDisposable
                 .Select(kv => kv.Key)
                 .FirstOrDefault();
         }
-        if (userFirstTeamAddr >= 0x1_0000_0000UL)
+        if (IsValidPtr(userFirstTeamAddr))
         {
             ReadUserActiveTactic(userFirstTeamAddr, snapshot);
             ReadNextUserFixture(userFirstTeamAddr, teamMap, snapshot);
@@ -571,11 +678,11 @@ public sealed class Fm27LiveSession : IDisposable
 
         foreach (ulong addr in ptrs)
         {
-            if (addr < 0x1_0000_0000UL || !Memory.TryReadBytes(addr, buf)) continue;
+            if (!IsValidPtr(addr) || !Memory.TryReadBytes(addr, buf)) continue;
             int id = ReadSafeInt32(buf, idOff);
             if (id <= 0) continue;
-            string name = readStrAt(ReadSafeUInt64(buf, nameOff));
-            string shortName = readStrAt(ReadSafeUInt64(buf, shortOff));
+            string name = readStrAt(ReadSafePtr(buf, nameOff));
+            string shortName = readStrAt(ReadSafePtr(buf, shortOff));
             if (string.IsNullOrWhiteSpace(name)) name = shortName;
             if (string.IsNullOrWhiteSpace(name)) continue;
 
@@ -611,15 +718,15 @@ public sealed class Fm27LiveSession : IDisposable
 
         foreach (ulong addr in ptrs)
         {
-            if (addr < 0x1_0000_0000UL || !Memory.TryReadBytes(addr, buf)) continue;
+            if (!IsValidPtr(addr) || !Memory.TryReadBytes(addr, buf)) continue;
             int id = ReadSafeInt32(buf, idOff);
             if (id <= 0) continue;
-            string name = readStrAt(ReadSafeUInt64(buf, nameOff));
-            string shortName = readStrAt(ReadSafeUInt64(buf, shortOff));
+            string name = readStrAt(ReadSafePtr(buf, nameOff));
+            string shortName = readStrAt(ReadSafePtr(buf, shortOff));
             if (string.IsNullOrWhiteSpace(name)) name = shortName;
             if (string.IsNullOrWhiteSpace(name)) continue;
 
-            ulong natPtr = ReadSafeUInt64(buf, natOff);
+            ulong natPtr = ReadSafePtr(buf, natOff);
             nations.TryGetValue(natPtr, out var nat);
 
             short rep = repOff > 0 ? Math.Clamp(ReadSafeInt16(buf, repOff), (short)0, (short)10000) : (short)0;
@@ -656,10 +763,10 @@ public sealed class Fm27LiveSession : IDisposable
 
         foreach (ulong addr in ptrs)
         {
-            if (addr < 0x1_0000_0000UL || !Memory.TryReadBytes(addr, buf)) continue;
+            if (!IsValidPtr(addr) || !Memory.TryReadBytes(addr, buf)) continue;
             int id = ReadSafeInt32(buf, idOff);
             if (id <= 0) continue;
-            string name = readStrAt(ReadSafeUInt64(buf, nameOff));
+            string name = readStrAt(ReadSafePtr(buf, nameOff));
             if (string.IsNullOrWhiteSpace(name)) continue;
 
             int cap = ReadSafeInt32(buf, capOff);
@@ -707,19 +814,19 @@ public sealed class Fm27LiveSession : IDisposable
 
         foreach (ulong addr in ptrs)
         {
-            if (addr < 0x1_0000_0000UL || !Memory.TryReadBytes(addr, buf)) continue;
+            if (!IsValidPtr(addr) || !Memory.TryReadBytes(addr, buf)) continue;
             int id = ReadSafeInt32(buf, idOff);
             if (id <= 0) continue;
 
-            string name = readStrAt(ReadSafeUInt64(buf, nameOff));
-            string shortName = readStrAt(ReadSafeUInt64(buf, shortOff));
+            string name = readStrAt(ReadSafePtr(buf, nameOff));
+            string shortName = readStrAt(ReadSafePtr(buf, shortOff));
             if (string.IsNullOrWhiteSpace(name)) name = shortName;
             if (string.IsNullOrWhiteSpace(name)) continue;
 
-            ulong natAddr = ReadSafeUInt64(buf, natOff);
+            ulong natAddr = ReadSafePtr(buf, natOff);
             nations.TryGetValue(natAddr, out var nat);
 
-            ulong stadAddr = ReadSafeUInt64(buf, stadOff);
+            ulong stadAddr = ReadSafePtr(buf, stadOff);
             stadiums.TryGetValue(stadAddr, out var stadium);
             if (stadium is not null && string.IsNullOrWhiteSpace(stadium.ClubName))
                 stadium.ClubName = string.IsNullOrWhiteSpace(shortName) ? name : shortName;
@@ -728,10 +835,10 @@ public sealed class Fm27LiveSession : IDisposable
             long wageBudget = 0, wageUsed = 0, committedWage = 0;
             byte revPct = 100;
             float matchdayTicket = 0, seasonTicket = 0;
-            ulong finAddr = ReadSafeUInt64(buf, finOff);
-            bool hasFin = finAddr >= 0x1_0000_0000UL && finAddr <= 0x7FFF_FFFF_FFFFUL && Memory.TryReadBytes(finAddr, finBuf);
+            ulong finAddr = ReadSafePtr(buf, finOff);
+            bool hasFin = IsValidPtr(finAddr) && Memory.TryReadBytes(finAddr, finBuf);
             // Critical safety check: CLUB_FINANCE_BASE (~0x1C bytes) only holds balance/ticket prices; reading/writing budgets at +0x7C4+ overflows heap!
-            ulong finVt = hasFin ? ReadSafeUInt64(finBuf, 0) : 0UL;
+            ulong finVt = hasFin ? ReadSafePtr(finBuf, 0) : 0UL;
             bool hasFullFinances = hasFin && (Build.ClubFinanceVtableRva == 0 || finVt == Memory.ModuleBase + Build.ClubFinanceVtableRva);
             if (hasFin)
             {
@@ -760,8 +867,8 @@ public sealed class Fm27LiveSession : IDisposable
 
             short yearFounded = 1900;
             byte trnFac = 10, youthFac = 10, junCoach = 10, youthRec = 10, corpFac = 10, youthImp = 10, clubStatus = 1;
-            ulong detAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(0x100, 8));
-            bool hasDet = detAddr >= 0x1_0000_0000UL && detAddr <= 0x7FFF_FFFF_FFFFUL && Memory.TryReadBytes(detAddr, detBuf);
+            ulong detAddr = ReadSafePtr(buf, 0x100u);
+            bool hasDet = IsValidPtr(detAddr) && Memory.TryReadBytes(detAddr, detBuf);
             if (hasDet)
             {
                 short rawYr = BinaryPrimitives.ReadInt16LittleEndian(detBuf.AsSpan(0xD8, 2));
@@ -776,8 +883,8 @@ public sealed class Fm27LiveSession : IDisposable
             }
 
             int avgAtt = 0, stHolders = 0;
-            ulong attAddr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(0xB0, 8));
-            bool hasAtt = attAddr >= 0x1_0000_0000UL && attAddr <= 0x7FFF_FFFF_FFFFUL && Memory.TryReadBytes(attAddr, attBuf);
+            ulong attAddr = ReadSafePtr(buf, 0xB0u);
+            bool hasAtt = IsValidPtr(attAddr) && Memory.TryReadBytes(attAddr, attBuf);
             if (hasAtt)
             {
                 int rawAtt = BinaryPrimitives.ReadInt32LittleEndian(attBuf.AsSpan(0x68, 4));
@@ -849,11 +956,11 @@ public sealed class Fm27LiveSession : IDisposable
 
         foreach (ulong teamAddr in ptrs)
         {
-            if (teamAddr < 0x1_0000_0000UL || !Memory.TryReadBytes(teamAddr, buf)) continue;
-            ulong clubAddr = ReadSafeUInt64(buf, tClubOff);
+            if (!IsValidPtr(teamAddr) || !Memory.TryReadBytes(teamAddr, buf)) continue;
+            ulong clubAddr = ReadSafePtr(buf, tClubOff);
             if (!clubs.TryGetValue(clubAddr, out var club)) continue;
 
-            ulong compAddr = ReadSafeUInt64(buf, tCompOff);
+            ulong compAddr = ReadSafePtr(buf, tCompOff);
             string compName = "";
             if (comps.TryGetValue(compAddr, out var comp))
             {
@@ -866,7 +973,7 @@ public sealed class Fm27LiveSession : IDisposable
                 }
             }
 
-            ulong stadAddr = ReadSafeUInt64(buf, 0x78u);
+            ulong stadAddr = ReadSafePtr(buf, 0x78u);
             if (stadiums.TryGetValue(stadAddr, out var matchStadium))
             {
                 int currentCap = club.StadiumId > 0 && stadiumById.TryGetValue(club.StadiumId, out int cc) ? cc : -1;
@@ -893,18 +1000,18 @@ public sealed class Fm27LiveSession : IDisposable
         Dictionary<ulong, ClubEntity> clubMap,
         Dictionary<ulong, (ClubEntity Club, string CompName)> teamMap)
     {
-        ulong contractAddr = Memory.ReadUInt64(humanSubAddr + relContract);
-        if (contractAddr >= 0x1_0000_0000UL && Abi.ContractTeam > 0)
+        ulong contractAddr = ReadMemPtr(humanSubAddr + relContract);
+        if (IsValidPtr(contractAddr) && Abi.ContractTeam > 0)
         {
-            ulong teamAddr = Memory.ReadUInt64(contractAddr + Abi.ContractTeam);
+            ulong teamAddr = ReadMemPtr(contractAddr + Abi.ContractTeam);
             if (teamMap.TryGetValue(teamAddr, out var tInfo))
             {
                 tInfo.Club.IsUserControlled = true;
                 return teamAddr;
             }
         }
-        ulong directClub = relClub > 0 ? Memory.ReadUInt64(humanSubAddr + relClub) : 0;
-        if (directClub >= 0x1_0000_0000UL && clubMap.TryGetValue(directClub, out var club))
+        ulong directClub = relClub > 0 ? ReadMemPtr(humanSubAddr + relClub) : 0;
+        if (IsValidPtr(directClub) && clubMap.TryGetValue(directClub, out var club))
             club.IsUserControlled = true;
         return 0;
     }
@@ -912,13 +1019,13 @@ public sealed class Fm27LiveSession : IDisposable
     void ReadUserActiveTactic(ulong userFirstTeamAddr, WorldSnapshot snapshot)
     {
         if (Build.TacticsManagerRva == 0) return;
-        ulong tmAddr = Memory.ReadUInt64(Memory.ModuleBase + Build.TacticsManagerRva);
-        if (tmAddr < 0x1_0000_0000UL || tmAddr > 0x7FFF_FFFF_FFFFUL) return;
+        ulong tmAddr = ReadMemPtr(Memory.ModuleBase + Build.TacticsManagerRva);
+        if (!IsValidPtr(tmAddr)) return;
 
         uint teamRowKey = Memory.ReadUInt32(userFirstTeamAddr + 8);
-        ulong vecBegin = Memory.ReadUInt64(tmAddr + 0x20);
-        ulong vecEnd = Memory.ReadUInt64(tmAddr + 0x28);
-        if (vecBegin < 0x1_0000_0000UL || vecEnd <= vecBegin || (vecEnd - vecBegin) % 8 != 0) return;
+        ulong vecBegin = ReadMemPtr(tmAddr + 0x20);
+        ulong vecEnd = ReadMemPtr(tmAddr + 0x28);
+        if (!IsValidPtr(vecBegin) || vecEnd <= vecBegin || (vecEnd - vecBegin) % 8 != 0) return;
 
         int itemCount = (int)Math.Min(16UL, (vecEnd - vecBegin) / 8UL);
         byte[] nodeBuf = new byte[0x1200];
@@ -929,18 +1036,18 @@ public sealed class Fm27LiveSession : IDisposable
 
         for (int i = 0; i < itemCount; i++)
         {
-            ulong item20 = Memory.ReadUInt64(vecBegin + (ulong)i * 8UL);
-            if (item20 < 0x1_0000_0000UL || item20 > 0x7FFF_FFFF_FFFFUL) continue;
+            ulong item20 = ReadMemPtr(vecBegin + (ulong)i * 8UL);
+            if (!IsValidPtr(item20)) continue;
 
-            ulong teamNode = FindRbTreeNodeByKey(item20, teamRowKey);
-            if (teamNode < 0x1_0000_0000UL || !Memory.TryReadBytes(teamNode, nodeBuf)) continue;
+            ulong teamNode = NormalizePtr(FindRbTreeNodeByKey(item20, teamRowKey));
+            if (!IsValidPtr(teamNode) || !Memory.TryReadBytes(teamNode, nodeBuf)) continue;
 
             int ptcaOff = -1;
             if (expectedPtcaVt != 0)
             {
                 for (int o = 0x400; o <= nodeBuf.Length - 0x40; o += 8)
                 {
-                    if (BinaryPrimitives.ReadUInt64LittleEndian(nodeBuf.AsSpan(o, 8)) == expectedPtcaVt)
+                    if (ReadSafePtr(nodeBuf, (uint)o) == expectedPtcaVt)
                     {
                         ptcaOff = o;
                         break;
@@ -950,20 +1057,20 @@ public sealed class Fm27LiveSession : IDisposable
             if (ptcaOff < 0) ptcaOff = 0x1038;
             if (ptcaOff + 0x28 > nodeBuf.Length) continue;
 
-            ulong tVecBegin = BinaryPrimitives.ReadUInt64LittleEndian(nodeBuf.AsSpan(ptcaOff + 0x08, 8));
-            ulong tVecEnd = BinaryPrimitives.ReadUInt64LittleEndian(nodeBuf.AsSpan(ptcaOff + 0x10, 8));
-            if (tVecBegin < 0x1_0000_0000UL || tVecEnd <= tVecBegin || (tVecEnd - tVecBegin) % 8 != 0 || tVecEnd - tVecBegin > 8UL * 8UL)
+            ulong tVecBegin = ReadSafePtr(nodeBuf, (uint)(ptcaOff + 0x08));
+            ulong tVecEnd = ReadSafePtr(nodeBuf, (uint)(ptcaOff + 0x10));
+            if (!IsValidPtr(tVecBegin) || tVecEnd <= tVecBegin || (tVecEnd - tVecBegin) % 8 != 0 || tVecEnd - tVecBegin > 8UL * 8UL)
                 continue;
 
             int tacCount = (int)((tVecEnd - tVecBegin) / 8UL);
             byte activeIdx = nodeBuf[ptcaOff + 0x20];
             int slot = activeIdx < tacCount ? activeIdx : 0;
-            ulong tacticAddr = Memory.ReadUInt64(tVecBegin + (ulong)slot * 8UL);
-            if (tacticAddr < 0x1_0000_0000UL || tacticAddr > 0x7FFF_FFFF_FFFFUL || !Memory.TryReadBytes(tacticAddr, tacBuf))
+            ulong tacticAddr = ReadMemPtr(tVecBegin + (ulong)slot * 8UL);
+            if (!IsValidPtr(tacticAddr) || !Memory.TryReadBytes(tacticAddr, tacBuf))
                 continue;
 
-            ulong namePtr = BinaryPrimitives.ReadUInt64LittleEndian(tacBuf.AsSpan(0x778, 8));
-            string rawName = namePtr >= 0x1_0000_0000UL && namePtr <= 0x7FFF_FFFF_FFFFUL
+            ulong namePtr = ReadSafePtr(tacBuf, 0x778u);
+            string rawName = IsValidPtr(namePtr)
                 ? SiBinaryCodec.ReadSiString(Memory, namePtr).Trim()
                 : "";
             if (!string.IsNullOrWhiteSpace(rawName))
@@ -999,12 +1106,13 @@ public sealed class Fm27LiveSession : IDisposable
     {
         try
         {
+            userFirstTeamAddr = NormalizePtr(userFirstTeamAddr);
             if (userFirstTeamAddr < 0x10000UL || userFirstTeamAddr > 0x7FFF_FFFF_FFFFUL) return;
-            ulong pA0 = Memory.ReadUInt64(userFirstTeamAddr + 0xA0);
+            ulong pA0 = ReadMemPtr(userFirstTeamAddr + 0xA0);
             if (pA0 < 0x10000UL || pA0 > 0x7FFF_FFFF_FFFFUL) return;
-            ulong pD0 = Memory.ReadUInt64(pA0 + 0xD0);
+            ulong pD0 = ReadMemPtr(pA0 + 0xD0);
             if (pD0 < 0x10000UL || pD0 > 0x7FFF_FFFF_FFFFUL) return;
-            if (Memory.ReadUInt64(pD0 + 0xA0) != userFirstTeamAddr) return;
+            if (ReadMemPtr(pD0 + 0xA0) != userFirstTeamAddr) return;
 
             byte[] selBuf = new byte[0x60];
             if (!Memory.TryReadBytes(pD0, selBuf)) return;
@@ -1028,7 +1136,7 @@ public sealed class Fm27LiveSession : IDisposable
                 foreach (var p in pool)
                 {
                     if (rkToPlayerId.Count >= needed.Count) break;
-                    if (p.PersonSubobjectAddress < 0x1_0000_0000UL) continue;
+                    if (!IsValidPtr(p.PersonSubobjectAddress)) continue;
                     uint rk = Memory.ReadUInt32(p.PersonSubobjectAddress + 8);
                     if (rk > 0 && needed.Contains(rk))
                         rkToPlayerId[rk] = p.Id;
@@ -1056,8 +1164,8 @@ public sealed class Fm27LiveSession : IDisposable
 
     internal ulong FindRbTreeNodeByKey(ulong mapAddr, uint targetKey)
     {
-        bool isMachO = Fm27RuntimeScanner.IsMachO64Module(Memory) || (Memory.ModuleBase == 0 && OperatingSystem.IsMacOS());
-        if (isMachO)
+        bool isLibcpp = Fm27RuntimeScanner.IsItaniumAbiModule(Memory) || (Memory.ModuleBase == 0 && OperatingSystem.IsMacOS());
+        if (isLibcpp)
             return FindLibcppTreeNodeByKey(mapAddr, targetKey);
 
         ulong head = Memory.ReadUInt64(mapAddr);
@@ -1105,8 +1213,8 @@ public sealed class Fm27LiveSession : IDisposable
     ulong FindLibcppTreeNodeByKey(ulong mapAddr, uint targetKey)
     {
         // Clang libc++ std::__tree: +0x00 __begin_node_, +0x08 __end_node_ (__left_ holds root)
-        ulong endNode = mapAddr + 8;
-        ulong root = Memory.ReadUInt64(endNode);
+        ulong endNode = NormalizePtr(mapAddr) + 8;
+        ulong root = ReadMemPtr(endNode);
         if (root < 0x10000 || root == endNode) return 0;
 
         // Fast O(log N) binary search across std::map<uint32_t, ...>
@@ -1117,7 +1225,7 @@ public sealed class Fm27LiveSession : IDisposable
         {
             uint key = Memory.ReadUInt32(cur + 0x20);
             if (key == targetKey) return cur;
-            cur = targetKey < key ? Memory.ReadUInt64(cur) : Memory.ReadUInt64(cur + 0x08);
+            cur = targetKey < key ? ReadMemPtr(cur) : ReadMemPtr(cur + 0x08);
         }
 
         // Bounded fallback DFS for non-standard comparators / small corrupted trees
@@ -1133,8 +1241,8 @@ public sealed class Fm27LiveSession : IDisposable
             uint key = Memory.ReadUInt32(node + 0x20);
             if (key == targetKey) return node;
 
-            ulong left = Memory.ReadUInt64(node);
-            ulong right = Memory.ReadUInt64(node + 0x08);
+            ulong left = ReadMemPtr(node);
+            ulong right = ReadMemPtr(node + 0x08);
             if (right >= 0x10000 && right != endNode) stack.Push(right);
             if (left >= 0x10000 && left != endNode) stack.Push(left);
         }
@@ -1204,8 +1312,8 @@ public sealed class Fm27LiveSession : IDisposable
         WorldSnapshot snapshot)
     {
         if (Build.PlayFixtureManagerRva == 0) return;
-        ulong pfmAddr = Memory.ReadUInt64(Memory.ModuleBase + Build.PlayFixtureManagerRva);
-        if (pfmAddr < 0x1_0000_0000UL || pfmAddr > 0x7FFF_FFFF_FFFFUL) return;
+        ulong pfmAddr = ReadMemPtr(Memory.ModuleBase + Build.PlayFixtureManagerRva);
+        if (!IsValidPtr(pfmAddr)) return;
 
         ulong fixVt = Build.FixtureVtableRva != 0 ? Memory.ModuleBase + Build.FixtureVtableRva : 0UL;
         int userClubId = teamMap.TryGetValue(userFirstTeamAddr, out var userInfo) ? userInfo.Club.Id : 0;
@@ -1217,9 +1325,9 @@ public sealed class Fm27LiveSession : IDisposable
         for (int pIdx = 0; pIdx < vecOffs.Length; pIdx++)
         {
             uint off = vecOffs[pIdx];
-            ulong b = Memory.ReadUInt64(pfmAddr + off);
-            ulong e = Memory.ReadUInt64(pfmAddr + off + 8);
-            if (b < 0x1_0000_0000UL || e <= b || (e - b) % 8 != 0 || e - b > 8UL * 50_000UL)
+            ulong b = ReadMemPtr(pfmAddr + off);
+            ulong e = ReadMemPtr(pfmAddr + off + 8);
+            if (!IsValidPtr(b) || e <= b || (e - b) % 8 != 0 || e - b > 8UL * 50_000UL)
                 continue;
 
             int cnt = (int)((e - b) / 8UL);
@@ -1228,17 +1336,17 @@ public sealed class Fm27LiveSession : IDisposable
 
             for (int i = 0; i < cnt; i++)
             {
-                ulong quickPtr = BinaryPrimitives.ReadUInt64LittleEndian(ptrRaw.AsSpan(i * 8, 8));
-                if (quickPtr < 0x1_0000_0000UL || quickPtr > 0x7FFF_FFFF_FFFFUL) continue;
+                ulong quickPtr = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(ptrRaw.AsSpan(i * 8, 8)));
+                if (!IsValidPtr(quickPtr)) continue;
 
-                ulong fp = Memory.ReadUInt64(quickPtr + 8);
-                if (fp < 0x1_0000_0000UL || fp > 0x7FFF_FFFF_FFFFUL || !Memory.TryReadBytes(fp, fixBuf))
+                ulong fp = ReadMemPtr(quickPtr + 8);
+                if (!IsValidPtr(fp) || !Memory.TryReadBytes(fp, fixBuf))
                     continue;
-                if (fixVt != 0 && BinaryPrimitives.ReadUInt64LittleEndian(fixBuf.AsSpan(0, 8)) != fixVt)
+                if (fixVt != 0 && ReadSafePtr(fixBuf, 0) != fixVt)
                     continue;
 
-                ulong home = BinaryPrimitives.ReadUInt64LittleEndian(fixBuf.AsSpan(0x08, 8));
-                ulong away = BinaryPrimitives.ReadUInt64LittleEndian(fixBuf.AsSpan(0x10, 8));
+                ulong home = ReadSafePtr(fixBuf, 0x08u);
+                ulong away = ReadSafePtr(fixBuf, 0x10u);
                 if (home != userFirstTeamAddr && away != userFirstTeamAddr) continue;
 
                 bool isHome = home == userFirstTeamAddr;
@@ -1303,14 +1411,14 @@ public sealed class Fm27LiveSession : IDisposable
             : ca;
 
         ulong ReadSubPtr(uint rel) => sub + (int)rel + 8 <= buf.Length
-            ? BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)rel, 8))
+            ? NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(sub + (int)rel, 8)))
             : 0UL;
 
         ClubEntity? club = null;
         ulong contractAddr = relContract > 0 ? ReadSubPtr(relContract) : 0UL;
-        if (contractAddr >= 0x1_0000_0000UL && Abi.ContractTeam > 0)
+        if (IsValidPtr(contractAddr) && Abi.ContractTeam > 0)
         {
-            ulong teamAddr = Memory.ReadUInt64(contractAddr + Abi.ContractTeam);
+            ulong teamAddr = ReadMemPtr(contractAddr + Abi.ContractTeam);
             if (teams.TryGetValue(teamAddr, out var tInfo))
                 club = tInfo.Club;
         }
@@ -1359,19 +1467,19 @@ public sealed class Fm27LiveSession : IDisposable
     IReadOnlyList<ulong> ReadDatabaseTablePointers(uint tableRva, uint vecOff, int maxCount)
     {
         if (tableRva == 0) return [];
-        ulong tbl = Memory.ReadUInt64(Memory.ModuleBase + tableRva);
-        if (tbl < 0x1_0000_0000UL) return [];
-        ulong vec = Memory.ReadUInt64(tbl + vecOff);
-        if (vec < 0x1_0000_0000UL) return [];
-        ulong begin = Memory.ReadUInt64(vec);
-        ulong end = Memory.ReadUInt64(vec + 8);
-        if (begin < 0x1_0000_0000UL || end <= begin) return [];
+        ulong tbl = ReadMemPtr(Memory.ModuleBase + tableRva);
+        if (!IsValidPtr(tbl)) return [];
+        ulong vec = ReadMemPtr(tbl + vecOff);
+        if (!IsValidPtr(vec)) return [];
+        ulong begin = ReadMemPtr(vec);
+        ulong end = ReadMemPtr(vec + 8);
+        if (!IsValidPtr(begin) || end <= begin) return [];
         int count = (int)Math.Min((ulong)maxCount, (end - begin) / 8UL);
         byte[] raw = new byte[count * 8];
         if (!Memory.TryReadBytes(begin, raw)) return [];
         var list = new ulong[count];
         for (int i = 0; i < count; i++)
-            list[i] = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8));
+            list[i] = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8)));
         return list;
     }
 
@@ -1397,7 +1505,7 @@ public sealed class Fm27LiveSession : IDisposable
         foreach (ulong playerAddr in rawPlayers)
         {
             if (playerAddr < 0x10000) continue;
-            ulong vtable = Memory.ReadUInt64(playerAddr);
+            ulong vtable = ReadMemPtr(playerAddr);
             if (Build.PlayerVtableRvas.Count > 0 && vtable >= Memory.ModuleBase)
             {
                 uint vtableRva = (uint)(vtable - Memory.ModuleBase);
@@ -1414,7 +1522,7 @@ public sealed class Fm27LiveSession : IDisposable
             if (string.IsNullOrWhiteSpace(first) && string.IsNullOrWhiteSpace(last) && string.IsNullOrWhiteSpace(common))
                 continue;
 
-            ulong nationAddr = Abi.PlayerNationPtr > 0 ? Memory.ReadUInt64(playerAddr + Abi.PlayerNationPtr) : 0;
+            ulong nationAddr = Abi.PlayerNationPtr > 0 ? ReadMemPtr(playerAddr + Abi.PlayerNationPtr) : 0;
             string nationName = "";
             int nationId = 0;
             if (nationAddr >= 0x10000)
@@ -1478,7 +1586,7 @@ public sealed class Fm27LiveSession : IDisposable
                 player.Personality[(int)pt] = Math.Clamp(Memory.ReadByte(playerAddr + off), (byte)1, (byte)20);
             }
 
-            ulong contractAddr = Abi.PlayerContractPtr > 0 ? Memory.ReadUInt64(playerAddr + Abi.PlayerContractPtr) : 0;
+            ulong contractAddr = Abi.PlayerContractPtr > 0 ? ReadMemPtr(playerAddr + Abi.PlayerContractPtr) : 0;
             if (contractAddr >= 0x10000)
             {
                 player.ContractAddress = contractAddr;
@@ -1520,7 +1628,7 @@ public sealed class Fm27LiveSession : IDisposable
     {
         try
         {
-            string path = Fm27RuntimeScanner.UserProfilePath;
+            string path = Fm27RuntimeScanner.ResolveProfilePath(Memory);
             if (!File.Exists(path)) return;
             var root = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8))?.AsObject();
             if (root?["builds"] is not JsonArray builds) return;
@@ -1550,19 +1658,36 @@ public sealed class Fm27LiveSession : IDisposable
     {
         try
         {
+            uint ReadUncachedU32(ulong addr)
+            {
+                Span<byte> b = stackalloc byte[4];
+                bool ok = Memory is PagedMemoryChannel paged
+                    ? paged.TryReadUncached(addr, b)
+                    : Memory.TryReadBytes(addr, b);
+                return ok ? BinaryPrimitives.ReadUInt32LittleEndian(b) : 0u;
+            }
+            ulong ReadUncachedPtr(ulong addr)
+            {
+                Span<byte> b = stackalloc byte[8];
+                bool ok = Memory is PagedMemoryChannel paged
+                    ? paged.TryReadUncached(addr, b)
+                    : Memory.TryReadBytes(addr, b);
+                return ok ? NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(b)) : 0UL;
+            }
+
             uint directRva = _resolvedDirectGameDateRva != 0 ? _resolvedDirectGameDateRva : Build.DirectGameDateRva;
             if (directRva != 0)
             {
-                uint rawDirect = Memory.ReadUInt32(Memory.ModuleBase + directRva);
+                uint rawDirect = ReadUncachedU32(Memory.ModuleBase + directRva);
                 if (SiBinaryCodec.TryDecodePackedDate(rawDirect, out var decodedDirect) && decodedDirect.Year is >= 2024 and <= 2100)
                     return decodedDirect;
             }
             if (Build.GameDateRva != 0)
             {
-                ulong mgr = Memory.ReadUInt64(Memory.ModuleBase + Build.GameDateRva);
+                ulong mgr = ReadUncachedPtr(Memory.ModuleBase + Build.GameDateRva);
                 if (mgr >= 0x10000)
                 {
-                    uint rawMgr = Memory.ReadUInt32(mgr + Abi.GameDateOffset);
+                    uint rawMgr = ReadUncachedU32(mgr + Abi.GameDateOffset);
                     if (SiBinaryCodec.TryDecodePackedDate(rawMgr, out var decoded) && decoded.Year is >= 2024 and <= 2100)
                         return decoded;
                 }
@@ -2296,20 +2421,20 @@ public sealed class Fm27LiveSession : IDisposable
 
     ClubEntity? ReadPlayerClub(ulong playerAddr, Dictionary<ulong, ClubEntity> cache, Dictionary<ulong, string> nationNames)
     {
-        ulong contractAddr = Abi.PlayerContractPtr > 0 ? Memory.ReadUInt64(playerAddr + Abi.PlayerContractPtr) : 0;
+        ulong contractAddr = Abi.PlayerContractPtr > 0 ? ReadMemPtr(playerAddr + Abi.PlayerContractPtr) : 0;
         ulong clubAddr = 0;
-        ulong teamAddr = Abi.PlayerTeamPtr > 0 ? Memory.ReadUInt64(playerAddr + Abi.PlayerTeamPtr) : 0;
+        ulong teamAddr = Abi.PlayerTeamPtr > 0 ? ReadMemPtr(playerAddr + Abi.PlayerTeamPtr) : 0;
         if (contractAddr >= 0x10000)
         {
-            ulong cTeam = Abi.ContractTeam > 0 ? Memory.ReadUInt64(contractAddr + Abi.ContractTeam) : 0;
+            ulong cTeam = Abi.ContractTeam > 0 ? ReadMemPtr(contractAddr + Abi.ContractTeam) : 0;
             if (cTeam >= 0x10000)
             {
                 teamAddr = cTeam;
-                clubAddr = Abi.ContractTeamClub > 0 ? Memory.ReadUInt64(cTeam + Abi.ContractTeamClub) : 0;
+                clubAddr = Abi.ContractTeamClub > 0 ? ReadMemPtr(cTeam + Abi.ContractTeamClub) : 0;
             }
         }
         if (clubAddr < 0x10000 && teamAddr >= 0x10000 && Abi.ContractTeamClub > 0)
-            clubAddr = Memory.ReadUInt64(teamAddr + Abi.ContractTeamClub);
+            clubAddr = ReadMemPtr(teamAddr + Abi.ContractTeamClub);
         if (clubAddr < 0x10000) return null;
 
         if (cache.TryGetValue(clubAddr, out var existing))
@@ -2324,7 +2449,7 @@ public sealed class Fm27LiveSession : IDisposable
         if (string.IsNullOrWhiteSpace(name))
             return null;
 
-        ulong nationAddr = Abi.ClubNationPtr > 0 ? Memory.ReadUInt64(clubAddr + Abi.ClubNationPtr) : 0;
+        ulong nationAddr = Abi.ClubNationPtr > 0 ? ReadMemPtr(clubAddr + Abi.ClubNationPtr) : 0;
         string nationName = "";
         if (nationAddr >= 0x10000 && !nationNames.TryGetValue(nationAddr, out nationName!))
         {
@@ -2332,7 +2457,7 @@ public sealed class Fm27LiveSession : IDisposable
             nationNames[nationAddr] = nationName;
         }
 
-        ulong financePtr = Abi.ClubFinancePtr > 0 ? Memory.ReadUInt64(clubAddr + Abi.ClubFinancePtr) : 0;
+        ulong financePtr = Abi.ClubFinancePtr > 0 ? ReadMemPtr(clubAddr + Abi.ClubFinancePtr) : 0;
         short rep = teamAddr >= 0x10000 && Abi.TeamReputation > 0 ? Memory.ReadInt16(teamAddr + Abi.TeamReputation) : (short)5000;
 
         var club = new ClubEntity
@@ -2354,16 +2479,16 @@ public sealed class Fm27LiveSession : IDisposable
 
     string ReadNameField(ulong slotAddress)
     {
-        ulong ptr = Memory.ReadUInt64(slotAddress);
+        ulong ptr = ReadMemPtr(slotAddress);
         return ptr >= 0x10000 ? SiBinaryCodec.ReadSiNameField(Memory, ptr) : "";
     }
 
     IReadOnlyList<ulong> ReadPointerVector(ulong rootSlotAddress, uint beginOffset, uint endOffset, int maxCount)
     {
-        ulong vecBase = Memory.ReadUInt64(rootSlotAddress);
+        ulong vecBase = ReadMemPtr(rootSlotAddress);
         if (vecBase < 0x10000) return [];
-        ulong begin = Memory.ReadUInt64(vecBase + beginOffset);
-        ulong end = Memory.ReadUInt64(vecBase + endOffset);
+        ulong begin = ReadMemPtr(vecBase + beginOffset);
+        ulong end = ReadMemPtr(vecBase + endOffset);
         if (begin < 0x10000 || end <= begin) return [];
         ulong byteSpan = end - begin;
         int count = (int)Math.Min((ulong)maxCount, byteSpan / 8UL);
@@ -2371,7 +2496,7 @@ public sealed class Fm27LiveSession : IDisposable
         if (!Memory.TryReadBytes(begin, raw)) return [];
         var list = new ulong[count];
         for (int i = 0; i < count; i++)
-            list[i] = BitConverter.ToUInt64(raw, i * 8);
+            list[i] = NormalizePtr(BitConverter.ToUInt64(raw, i * 8));
         return list;
     }
 

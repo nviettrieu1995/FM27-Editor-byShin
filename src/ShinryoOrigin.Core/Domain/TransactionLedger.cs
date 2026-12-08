@@ -35,6 +35,10 @@ public sealed class TransactionLedger
     readonly Stack<MemoryPatch> _undoStack = [];
     readonly Stack<MemoryPatch> _redoStack = [];
     readonly object _gate = new();
+    readonly object _ioGate = new();
+    long _mutationEpoch;
+    long _clearEpoch;
+    int _commitInFlight;
     int _batchDepth;
     bool _batchDirty;
     int _nextBatchId = 1;
@@ -75,10 +79,26 @@ public sealed class TransactionLedger
         if (!mem.IsAlive) return false;
         if (guard is null) return true;
         if (guard.ObjectBase < 0x10000) return false;
-        if (guard.ExpectedVtable != 0 && mem.ReadUInt64(guard.ObjectBase) != guard.ExpectedVtable)
-            return false;
-        if (guard.ExpectedId > 0 && mem.ReadInt32(guard.ObjectBase + guard.IdOffset) != guard.ExpectedId)
-            return false;
+        if (guard.ExpectedVtable != 0)
+        {
+            Span<byte> vtBuf = stackalloc byte[8];
+            bool ok = mem is PagedMemoryChannel paged
+                ? paged.TryReadUncached(guard.ObjectBase, vtBuf)
+                : mem.TryReadBytes(guard.ObjectBase, vtBuf);
+            if (!ok) return false;
+            ulong actualVt = BinaryPrimitives.ReadUInt64LittleEndian(vtBuf);
+            if (actualVt != guard.ExpectedVtable && (actualVt & 0x0000_FFFF_FFFF_FFFFUL) != (guard.ExpectedVtable & 0x0000_FFFF_FFFF_FFFFUL))
+                return false;
+        }
+        if (guard.ExpectedId > 0)
+        {
+            Span<byte> idBuf = stackalloc byte[4];
+            bool ok = mem is PagedMemoryChannel paged
+                ? paged.TryReadUncached(guard.ObjectBase + guard.IdOffset, idBuf)
+                : mem.TryReadBytes(guard.ObjectBase + guard.IdOffset, idBuf);
+            if (!ok || BinaryPrimitives.ReadInt32LittleEndian(idBuf) != guard.ExpectedId)
+                return false;
+        }
         return true;
     }
 
@@ -142,7 +162,9 @@ public sealed class TransactionLedger
         if (before.SequenceEqual(after)) return;
         lock (_gate)
         {
-            if ((!isRamBacked || address >= 0x10000)
+            _mutationEpoch++;
+            if (_commitInFlight == 0
+                && (!isRamBacked || address >= 0x10000)
                 && _pending.Count > 0
                 && _undoStack.Count > 0
                 && _pending[^1].Address == address
@@ -179,7 +201,20 @@ public sealed class TransactionLedger
             snapshot = _pending.ToArray();
         }
 
-        return CommitPatchesCore(snapshot, liveChannel);
+        return CommitPatchesCore(snapshot, liveChannel, raiseChanged: true);
+    }
+
+    public async Task<int> CommitAllAsync(IMemoryChannel? liveChannel)
+    {
+        MemoryPatch[] snapshot;
+        lock (_gate)
+        {
+            snapshot = _pending.ToArray();
+        }
+
+        int applied = await Task.Run(() => CommitPatchesCore(snapshot, liveChannel, raiseChanged: false));
+        NotifyChanged();
+        return applied;
     }
 
     /// <summary>Commits only pending patches belonging to the specified <paramref name="batchId"/>, leaving unrelated pending patches untouched.</summary>
@@ -207,7 +242,36 @@ public sealed class TransactionLedger
                 return 0;
             }
         }
-        return CommitPatchesCore(targetBatch, liveChannel);
+        return CommitPatchesCore(targetBatch, liveChannel, raiseChanged: true);
+    }
+
+    public async Task<int> CommitBatchAsync(IMemoryChannel? liveChannel, int batchId)
+    {
+        if (batchId <= 0)
+        {
+            lock (_gate)
+            {
+                LastFailedCommitCount = 0;
+                LastCommittedRamCount = 0;
+                LastCommittedSandboxCount = 0;
+            }
+            return 0;
+        }
+        MemoryPatch[] targetBatch;
+        lock (_gate)
+        {
+            targetBatch = _pending.Where(p => p.BatchId == batchId).ToArray();
+            if (targetBatch.Length == 0)
+            {
+                LastFailedCommitCount = 0;
+                LastCommittedRamCount = 0;
+                LastCommittedSandboxCount = 0;
+                return 0;
+            }
+        }
+        int applied = await Task.Run(() => CommitPatchesCore(targetBatch, liveChannel, raiseChanged: false));
+        NotifyChanged();
+        return applied;
     }
 
     /// <summary>Commits only pending patches belonging to the most recent batch/entry, leaving unrelated pending patches untouched.</summary>
@@ -229,10 +293,10 @@ public sealed class TransactionLedger
                 ? _pending.Where(p => p.BatchId == targetBatchId).ToArray()
                 : [last];
         }
-        return CommitPatchesCore(targetBatch, liveChannel);
+        return CommitPatchesCore(targetBatch, liveChannel, raiseChanged: true);
     }
 
-    int CommitPatchesCore(MemoryPatch[] targetBatch, IMemoryChannel? liveChannel)
+    int CommitPatchesCore(MemoryPatch[] targetBatch, IMemoryChannel? liveChannel, bool raiseChanged)
     {
         int applied = 0;
         int ramApplied = 0;
@@ -240,175 +304,306 @@ public sealed class TransactionLedger
         var failed = new List<MemoryPatch>();
         var succeeded = new List<MemoryPatch>(targetBatch.Length);
 
-        foreach (var p in targetBatch)
+        lock (_ioGate)
         {
-            if (!p.IsRamBacked)
+            long startClearEpoch;
+            lock (_gate)
             {
-                applied++;
-                sandboxApplied++;
-                succeeded.Add(p);
-                continue;
+                startClearEpoch = _clearEpoch;
+                _commitInFlight++;
             }
-            if (liveChannel is not null
-                && liveChannel.IsAlive
-                && p.Address >= 0x10000
-                && ValidateGuard(liveChannel, p.Guard)
-                && liveChannel.TryWriteBytes(p.Address, p.After))
+            try
             {
-                byte[] readBack = new byte[p.After.Length];
-                if (liveChannel.TryReadBytes(p.Address, readBack) && readBack.AsSpan().SequenceEqual(p.After))
+                foreach (var p in targetBatch)
                 {
-                    applied++;
-                    ramApplied++;
-                    succeeded.Add(p);
-                    continue;
+                    if (!p.IsRamBacked)
+                    {
+                        applied++;
+                        sandboxApplied++;
+                        succeeded.Add(p);
+                        continue;
+                    }
+                    if (liveChannel is not null
+                        && liveChannel.IsAlive
+                        && p.Address >= 0x10000
+                        && ValidateGuard(liveChannel, p.Guard)
+                        && liveChannel.TryWriteBytes(p.Address, p.After))
+                    {
+                        byte[] readBack = new byte[p.After.Length];
+                        if (liveChannel.TryReadBytes(p.Address, readBack) && readBack.AsSpan().SequenceEqual(p.After))
+                        {
+                            applied++;
+                            ramApplied++;
+                            succeeded.Add(p);
+                            continue;
+                        }
+                    }
+                    failed.Add(p);
+                }
+
+                lock (_gate)
+                {
+                    // If Clear() ran mid-flight (e.g., world reloaded or edition switched), do not pollute the new ledger state
+                    if (_clearEpoch != startClearEpoch)
+                        return 0;
+
+                    foreach (var s in succeeded)
+                    {
+                        if (_pending.Remove(s))
+                            _committedPatches.Add(s);
+                    }
+                    LastFailedCommitCount = failed.Count;
+                    LastCommittedRamCount = ramApplied;
+                    LastCommittedSandboxCount = sandboxApplied;
                 }
             }
-            failed.Add(p);
-        }
-
-        lock (_gate)
-        {
-            foreach (var s in succeeded)
+            finally
             {
-                _pending.Remove(s);
-                _committedPatches.Add(s);
+                lock (_gate)
+                {
+                    if (_commitInFlight > 0) _commitInFlight--;
+                }
             }
-            LastFailedCommitCount = failed.Count;
-            LastCommittedRamCount = ramApplied;
-            LastCommittedSandboxCount = sandboxApplied;
         }
-        NotifyChanged();
+        if (raiseChanged)
+            NotifyChanged();
         return applied;
     }
 
     public MemoryPatch? Undo(IMemoryChannel? liveChannel)
     {
-        var batch = new List<(MemoryPatch Patch, bool WasPending)>();
-        lock (_gate)
-        {
-            if (_undoStack.Count == 0) return null;
-            var arr = _undoStack.ToArray();
-            var first = arr[0];
-            int batchId = first.BatchId;
-            batch.Add((first, _pending.Contains(first)));
-            if (batchId > 0)
-            {
-                for (int i = 1; i < arr.Length && arr[i].BatchId == batchId; i++)
-                    batch.Add((arr[i], _pending.Contains(arr[i])));
-            }
-        }
-
-        // Refuse to pop/revert committed RAM patches if the live channel is closed/missing or write-back fails
-        var committedRamWrites = new List<MemoryPatch>();
-        foreach (var (patch, wasPending) in batch)
-        {
-            if (!wasPending && patch.IsRamBacked)
-            {
-                if (liveChannel is null || !liveChannel.IsAlive || patch.Address < 0x10000 || !ValidateGuard(liveChannel, patch.Guard))
-                    return null;
-                committedRamWrites.Add(patch);
-            }
-        }
-
-        var writtenBefore = new List<MemoryPatch>(committedRamWrites.Count);
-        foreach (var patch in committedRamWrites)
-        {
-            if (!liveChannel!.TryWriteBytes(patch.Address, patch.Before))
-            {
-                for (int r = writtenBefore.Count - 1; r >= 0; r--)
-                    liveChannel.TryWriteBytes(writtenBefore[r].Address, writtenBefore[r].After);
-                return null;
-            }
-            writtenBefore.Add(patch);
-        }
-
-        lock (_gate)
-        {
-            for (int i = 0; i < batch.Count && _undoStack.Count > 0; i++)
-            {
-                var p = _undoStack.Pop();
-                _pending.Remove(p);
-                _redoStack.Push(p);
-            }
-        }
-
-        foreach (var (patch, _) in batch)
+        var batch = UndoCore(liveChannel);
+        if (batch is null || batch.Count == 0) return null;
+        foreach (var patch in batch)
             patch.OnUndo?.Invoke();
         NotifyChanged();
-        return batch[0].Patch;
+        return batch[0];
+    }
+
+    public async Task<MemoryPatch?> UndoAsync(IMemoryChannel? liveChannel)
+    {
+        var batch = await Task.Run(() => UndoCore(liveChannel));
+        if (batch is null || batch.Count == 0) return null;
+        foreach (var patch in batch)
+            patch.OnUndo?.Invoke();
+        NotifyChanged();
+        return batch[0];
+    }
+
+    List<MemoryPatch>? UndoCore(IMemoryChannel? liveChannel)
+    {
+        lock (_ioGate)
+        {
+            var batch = new List<(MemoryPatch Patch, bool WasPending)>();
+            long startEpoch;
+            lock (_gate)
+            {
+                if (_undoStack.Count == 0) return null;
+                startEpoch = _mutationEpoch;
+                var arr = _undoStack.ToArray();
+                var first = arr[0];
+                int batchId = first.BatchId;
+                batch.Add((first, _pending.Contains(first)));
+                if (batchId > 0)
+                {
+                    for (int i = 1; i < arr.Length && arr[i].BatchId == batchId; i++)
+                        batch.Add((arr[i], _pending.Contains(arr[i])));
+                }
+            }
+
+            // Refuse to pop/revert committed RAM patches if the live channel is closed/missing or write-back fails
+            var committedRamWrites = new List<MemoryPatch>();
+            foreach (var (patch, wasPending) in batch)
+            {
+                if (!wasPending && patch.IsRamBacked)
+                {
+                    if (liveChannel is null || !liveChannel.IsAlive || patch.Address < 0x10000 || !ValidateGuard(liveChannel, patch.Guard))
+                        return null;
+                    committedRamWrites.Add(patch);
+                }
+            }
+
+            var writtenBefore = new List<MemoryPatch>(committedRamWrites.Count);
+            foreach (var patch in committedRamWrites)
+            {
+                if (!liveChannel!.TryWriteBytes(patch.Address, patch.Before))
+                {
+                    for (int r = writtenBefore.Count - 1; r >= 0; r--)
+                        liveChannel.TryWriteBytes(writtenBefore[r].Address, writtenBefore[r].After);
+                    return null;
+                }
+                writtenBefore.Add(patch);
+            }
+
+            bool stackMatches = true;
+            lock (_gate)
+            {
+                if (_mutationEpoch != startEpoch || _undoStack.Count < batch.Count)
+                {
+                    stackMatches = false;
+                }
+                else
+                {
+                    var currentTop = _undoStack.ToArray();
+                    for (int i = 0; i < batch.Count; i++)
+                    {
+                        if (!ReferenceEquals(currentTop[i], batch[i].Patch))
+                        {
+                            stackMatches = false;
+                            break;
+                        }
+                    }
+                    if (stackMatches)
+                    {
+                        for (int i = 0; i < batch.Count && _undoStack.Count > 0; i++)
+                        {
+                            var p = _undoStack.Pop();
+                            _pending.Remove(p);
+                            _redoStack.Push(p);
+                        }
+                    }
+                }
+            }
+
+            if (!stackMatches)
+            {
+                // Ledger was concurrently mutated while USB I/O was in flight: roll back RAM writes cleanly
+                if (liveChannel is not null && liveChannel.IsAlive)
+                {
+                    for (int r = writtenBefore.Count - 1; r >= 0; r--)
+                        liveChannel.TryWriteBytes(writtenBefore[r].Address, writtenBefore[r].After);
+                }
+                return null;
+            }
+
+            return batch.Select(x => x.Patch).ToList();
+        }
     }
 
     public MemoryPatch? Redo(IMemoryChannel? liveChannel)
     {
-        var batch = new List<(MemoryPatch Patch, bool WasCommitted)>();
-        lock (_gate)
-        {
-            if (_redoStack.Count == 0) return null;
-            var arr = _redoStack.ToArray();
-            var first = arr[0];
-            int batchId = first.BatchId;
-            batch.Add((first, _committedPatches.Contains(first)));
-            if (batchId > 0)
-            {
-                for (int i = 1; i < arr.Length && arr[i].BatchId == batchId; i++)
-                    batch.Add((arr[i], _committedPatches.Contains(arr[i])));
-            }
-        }
-
-        // Fail closed before popping _redoStack or calling OnRedo when committed RAM patches cannot be safely written
-        var committedRamWrites = new List<MemoryPatch>();
-        foreach (var (patch, wasCommitted) in batch)
-        {
-            if (wasCommitted && patch.IsRamBacked)
-            {
-                if (liveChannel is null || !liveChannel.IsAlive || patch.Address < 0x10000 || !ValidateGuard(liveChannel, patch.Guard))
-                    return null;
-                committedRamWrites.Add(patch);
-            }
-        }
-
-        var writtenAfter = new List<MemoryPatch>(committedRamWrites.Count);
-        foreach (var patch in committedRamWrites)
-        {
-            if (!liveChannel!.TryWriteBytes(patch.Address, patch.After))
-            {
-                for (int r = writtenAfter.Count - 1; r >= 0; r--)
-                    liveChannel.TryWriteBytes(writtenAfter[r].Address, writtenAfter[r].Before);
-                return null;
-            }
-            byte[] readBack = new byte[patch.After.Length];
-            if (!liveChannel.TryReadBytes(patch.Address, readBack) || !readBack.AsSpan().SequenceEqual(patch.After))
-            {
-                liveChannel.TryWriteBytes(patch.Address, patch.Before);
-                for (int r = writtenAfter.Count - 1; r >= 0; r--)
-                    liveChannel.TryWriteBytes(writtenAfter[r].Address, writtenAfter[r].Before);
-                return null;
-            }
-            writtenAfter.Add(patch);
-        }
-
-        lock (_gate)
-        {
-            for (int i = 0; i < batch.Count && _redoStack.Count > 0; i++)
-            {
-                var p = _redoStack.Pop();
-                _undoStack.Push(p);
-                if (!_committedPatches.Contains(p) && !_pending.Contains(p))
-                    _pending.Add(p);
-            }
-        }
-
-        foreach (var (patch, _) in batch)
+        var batch = RedoCore(liveChannel);
+        if (batch is null || batch.Count == 0) return null;
+        foreach (var patch in batch)
             patch.OnRedo?.Invoke();
         NotifyChanged();
-        return batch[0].Patch;
+        return batch[0];
+    }
+
+    public async Task<MemoryPatch?> RedoAsync(IMemoryChannel? liveChannel)
+    {
+        var batch = await Task.Run(() => RedoCore(liveChannel));
+        if (batch is null || batch.Count == 0) return null;
+        foreach (var patch in batch)
+            patch.OnRedo?.Invoke();
+        NotifyChanged();
+        return batch[0];
+    }
+
+    List<MemoryPatch>? RedoCore(IMemoryChannel? liveChannel)
+    {
+        lock (_ioGate)
+        {
+            var batch = new List<(MemoryPatch Patch, bool WasCommitted)>();
+            long startEpoch;
+            lock (_gate)
+            {
+                if (_redoStack.Count == 0) return null;
+                startEpoch = _mutationEpoch;
+                var arr = _redoStack.ToArray();
+                var first = arr[0];
+                int batchId = first.BatchId;
+                batch.Add((first, _committedPatches.Contains(first)));
+                if (batchId > 0)
+                {
+                    for (int i = 1; i < arr.Length && arr[i].BatchId == batchId; i++)
+                        batch.Add((arr[i], _committedPatches.Contains(arr[i])));
+                }
+            }
+
+            // Fail closed before popping _redoStack or calling OnRedo when committed RAM patches cannot be safely written
+            var committedRamWrites = new List<MemoryPatch>();
+            foreach (var (patch, wasCommitted) in batch)
+            {
+                if (wasCommitted && patch.IsRamBacked)
+                {
+                    if (liveChannel is null || !liveChannel.IsAlive || patch.Address < 0x10000 || !ValidateGuard(liveChannel, patch.Guard))
+                        return null;
+                    committedRamWrites.Add(patch);
+                }
+            }
+
+            var writtenAfter = new List<MemoryPatch>(committedRamWrites.Count);
+            foreach (var patch in committedRamWrites)
+            {
+                if (!liveChannel!.TryWriteBytes(patch.Address, patch.After))
+                {
+                    for (int r = writtenAfter.Count - 1; r >= 0; r--)
+                        liveChannel.TryWriteBytes(writtenAfter[r].Address, writtenAfter[r].Before);
+                    return null;
+                }
+                byte[] readBack = new byte[patch.After.Length];
+                if (!liveChannel.TryReadBytes(patch.Address, readBack) || !readBack.AsSpan().SequenceEqual(patch.After))
+                {
+                    liveChannel.TryWriteBytes(patch.Address, patch.Before);
+                    for (int r = writtenAfter.Count - 1; r >= 0; r--)
+                        liveChannel.TryWriteBytes(writtenAfter[r].Address, writtenAfter[r].Before);
+                    return null;
+                }
+                writtenAfter.Add(patch);
+            }
+
+            bool stackMatches = true;
+            lock (_gate)
+            {
+                if (_mutationEpoch != startEpoch || _redoStack.Count < batch.Count)
+                {
+                    stackMatches = false;
+                }
+                else
+                {
+                    var currentTop = _redoStack.ToArray();
+                    for (int i = 0; i < batch.Count; i++)
+                    {
+                        if (!ReferenceEquals(currentTop[i], batch[i].Patch))
+                        {
+                            stackMatches = false;
+                            break;
+                        }
+                    }
+                    if (stackMatches)
+                    {
+                        for (int i = 0; i < batch.Count && _redoStack.Count > 0; i++)
+                        {
+                            var p = _redoStack.Pop();
+                            _undoStack.Push(p);
+                            if (!_committedPatches.Contains(p) && !_pending.Contains(p))
+                                _pending.Add(p);
+                        }
+                    }
+                }
+            }
+
+            if (!stackMatches)
+            {
+                if (liveChannel is not null && liveChannel.IsAlive)
+                {
+                    for (int r = writtenAfter.Count - 1; r >= 0; r--)
+                        liveChannel.TryWriteBytes(writtenAfter[r].Address, writtenAfter[r].Before);
+                }
+                return null;
+            }
+
+            return batch.Select(x => x.Patch).ToList();
+        }
     }
 
     public void Clear()
     {
         lock (_gate)
         {
+            _mutationEpoch++;
+            _clearEpoch++;
             _pending.Clear();
             _committedPatches.Clear();
             _undoStack.Clear();
@@ -427,6 +622,7 @@ public sealed class TransactionLedger
         {
             int idx = _pending.IndexOf(target);
             if (idx < 0) return false;
+            _mutationEpoch++;
 
             // If a later pending patch targets the exact same address, rebase that later patch instead of calling OnUndo out of order
             int nextSameIdx = -1;
@@ -489,6 +685,7 @@ public sealed class TransactionLedger
         lock (_gate)
         {
             if (_pending.Count == 0) return 0;
+            _mutationEpoch++;
             discarded = _pending.ToArray();
             _pending.Clear();
             _redoStack.Clear();

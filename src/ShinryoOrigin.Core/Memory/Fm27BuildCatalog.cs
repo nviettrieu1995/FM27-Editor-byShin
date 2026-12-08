@@ -141,9 +141,11 @@ public sealed class Fm27BuildCatalog
         Builds = builds;
     }
 
-    public static Fm27BuildCatalog LoadDefault()
+    public static Fm27BuildCatalog LoadDefault(string? userProfilePathOverride = null)
     {
-        string userProfile = OriginPaths.File("user-memory-profile.json");
+        string userProfile = string.IsNullOrWhiteSpace(userProfilePathOverride)
+            ? OriginPaths.File("user-memory-profile.json")
+            : userProfilePathOverride;
         if (File.Exists(userProfile))
             return Parse(File.ReadAllText(userProfile));
 
@@ -162,8 +164,27 @@ public sealed class Fm27BuildCatalog
         return Parse(reader.ReadToEnd());
     }
 
-    public Fm27BuildProfile? Match(uint peTimestamp, uint imageSize) =>
-        Builds.FirstOrDefault(b => b.PeTimestamp == peTimestamp && b.ImageSize == imageSize);
+    public Fm27BuildProfile? Match(uint peTimestamp, uint imageSize, string? moduleName = null)
+    {
+        var exact = Builds.FirstOrDefault(b => b.PeTimestamp == peTimestamp && b.ImageSize == imageSize);
+        if (exact is not null) return exact;
+
+        // On mobile USB transports (/proc/maps file-backed span vs ELF PT_LOAD p_memsz with .bss),
+        // ImageSize can differ for the exact same ELF Build-ID / Mach-O UUID fingerprint.
+        if (peTimestamp != 0)
+        {
+            if (!string.IsNullOrWhiteSpace(moduleName))
+            {
+                var byTsAndMod = Builds.FirstOrDefault(b =>
+                    b.PeTimestamp == peTimestamp &&
+                    string.Equals(b.ModuleName, moduleName, StringComparison.OrdinalIgnoreCase));
+                if (byTsAndMod is not null) return byTsAndMod;
+            }
+            var byTs = Builds.FirstOrDefault(b => b.PeTimestamp == peTimestamp);
+            if (byTs is not null) return byTs;
+        }
+        return null;
+    }
 
     public Fm27BuildProfile? LatestSteamOrDefault() =>
         Builds.LastOrDefault(b => b.Store.Equals("Steam", StringComparison.OrdinalIgnoreCase)) ?? Builds.LastOrDefault();

@@ -146,6 +146,7 @@ public static class SiBinaryCodec
     /// <summary>Reads an SI string object (FM27 UTF-8 [uint32 len][bytes\0] or UTF-16LE pointer/inline record).</summary>
     public static string ReadSiString(IMemoryChannel mem, ulong stringObjAddress, int maxChars = 96)
     {
+        stringObjAddress &= 0x0000_FFFF_FFFF_FFFFUL;
         if (stringObjAddress < 0x10000) return "";
         int bufLen = Math.Min(512, 4 + maxChars * 4 + 4);
         Span<byte> buf = stackalloc byte[bufLen];
@@ -153,11 +154,11 @@ public static class SiBinaryCodec
             return utf8;
 
         // Fallback: SI StringRecord (pointer -> UTF-16LE buffer or +0x08 -> UTF-16LE buffer or inline +0x10)
-        ulong firstQword = mem.ReadUInt64(stringObjAddress);
+        ulong firstQword = mem.ReadUInt64(stringObjAddress) & 0x0000_FFFF_FFFF_FFFFUL;
         if (firstQword >= 0x10000 && mem.ReadByte(firstQword + 1) == 0 && mem.ReadByte(firstQword) >= 0x20)
             return ReadNullTerminatedUtf16(mem, firstQword, maxChars);
 
-        ulong secondQword = mem.ReadUInt64(stringObjAddress + 8);
+        ulong secondQword = mem.ReadUInt64(stringObjAddress + 8) & 0x0000_FFFF_FFFF_FFFFUL;
         if (secondQword >= 0x10000 && mem.ReadByte(secondQword + 1) == 0 && mem.ReadByte(secondQword) >= 0x20)
             return ReadNullTerminatedUtf16(mem, secondQword, maxChars);
 
@@ -167,13 +168,14 @@ public static class SiBinaryCodec
     /// <summary>Reads an SI name pointer that may target either a direct SI string or an indirect NAME_ENTRY* pointing to one.</summary>
     public static string ReadSiNameField(IMemoryChannel mem, ulong targetAddress, int maxChars = 96)
     {
+        targetAddress &= 0x0000_FFFF_FFFF_FFFFUL;
         if (targetAddress < 0x10000) return "";
         int bufLen = Math.Min(512, 4 + maxChars * 4 + 4);
         Span<byte> buf = stackalloc byte[bufLen];
         if (TryReadLengthPrefixedUtf8(mem, targetAddress, buf, maxChars, out string directUtf8))
             return directUtf8;
 
-        ulong innerPtr = mem.ReadUInt64(targetAddress);
+        ulong innerPtr = mem.ReadUInt64(targetAddress) & 0x0000_FFFF_FFFF_FFFFUL;
         if (innerPtr >= 0x10000 && innerPtr <= 0x7FFF_FFFF_FFFFUL)
         {
             if (TryReadLengthPrefixedUtf8(mem, innerPtr, buf, maxChars, out string entryUtf8))

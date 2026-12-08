@@ -299,11 +299,17 @@ public sealed class RegenLabView : UserControl
         var runGgBtn = new Button { Content = Loc.T("Forge Golden Generation", "Tạo Thế hệ Vàng ngay"), Classes = { "accent" }, Height = 34 };
         runGgBtn.Click += (_, _) =>
         {
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before editing.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chỉnh sửa."), isWarning: true);
+                return;
+            }
             if (_state.IsDisconnectedLiveWorld)
             {
+                string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
                 _state.NotifyToast(Loc.T(
-                    "FM27 live connection lost — click Reload FM27 before modifying players.",
-                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi chỉnh sửa cầu thủ."), isWarning: true);
+                    $"{gameName} live connection lost — click Reload before modifying players.",
+                    $"Mất kết nối RAM {gameName} — hãy bấm Tải lại trước khi chỉnh sửa cầu thủ."), isWarning: true);
                 return;
             }
             var selClub = ggClubCombo.SelectedItem as ClubEntity ?? _state.TargetClub;
@@ -890,11 +896,17 @@ public sealed class RegenLabView : UserControl
         applyWkBtn.Click += (_, _) =>
         {
             if (wkPlayerCombo.SelectedItem is not PlayerEntity target) return;
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before editing.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chỉnh sửa."), isWarning: true);
+                return;
+            }
             if (_state.IsDisconnectedLiveWorld)
             {
+                string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
                 _state.NotifyToast(Loc.T(
-                    "FM27 live connection lost — click Reload FM27 before modifying players.",
-                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi nâng cấp cầu thủ."), isWarning: true);
+                    $"{gameName} live connection lost — click Reload before modifying players.",
+                    $"Mất kết nối RAM {gameName} — hãy bấm Tải lại trước khi nâng cấp cầu thủ."), isWarning: true);
                 return;
             }
             var res = WonderkidForge.ApplyToPlayer(
@@ -1157,11 +1169,17 @@ public sealed class RegenLabView : UserControl
             NewgenEntry capturedEntry = e;
             singleInjectBtn.Click += (_, _) =>
             {
+                if (_state.IsLedgerBusy)
+                {
+                    _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before injecting DNA.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi cấy DNA."), isWarning: true);
+                    return;
+                }
                 if (_state.IsDisconnectedLiveWorld)
                 {
+                    string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
                     _state.NotifyToast(Loc.T(
-                        "FM27 live connection lost — click Reload FM27 before injecting Newgen DNA.",
-                        "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi cấy DNA."), isWarning: true);
+                        $"{gameName} live connection lost — click Reload before injecting Newgen DNA.",
+                        $"Mất kết nối RAM {gameName} — hãy bấm Tải lại trước khi cấy DNA."), isWarning: true);
                     return;
                 }
                 var singleRes = NewgenDatabaseGenerator.InjectIntoLiveYouth(
@@ -1177,10 +1195,11 @@ public sealed class RegenLabView : UserControl
                 string firstTarget = singleRes.Mappings is { Count: > 0 }
                     ? $"{singleRes.Mappings[0].HostPlayer.DisplayName} ({singleRes.Mappings[0].HostPlayer.ClubName})"
                     : "youth player";
+                string saveName = _state.IsTouchMode ? "FM Touch" : "FM27";
                 _state.NotifyToast(singleRes.InjectedCount > 0
                     ? Loc.T(
-                        $"Injected {capturedEntry.FullName}'s DNA onto {firstTarget} — search '{firstTarget}' in FM27 after clicking Save to FM27!",
-                        $"Đã cấy DNA '{capturedEntry.FullName}' vào {firstTarget} — hãy bấm 'Lưu vào FM27' rồi tìm '{firstTarget}' trong FM27!")
+                        $"Injected {capturedEntry.FullName}'s DNA onto {firstTarget} — search '{firstTarget}' in {saveName} after clicking Save to {saveName}!",
+                        $"Đã cấy DNA '{capturedEntry.FullName}' vào {firstTarget} — hãy bấm 'Lưu vào {saveName}' rồi tìm '{firstTarget}' trong {saveName}!")
                     : Loc.T("No matching position youth player available to inject.", "Không tìm thấy cầu thủ trẻ cùng vị trí (GK/cầu thủ) phù hợp để cấy."),
                     isWarning: singleRes.InjectedCount == 0);
             };
@@ -1319,11 +1338,17 @@ public sealed class RegenLabView : UserControl
             "Ghi bộ chỉ số, PA & Traits của các Newgen vào cầu thủ trẻ có sẵn trong save (tên gốc trong game giữ nguyên; muốn tạo tên mới hoàn toàn hãy Xuất .xml)."));
         injectNgBtn.Click += (_, _) =>
         {
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before injecting DNA.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi cấy DNA."), isWarning: true);
+                return;
+            }
             if (_state.IsDisconnectedLiveWorld)
             {
+                string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
                 _state.NotifyToast(Loc.T(
-                    "FM27 live connection lost — click Reload FM27 before injecting Newgen DNA.",
-                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi cấy DNA vào save."), isWarning: true);
+                    $"{gameName} live connection lost — click Reload before injecting Newgen DNA.",
+                    $"Mất kết nối RAM {gameName} — hãy bấm Tải lại trước khi cấy DNA vào save."), isWarning: true);
                 return;
             }
             var src = ngOnlyDescendants ? _newgenEntries.Where(x => x.IsLegendDescendant).ToArray() : _newgenEntries.ToArray();
@@ -1347,9 +1372,10 @@ public sealed class RegenLabView : UserControl
             string firstHint = res.Mappings is { Count: > 0 }
                 ? $" ({res.Mappings[0].HostPlayer.DisplayName} ← {res.Mappings[0].SourceNewgen.FullName})"
                 : "";
+            string saveName = _state.IsTouchMode ? "FM Touch" : "FM27";
             _state.NotifyToast(Loc.T(
-                $"Injected {res.InjectedCount} Newgen DNA profiles onto existing youth players{firstHint} — check mapping table below & click Save to FM27.",
-                $"Đã cấy DNA của {res.InjectedCount} Newgen vào cầu thủ trẻ có sẵn{firstHint} — xem bảng tên thật bên dưới & nhớ bấm Lưu vào FM27."));
+                $"Injected {res.InjectedCount} Newgen DNA profiles onto existing youth players{firstHint} — check mapping table below & click Save to {saveName}.",
+                $"Đã cấy DNA của {res.InjectedCount} Newgen vào cầu thủ trẻ có sẵn{firstHint} — xem bảng tên thật bên dưới & nhớ bấm Lưu vào {saveName}."));
         };
 
         var exportXmlBtn = new Button { Content = Loc.T("FM Editor (.xml)", "Xuất .xml"), Height = 30, FontSize = 11.5 };

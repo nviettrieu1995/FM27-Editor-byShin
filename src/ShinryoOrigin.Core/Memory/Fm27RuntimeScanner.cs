@@ -41,6 +41,36 @@ public sealed record CalibrationReport(
 public static class Fm27RuntimeScanner
 {
     public static string UserProfilePath => OriginPaths.File("user-memory-profile.json");
+    public static string TouchAndroidUserProfilePath => OriginPaths.File("touch-android-profile.json");
+    public static string TouchIosUserProfilePath => OriginPaths.File("touch-ios-profile.json");
+    public static string TouchUserProfilePath => OriginPaths.File("touch-memory-profile.json");
+
+    /// <summary>
+    /// Isolates FM Touch USB calibrations from Desktop PC/Mac AND separates Android ELF64 vs iOS Mach-O64
+    /// so differing struct offsets can never overwrite each other's <c>win64Abi</c>.
+    /// </summary>
+    public static string ResolveProfilePath(IMemoryChannel? mem)
+    {
+        if (mem is null) return UserProfilePath;
+        IMemoryChannel unwrapped = mem is PagedMemoryChannel paged ? paged.Inner : mem;
+        if (unwrapped is AdbRootMemoryChannel)
+            return TouchAndroidUserProfilePath;
+        if (unwrapped is GdbRspMemoryChannel)
+        {
+            if (unwrapped.ModuleName.EndsWith(".so", StringComparison.OrdinalIgnoreCase)
+                || unwrapped.ModuleName.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                return TouchAndroidUserProfilePath;
+            return TouchIosUserProfilePath;
+        }
+        if (mem is PagedMemoryChannel)
+        {
+            if (unwrapped.ModuleName.EndsWith(".so", StringComparison.OrdinalIgnoreCase)
+                || unwrapped.ModuleName.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                return TouchAndroidUserProfilePath;
+            return TouchIosUserProfilePath;
+        }
+        return UserProfilePath;
+    }
 
     internal static bool IsReadableDataSection(PeSectionInfo s) =>
         s.Characteristics == 0
@@ -60,6 +90,9 @@ public static class Fm27RuntimeScanner
     const uint MachO64Magic = 0xFEEDFACFu;
     const uint MachOLcSegment64 = 0x19u;
     const uint MachOLcUuid = 0x1Bu;
+    const uint ElfMagic = 0x464C457Fu; // "\x7FELF" LE
+    const uint ElfPtLoad = 1u;
+    const uint ElfPtNote = 4u;
 
     public static IReadOnlyList<PeSectionInfo> ReadPeSections(IMemoryChannel mem)
     {
@@ -70,11 +103,15 @@ public static class Fm27RuntimeScanner
         if (probe[0] == (byte)'M' && probe[1] == (byte)'Z')
             return ReadPe32PlusSections(probe);
 
-        if (BinaryPrimitives.ReadUInt32LittleEndian(probe.AsSpan(0, 4)) == MachO64Magic)
+        uint magic = BinaryPrimitives.ReadUInt32LittleEndian(probe.AsSpan(0, 4));
+        if (magic == MachO64Magic)
         {
             byte[]? fullHdr = ReadMachOHeaderBytes(mem, probe);
             return fullHdr is null ? [] : ReadMachO64Sections(fullHdr);
         }
+
+        if (magic == ElfMagic && probe[4] == 2 && probe[5] == 1)
+            return ReadElf64Sections(mem, probe);
 
         return [];
     }
@@ -85,6 +122,146 @@ public static class Fm27RuntimeScanner
         Span<byte> magic = stackalloc byte[4];
         return mem.TryReadBytes(mem.ModuleBase, magic)
             && BinaryPrimitives.ReadUInt32LittleEndian(magic) == MachO64Magic;
+    }
+
+    internal static bool IsElf64Module(IMemoryChannel mem)
+    {
+        if (mem.ModuleBase == 0) return false;
+        Span<byte> hdr = stackalloc byte[6];
+        return mem.TryReadBytes(mem.ModuleBase, hdr)
+            && BinaryPrimitives.ReadUInt32LittleEndian(hdr[..4]) == ElfMagic
+            && hdr[4] == 2
+            && hdr[5] == 1;
+    }
+
+    internal static bool IsItaniumAbiModule(IMemoryChannel mem) =>
+        IsMachO64Module(mem) || IsElf64Module(mem);
+
+    static IReadOnlyList<PeSectionInfo> ReadElf64Sections(IMemoryChannel mem, byte[] initialProbe)
+    {
+        if (initialProbe.Length < 64) return [];
+        ulong phoff = BinaryPrimitives.ReadUInt64LittleEndian(initialProbe.AsSpan(32, 8));
+        ushort phentsize = BinaryPrimitives.ReadUInt16LittleEndian(initialProbe.AsSpan(54, 2));
+        ushort phnum = BinaryPrimitives.ReadUInt16LittleEndian(initialProbe.AsSpan(56, 2));
+        if (phentsize < 56 || phnum == 0 || phnum > 128 || phoff > 0x20000UL) return [];
+
+        int phBytesLen = phentsize * phnum;
+        byte[] phBuf = new byte[phBytesLen];
+        if (phoff + (ulong)phBytesLen <= (ulong)initialProbe.Length)
+        {
+            Array.Copy(initialProbe, (int)phoff, phBuf, 0, phBytesLen);
+        }
+        else if (!mem.TryReadBytes(mem.ModuleBase + phoff, phBuf))
+        {
+            return [];
+        }
+
+        var rawLoads = new List<(ulong Vaddr, ulong Memsz, uint Flags)>();
+        for (int i = 0; i < phnum; i++)
+        {
+            int off = i * phentsize;
+            uint pType = BinaryPrimitives.ReadUInt32LittleEndian(phBuf.AsSpan(off, 4));
+            if (pType != ElfPtLoad) continue;
+            uint pFlags = BinaryPrimitives.ReadUInt32LittleEndian(phBuf.AsSpan(off + 4, 4));
+            ulong pVaddr = BinaryPrimitives.ReadUInt64LittleEndian(phBuf.AsSpan(off + 16, 8));
+            ulong pMemsz = BinaryPrimitives.ReadUInt64LittleEndian(phBuf.AsSpan(off + 40, 8));
+            if (pMemsz == 0) continue;
+            rawLoads.Add((pVaddr, pMemsz, pFlags));
+        }
+        if (rawLoads.Count == 0) return [];
+
+        ulong minVaddr = rawLoads.Min(x => x.Vaddr);
+        bool hasDedicatedRo = rawLoads.Any(x => (x.Flags & 0x4u) != 0 && (x.Flags & 0x2u) == 0 && (x.Flags & 0x1u) == 0);
+        var list = new List<PeSectionInfo>(rawLoads.Count);
+        int idx = 0;
+        foreach (var (vaddr, memsz, flags) in rawLoads)
+        {
+            ulong rel = vaddr - minVaddr;
+            if (rel > uint.MaxValue) continue;
+            uint rva = (uint)rel;
+            uint vsize = memsz > uint.MaxValue ? uint.MaxValue : (uint)memsz;
+            uint peChars = 0;
+            if ((flags & 0x4u) != 0) peChars |= 0x40000000u; // PF_R -> READ
+            if ((flags & 0x2u) != 0) peChars |= 0x80000000u; // PF_W -> WRITE
+            if ((flags & 0x1u) != 0) peChars |= 0x20000000u; // PF_X -> EXEC
+
+            string name = (flags & 0x7u) switch
+            {
+                0x4u => ".rodata",
+                0x5u => hasDedicatedRo ? ".text" : ".rodata.rx",
+                0x6u => ".data",
+                _ => $".elf_seg{idx}",
+            };
+            list.Add(new PeSectionInfo(name, rva, vsize, peChars));
+            idx++;
+        }
+        return list;
+    }
+
+    public static uint ReadElfBuildIdFingerprint(IMemoryChannel mem)
+    {
+        if (mem.ModuleBase == 0) return 0;
+        byte[] probe = new byte[0x1000];
+        if (!mem.TryReadBytes(mem.ModuleBase, probe)) return 0;
+        if (BinaryPrimitives.ReadUInt32LittleEndian(probe.AsSpan(0, 4)) != ElfMagic || probe[4] != 2 || probe[5] != 1)
+            return 0;
+
+        ulong phoff = BinaryPrimitives.ReadUInt64LittleEndian(probe.AsSpan(32, 8));
+        ushort phentsize = BinaryPrimitives.ReadUInt16LittleEndian(probe.AsSpan(54, 2));
+        ushort phnum = BinaryPrimitives.ReadUInt16LittleEndian(probe.AsSpan(56, 2));
+        if (phentsize < 56 || phnum == 0 || phnum > 128 || phoff > 0x20000UL) return 0;
+
+        byte[] phBuf = new byte[phentsize * phnum];
+        if (phoff + (ulong)phBuf.Length <= (ulong)probe.Length)
+            Array.Copy(probe, (int)phoff, phBuf, 0, phBuf.Length);
+        else if (!mem.TryReadBytes(mem.ModuleBase + phoff, phBuf))
+            return 0;
+
+        ulong minVaddr = ulong.MaxValue;
+        for (int i = 0; i < phnum; i++)
+        {
+            int off = i * phentsize;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(phBuf.AsSpan(off, 4)) == ElfPtLoad &&
+                BinaryPrimitives.ReadUInt64LittleEndian(phBuf.AsSpan(off + 40, 8)) > 0)
+                minVaddr = Math.Min(minVaddr, BinaryPrimitives.ReadUInt64LittleEndian(phBuf.AsSpan(off + 16, 8)));
+        }
+        if (minVaddr == ulong.MaxValue) minVaddr = 0;
+
+        for (int i = 0; i < phnum; i++)
+        {
+            int off = i * phentsize;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(phBuf.AsSpan(off, 4)) != ElfPtNote) continue;
+            ulong noteVaddr = BinaryPrimitives.ReadUInt64LittleEndian(phBuf.AsSpan(off + 16, 8));
+            ulong noteSize = BinaryPrimitives.ReadUInt64LittleEndian(phBuf.AsSpan(off + 40, 8));
+            if (noteSize < 16 || noteSize > 0x4000 || noteVaddr < minVaddr) continue;
+
+            byte[] noteBuf = new byte[(int)noteSize];
+            if (!mem.TryReadBytes(mem.ModuleBase + (noteVaddr - minVaddr), noteBuf)) continue;
+            ulong cursor = 0;
+            ulong bufLen = (ulong)noteBuf.Length;
+            while (cursor + 12UL <= bufLen)
+            {
+                uint namesz = BinaryPrimitives.ReadUInt32LittleEndian(noteBuf.AsSpan((int)cursor, 4));
+                uint descsz = BinaryPrimitives.ReadUInt32LittleEndian(noteBuf.AsSpan((int)cursor + 4, 4));
+                uint ntype = BinaryPrimitives.ReadUInt32LittleEndian(noteBuf.AsSpan((int)cursor + 8, 4));
+                ulong nameAligned = ((ulong)namesz + 3UL) & ~3UL;
+                ulong descAligned = ((ulong)descsz + 3UL) & ~3UL;
+                ulong descOff = cursor + 12UL + nameAligned;
+                if (descOff > bufLen) break;
+                if (ntype == 3u && descsz >= 4u && descsz <= bufLen - descOff)
+                {
+                    uint acc = 0;
+                    int descOffInt = (int)descOff;
+                    for (int k = 0; k + 4 <= (int)descsz; k += 4)
+                        acc ^= BinaryPrimitives.ReadUInt32LittleEndian(noteBuf.AsSpan(descOffInt + k, 4));
+                    if (acc != 0) return acc;
+                }
+                ulong step = 12UL + nameAligned + descAligned;
+                if (step < 12UL || step > bufLen - cursor) break;
+                cursor += step;
+            }
+        }
+        return 0;
     }
 
     static byte[]? ReadMachOHeaderBytes(IMemoryChannel mem, byte[]? initialProbe = null)
@@ -246,7 +423,7 @@ public static class Fm27RuntimeScanner
         IEnumerable<string>? nameFilters = null)
     {
         var filters = nameFilters?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? [];
-        if (IsMachO64Module(mem))
+        if (IsItaniumAbiModule(mem))
             return DiscoverItaniumRttiTypeDescriptors(mem, sections, filters);
 
         var matches = new List<RttiDescriptorMatch>();
@@ -306,7 +483,7 @@ public static class Fm27RuntimeScanner
     {
         var nameAddrToMangled = new Dictionary<ulong, string>();
         foreach (var sec in sections.Where(s => s.Name != "__gcc_except_tab"
-                                                && (s.Name is "__cstring" or "__const" or ".rdata" or ".rodata" || IsReadOnlyDataSection(s))))
+                                                && (s.Name is "__cstring" or "__const" or ".rdata" or ".rodata" or ".rodata.rx" || IsReadOnlyDataSection(s))))
         {
             byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             int idx = 0;
@@ -362,7 +539,7 @@ public static class Fm27RuntimeScanner
             for (int off = 8; off + 8 <= data.Length; off += 8)
             {
                 ulong namePtr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8));
-                ulong cleanNamePtr = namePtr & 0x7FFF_FFFF_FFFF_FFFFUL; // Mask Apple ARM64 non-unique RTTI bit 63
+                ulong cleanNamePtr = namePtr & 0x0000_FFFF_FFFF_FFFFUL; // Mask Apple ARM64 non-unique RTTI bit 63 & Android TBI/PAC top bits
                 if (!nameAddrToMangled.TryGetValue(cleanNamePtr, out string? mangled)) continue;
 
                 uint tiRva = sec.VirtualAddress + (uint)(off - 8);
@@ -673,7 +850,7 @@ public static class Fm27RuntimeScanner
             byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 8; off + 16 <= data.Length; off += 8)
             {
-                ulong tiPtr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8));
+                ulong tiPtr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8)) & 0x0000_FFFF_FFFF_FFFFUL;
                 if (!tdByAddr.TryGetValue(tiPtr, out var desc)) continue;
 
                 long offsetToTop = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(off - 8, 8));
@@ -699,6 +876,8 @@ public static class Fm27RuntimeScanner
         int minElements = 1)
     {
         if (targetVtables.Count == 0) return [];
+        bool isItanium = IsItaniumAbiModule(mem);
+        static ulong CleanPtr(ulong p, bool strip) => strip ? (p & 0x0000_FFFF_FFFF_FFFFUL) : p;
         var matches = new List<StaticVectorRootMatch>();
         Span<byte> vecHdr = stackalloc byte[16];
 
@@ -707,20 +886,20 @@ public static class Fm27RuntimeScanner
             byte[] data = ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 0; off + 8 <= data.Length; off += 8)
             {
-                ulong vecPtr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8));
+                ulong vecPtr = CleanPtr(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(off, 8)), isItanium);
                 if (vecPtr < 0x10000 || !mem.TryReadBytes(vecPtr, vecHdr)) continue;
 
-                ulong begin = BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[..8]);
-                ulong end = BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[8..16]);
+                ulong begin = CleanPtr(BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[..8]), isItanium);
+                ulong end = CleanPtr(BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[8..16]), isItanium);
                 if (begin < 0x10000 || end <= begin || end - begin > 8UL * 200_000UL || (end - begin) % 8 != 0)
                     continue;
 
                 int count = (int)((end - begin) / 8UL);
                 if (count < minElements) continue;
 
-                ulong firstObj = mem.ReadUInt64(begin);
+                ulong firstObj = CleanPtr(mem.ReadUInt64(begin), isItanium);
                 if (firstObj < 0x10000) continue;
-                ulong objVtable = mem.ReadUInt64(firstObj);
+                ulong objVtable = CleanPtr(mem.ReadUInt64(firstObj), isItanium);
                 if (targetVtables.Contains(objVtable))
                 {
                     uint vtableRva = objVtable >= mem.ModuleBase ? (uint)(objVtable - mem.ModuleBase) : 0;
@@ -804,7 +983,7 @@ public static class Fm27AutoCalibrator
         bool hasCompleteLiveAbi = profile.PersonTableRva != 0 && catalog.Abi.PlayerCa > 0 && catalog.Abi.PlayerAttributeOffsets.Count >= 50;
         if (hasCompleteLiveAbi || profile.PlayerListRva != 0)
         {
-            string target = savePath ?? Fm27RuntimeScanner.UserProfilePath;
+            string target = savePath ?? Fm27RuntimeScanner.ResolveProfilePath(mem);
             string mergedJson = MergeProfileJsonIfPresent(target, report.GeneratedProfileJson, mem.PeTimestamp, mem.ModuleSize);
             OriginPaths.WriteTextAtomic(target, mergedJson, Encoding.UTF8);
             catalog = Fm27BuildCatalog.Parse(mergedJson);
@@ -837,7 +1016,8 @@ public static class Fm27AutoCalibrator
                     string szStr = b["imageSize"]?.GetValue<string>() ?? "";
                     bool samePe = Fm27BuildCatalog.TryParseHex(peStr, out uint pe) && pe == currentPe;
                     bool sameSize = currentSize == 0 || !Fm27BuildCatalog.TryParseHex(szStr, out uint sz) || sz == 0 || sz == currentSize;
-                    if (!(samePe && sameSize))
+                    bool shouldReplace = (currentPe != 0 && samePe) || (samePe && sameSize);
+                    if (!shouldReplace)
                         mergedBuilds.Add((JsonNode)b.DeepClone());
                 }
                 foreach (var gb in genBuilds.OfType<JsonObject>())
@@ -879,6 +1059,7 @@ public static class Fm27AutoCalibrator
         var dateCandidates = new List<uint>();
         if (knownDate is not { } d) return dateCandidates;
 
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
         var directHits = new List<uint>();
         var pointerHits = new List<uint>();
         uint encoded = SiBinaryCodec.EncodePackedDate(d);
@@ -895,7 +1076,7 @@ public static class Fm27AutoCalibrator
 
             for (int off = 0; off + 8 <= buf.Length; off += 8)
             {
-                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(off, 8));
+                ulong ptr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(off, 8)), isItanium);
                 if (ptr < 0x10000 || ptr > 0x7FFF_FFFF_FFFFUL) continue;
                 Span<byte> activeProbe = mem.TryReadBytes(ptr, fullProbe)
                     ? fullProbe
@@ -1116,6 +1297,12 @@ public static class Fm27AutoCalibrator
         return root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 
+    static ulong CleanCalPtr(ulong ptr, bool isItanium) =>
+        isItanium ? (ptr & 0x0000_FFFF_FFFF_FFFFUL) : ptr;
+
+    static bool IsValidCalPtr(ulong ptr, bool isItanium) =>
+        ptr >= (isItanium ? 0x10000UL : 0x1_0000_0000UL) && ptr <= 0x7FFF_FFFF_FFFFUL;
+
     static Dictionary<string, (uint RootRva, ulong TableInstanceAddr)> DiscoverDatabaseTables(
         IMemoryChannel mem,
         IReadOnlyList<PeSectionInfo> sections,
@@ -1123,15 +1310,16 @@ public static class Fm27AutoCalibrator
     {
         var found = new Dictionary<string, (uint RootRva, ulong TableInstanceAddr)>(StringComparer.Ordinal);
         if (tableVtables.Count == 0) return found;
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
 
         foreach (var sec in sections.Where(Fm27RuntimeScanner.IsWritableDataSection))
         {
             byte[] buf = Fm27RuntimeScanner.ReadSectionBytes(mem, sec, 0x0400_0000u);
             for (int off = 0; off + 8 <= buf.Length; off += 8)
             {
-                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(off, 8));
-                if (ptr < 0x1_0000_0000UL || ptr > 0x7FFF_FFFF_FFFFUL) continue;
-                ulong vt = mem.ReadUInt64(ptr);
+                ulong ptr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(off, 8)), isItanium);
+                if (!IsValidCalPtr(ptr, isItanium)) continue;
+                ulong vt = CleanCalPtr(mem.ReadUInt64(ptr), isItanium);
                 if (tableVtables.TryGetValue(vt, out string? kind) && !found.ContainsKey(kind))
                 {
                     found[kind] = (sec.VirtualAddress + (uint)off, ptr);
@@ -1144,17 +1332,18 @@ public static class Fm27AutoCalibrator
 
     static uint ProbeVectorOffsetInTable(IMemoryChannel mem, ulong tableAddr, IReadOnlySet<ulong> expectedElemVtables)
     {
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
         byte[] tblBuf = new byte[0xC0];
         if (!mem.TryReadBytes(tableAddr, tblBuf)) return 0;
         Span<byte> vecHdr = stackalloc byte[16];
         for (int off = 8; off <= 0xB0; off += 8)
         {
-            ulong vecPtr = BinaryPrimitives.ReadUInt64LittleEndian(tblBuf.AsSpan(off, 8));
-            if (vecPtr < 0x1_0000_0000UL || vecPtr > 0x7FFF_FFFF_FFFFUL) continue;
+            ulong vecPtr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(tblBuf.AsSpan(off, 8)), isItanium);
+            if (!IsValidCalPtr(vecPtr, isItanium)) continue;
             if (!mem.TryReadBytes(vecPtr, vecHdr)) continue;
-            ulong b = BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[..8]);
-            ulong e = BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[8..16]);
-            if (b < 0x1_0000_0000UL || e <= b || (e - b) % 8 != 0) continue;
+            ulong b = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[..8]), isItanium);
+            ulong e = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(vecHdr[8..16]), isItanium);
+            if (!IsValidCalPtr(b, isItanium) || e <= b || (e - b) % 8 != 0) continue;
             ulong count = (e - b) / 8;
             if (count < 50 || count > 1_000_000) continue;
 
@@ -1162,9 +1351,9 @@ public static class Fm27AutoCalibrator
             if (!mem.TryReadBytes(b, sample)) continue;
             for (int i = 0; i < sample.Length / 8; i++)
             {
-                ulong elem = BinaryPrimitives.ReadUInt64LittleEndian(sample.AsSpan(i * 8, 8));
-                if (elem < 0x1_0000_0000UL) continue;
-                if (expectedElemVtables.Contains(mem.ReadUInt64(elem)))
+                ulong elem = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(sample.AsSpan(i * 8, 8)), isItanium);
+                if (!IsValidCalPtr(elem, isItanium)) continue;
+                if (expectedElemVtables.Contains(CleanCalPtr(mem.ReadUInt64(elem), isItanium)))
                     return (uint)off;
             }
         }
@@ -1173,23 +1362,25 @@ public static class Fm27AutoCalibrator
 
     static HashSet<ulong> CollectSampleElementVtables(IMemoryChannel mem, ulong tableAddr, uint vecOff, int maxSamples)
     {
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
         var set = new HashSet<ulong>();
         var ptrs = ReadSampleTablePointers(mem, tableAddr, vecOff, maxSamples);
         Span<byte> vtBuf = stackalloc byte[8];
         foreach (ulong p in ptrs)
         {
             if (mem.TryReadBytes(p, vtBuf))
-                set.Add(BinaryPrimitives.ReadUInt64LittleEndian(vtBuf));
+                set.Add(CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(vtBuf), isItanium));
         }
         return set;
     }
 
     static IReadOnlyList<ulong> ReadSampleTablePointers(IMemoryChannel mem, ulong tableAddr, uint vecOff, int maxCount)
     {
-        ulong vecPtr = mem.ReadUInt64(tableAddr + vecOff);
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
+        ulong vecPtr = CleanCalPtr(mem.ReadUInt64(tableAddr + vecOff), isItanium);
         if (vecPtr < 0x10000) return [];
-        ulong b = mem.ReadUInt64(vecPtr);
-        ulong e = mem.ReadUInt64(vecPtr + 8);
+        ulong b = CleanCalPtr(mem.ReadUInt64(vecPtr), isItanium);
+        ulong e = CleanCalPtr(mem.ReadUInt64(vecPtr + 8), isItanium);
         if (b < 0x10000 || e <= b) return [];
         int count = (int)Math.Min((ulong)maxCount, (e - b) / 8UL);
         byte[] raw = new byte[count * 8];
@@ -1197,8 +1388,8 @@ public static class Fm27AutoCalibrator
         var res = new List<ulong>(count);
         for (int i = 0; i < count; i++)
         {
-            ulong p = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8));
-            if (p >= 0x1_0000_0000UL && p <= 0x7FFF_FFFF_FFFFUL) res.Add(p);
+            ulong p = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8)), isItanium);
+            if (IsValidCalPtr(p, isItanium)) res.Add(p);
         }
         return res;
     }
@@ -1221,6 +1412,7 @@ public static class Fm27AutoCalibrator
         VtableResolutionMatch? financeBaseVt,
         DateOnly? knownGameDate = null)
     {
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
         uint subOff = actualPlayerVt.SubobjectOffset;
         ulong playerVtAddr = actualPlayerVt.VtableAddress;
         var personSamples = ReadSampleTablePointers(mem, tables["PERSON"].TableInstanceAddr, vecOff, 12000);
@@ -1228,7 +1420,7 @@ public static class Fm27AutoCalibrator
         var playerSubs = new List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)>();
         foreach (ulong sub in personSamples)
         {
-            if (mem.ReadUInt64(sub) != playerVtAddr) continue;
+            if (CleanCalPtr(mem.ReadUInt64(sub), isItanium) != playerVtAddr) continue;
             ulong full = sub - subOff;
             byte[] buf = new byte[subOff + 0x140];
             if (mem.TryReadBytes(full, buf))
@@ -1342,8 +1534,8 @@ public static class Fm27AutoCalibrator
             var contracts = new List<byte[]>();
             foreach (var x in playerSubs)
             {
-                ulong cp = BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan((int)(subOff + contractPtrSubOff), 8));
-                if (cp < 0x1_0000_0000UL || mem.ReadUInt64(cp) != contractVt.VtableAddress) continue;
+                ulong cp = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan((int)(subOff + contractPtrSubOff), 8)), isItanium);
+                if (!IsValidCalPtr(cp, isItanium) || CleanCalPtr(mem.ReadUInt64(cp), isItanium) != contractVt.VtableAddress) continue;
                 byte[] cb = new byte[0x90];
                 if (mem.TryReadBytes(cp, cb)) contracts.Add(cb);
                 if (contracts.Count >= 60) break;
@@ -1366,8 +1558,8 @@ public static class Fm27AutoCalibrator
                     var teams = new List<byte[]>();
                     foreach (var cb in contracts)
                     {
-                        ulong tp = BinaryPrimitives.ReadUInt64LittleEndian(cb.AsSpan((int)contractTeamOff, 8));
-                        if (tp < 0x1_0000_0000UL) continue;
+                        ulong tp = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(cb.AsSpan((int)contractTeamOff, 8)), isItanium);
+                        if (!IsValidCalPtr(tp, isItanium)) continue;
                         byte[] tb = new byte[0x120];
                         if (mem.TryReadBytes(tp, tb)) teams.Add(tb);
                         if (teams.Count >= 40) break;
@@ -1497,7 +1689,7 @@ public static class Fm27AutoCalibrator
             var staffFulls = new List<byte[]>();
             foreach (ulong sub in personSamples)
             {
-                if (mem.ReadUInt64(sub) != npVt.VtableAddress) continue;
+                if (CleanCalPtr(mem.ReadUInt64(sub), isItanium) != npVt.VtableAddress) continue;
                 byte[] buf = new byte[npVt.SubobjectOffset];
                 if (mem.TryReadBytes(sub - npVt.SubobjectOffset, buf))
                     staffFulls.Add(buf);
@@ -1520,9 +1712,9 @@ public static class Fm27AutoCalibrator
             byte[] cSmall = new byte[contractExpOff];
             foreach (ulong sub in personSamples.Take(3000))
             {
-                ulong cPtr = mem.ReadUInt64(sub + contractPtrSubOff);
-                if (cPtr < 0x1_0000_0000UL || cPtr > 0x7FFF_FFFF_FFFFUL) continue;
-                if (mem.ReadUInt64(cPtr) != contractVt.VtableAddress) continue;
+                ulong cPtr = CleanCalPtr(mem.ReadUInt64(sub + contractPtrSubOff), isItanium);
+                if (!IsValidCalPtr(cPtr, isItanium)) continue;
+                if (CleanCalPtr(mem.ReadUInt64(cPtr), isItanium) != contractVt.VtableAddress) continue;
                 if (!mem.TryReadBytes(cPtr, cSmall)) continue;
                 uint rawStart = BinaryPrimitives.ReadUInt32LittleEndian(cSmall.AsSpan((int)contractExpOff - 4, 4));
                 if (SiBinaryCodec.TryDecodePackedDate(rawStart, out var ds) && ds.Year is >= 2025 and <= 2060)
@@ -1544,8 +1736,8 @@ public static class Fm27AutoCalibrator
         uint personTableRva,
         DateOnly? anchorDate)
     {
-        bool isMachO = Fm27RuntimeScanner.IsMachO64Module(mem);
-        var targetSecs = isMachO
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
+        var targetSecs = isItanium
             ? sections.Where(Fm27RuntimeScanner.IsWritableDataSection).ToArray()
             : sections
                 .Where(s => Fm27RuntimeScanner.IsWritableDataSection(s)
@@ -1620,15 +1812,16 @@ public static class Fm27AutoCalibrator
     static uint FindPointerToVtableInBufsAny(IMemoryChannel mem, IReadOnlyList<byte[]> bufs, int minOff, int maxOff, ulong vtA, ulong vtB)
     {
         if (vtA == 0 && vtB == 0) return 0;
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
         for (int off = minOff; off <= maxOff; off += 8)
         {
             int hits = 0;
             foreach (var b in bufs.Take(60))
             {
                 if (off + 8 > b.Length) continue;
-                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8));
-                if (ptr < 0x1_0000_0000UL || ptr > 0x7FFF_FFFF_FFFFUL) continue;
-                ulong vt = mem.ReadUInt64(ptr);
+                ulong ptr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8)), isItanium);
+                if (!IsValidCalPtr(ptr, isItanium)) continue;
+                ulong vt = CleanCalPtr(mem.ReadUInt64(ptr), isItanium);
                 if ((vtA != 0 && vt == vtA) || (vtB != 0 && vt == vtB))
                     hits++;
             }
@@ -1640,13 +1833,14 @@ public static class Fm27AutoCalibrator
     static uint FindPointerToVtable(IMemoryChannel mem, List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)> samples, int baseOff, int minOff, int maxOff, ulong? targetVt)
     {
         if (targetVt is null or 0) return 0;
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
         for (int off = minOff; off <= maxOff; off += 8)
         {
             int hits = 0;
             foreach (var x in samples.Take(50))
             {
-                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan(baseOff + off, 8));
-                if (ptr >= 0x1_0000_0000UL && ptr <= 0x7FFF_FFFF_FFFFUL && mem.ReadUInt64(ptr) == targetVt.Value)
+                ulong ptr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan(baseOff + off, 8)), isItanium);
+                if (IsValidCalPtr(ptr, isItanium) && CleanCalPtr(mem.ReadUInt64(ptr), isItanium) == targetVt.Value)
                     hits++;
             }
             if (hits >= 5) return (uint)off;
@@ -1657,14 +1851,15 @@ public static class Fm27AutoCalibrator
     static uint FindPointerToVtableInBufs(IMemoryChannel mem, IReadOnlyList<byte[]> bufs, int minOff, int maxOff, ulong targetVt)
     {
         if (targetVt == 0) return 0;
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
         for (int off = minOff; off <= maxOff; off += 8)
         {
             int hits = 0;
             foreach (var b in bufs.Take(50))
             {
                 if (off + 8 > b.Length) continue;
-                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8));
-                if (ptr >= 0x1_0000_0000UL && ptr <= 0x7FFF_FFFF_FFFFUL && mem.ReadUInt64(ptr) == targetVt)
+                ulong ptr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8)), isItanium);
+                if (IsValidCalPtr(ptr, isItanium) && CleanCalPtr(mem.ReadUInt64(ptr), isItanium) == targetVt)
                     hits++;
             }
             if (hits >= Math.Max(3, bufs.Count / 10)) return (uint)off;
@@ -1746,13 +1941,15 @@ public static class Fm27AutoCalibrator
             int distinct = nz.Distinct().Count();
             if (distinct < Math.Max(6, nz.Count / 4)) continue;
 
+            bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
             int checkedPtrs = 0;
             int readablePtrs = 0;
             foreach (ulong v in nz)
             {
                 if (checkedPtrs >= 24) break;
                 checkedPtrs++;
-                if (v >= 0x1_0000_0000UL && v <= 0x7FFF_FFFF_FFFFUL && mem.TryReadBytes(v, probe8))
+                ulong cleanV = CleanCalPtr(v, isItanium);
+                if (IsValidCalPtr(cleanV, isItanium) && mem.TryReadBytes(cleanV, probe8))
                     readablePtrs++;
             }
             if (readablePtrs > Math.Max(1, checkedPtrs / 10)) continue;

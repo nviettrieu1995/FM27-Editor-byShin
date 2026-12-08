@@ -398,11 +398,17 @@ public sealed class MakeWonderkidDialog : Window
         };
         applyBtn.Click += (_, _) =>
         {
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before forging Wonderkid.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi nâng cấp Wonderkid."), isWarning: true);
+                return;
+            }
             if (_state.IsDisconnectedLiveWorld)
             {
+                string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
                 _state.NotifyToast(Loc.T(
-                    "FM27 live connection lost — click Reload FM27 before forging Wonderkid.",
-                    "Mất kết nối RAM FM27 — hãy bấm Tải lại FM27 trước khi nâng cấp Wonderkid."), isWarning: true);
+                    $"{gameName} live connection lost — click Reload before forging Wonderkid.",
+                    $"Mất kết nối RAM {gameName} — hãy bấm Tải lại trước khi nâng cấp Wonderkid."), isWarning: true);
                 return;
             }
             bool gradualOnly = gradualCheck.IsChecked == true;

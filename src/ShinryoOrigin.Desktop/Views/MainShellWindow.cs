@@ -60,11 +60,17 @@ public sealed class MainShellWindow : Window
     readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(3.2) };
     Button? _searchBtn;
     Button? _loadLiveBtn;
+    Button? _topEditionBtn;
+    Button? _editionBtn;
     Button? _undoBtn;
     Button? _redoBtn;
     Button? _saveBtn;
+    Border? _topDivider;
+    bool _autoConnectLiveEnabled;
     Avalonia.Controls.Shapes.Ellipse? _modeDot;
     Action? _applyChromeTheme;
+    DateTime _editionSwitchConfirmArmedUntil = DateTime.MinValue;
+    DateTime _closeConfirmArmedUntil = DateTime.MinValue;
 
     int _activeSectionIdx = 3; // Tactics & Data Hub default
     int? _activePlayerId;
@@ -79,6 +85,12 @@ public sealed class MainShellWindow : Window
     DateOnly? _detectedNewerGameDate;
     int _dateCheckInFlight;
     readonly DispatcherTimer _liveDateTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    bool _isWindowOpened;
+    bool _isClosed;
+    bool _suppressNextDisconnectToast;
+    int _waitingUsbPollInFlight;
+    string _lastWaitingUsbSignature = "";
+    readonly DispatcherTimer _waitingUsbPollTimer = new() { Interval = TimeSpan.FromSeconds(3) };
 
     PlayersBrowserView? _playersView;
     ClubsAndWorldView? _clubsView;
@@ -94,6 +106,7 @@ public sealed class MainShellWindow : Window
     public MainShellWindow(WorkspaceState state, bool suppressAutoOnboarding = false, bool autoConnectLive = true)
     {
         State = state;
+        _autoConnectLiveEnabled = autoConnectLive;
         _firstTimeLanguagePickerActive = !suppressAutoOnboarding && !State.Preferences.LanguageChosen;
         _firstTimeOnboardingActive = !suppressAutoOnboarding && !State.Preferences.OnboardingCompleted;
         if (_firstTimeOnboardingActive || _firstTimeLanguagePickerActive) _activeSectionIdx = 0;
@@ -115,15 +128,23 @@ public sealed class MainShellWindow : Window
 
         Opened += (_, _) =>
         {
+            _isWindowOpened = true;
             _liveDateTimer.Start();
-            if (autoConnectLive && !State.World.IsLiveProcess)
+            SyncWaitingUsbPollTimer();
+            // Do not fire silent Desktop auto-attach before the user chooses language on first launch
+            if (autoConnectLive && !State.World.IsLiveProcess && !_firstTimeLanguagePickerActive)
             {
                 Dispatcher.UIThread.Post(() => _ = ConnectToLiveFm27Async(quietIfMissing: true));
+            }
+            else if (State.IsTouchMode && State.LiveSession is null && !IsShowingWorkspaceContent && _activeSectionIdx != 5)
+            {
+                Dispatcher.UIThread.Post(() => _ = PollWaitingUsbDevicesAsync());
             }
         };
 
         Activated += (_, _) => CheckLiveGameDateAsync(forceEvenIfInactive: true);
         _liveDateTimer.Tick += (_, _) => CheckLiveGameDateAsync(forceEvenIfInactive: false);
+        _waitingUsbPollTimer.Tick += (_, _) => _ = PollWaitingUsbDevicesAsync();
 
         void OnAssetsIndexed()
         {
@@ -139,6 +160,7 @@ public sealed class MainShellWindow : Window
         void OnWorldReloaded()
         {
             _detectedNewerGameDate = null;
+            SyncWaitingUsbPollTimer();
             RefreshStatusBar();
             RebindPlayerTabsForWorld();
             RefreshSidebarFooter();
@@ -146,17 +168,59 @@ public sealed class MainShellWindow : Window
         }
         void OnLiveDisconnected()
         {
+            SyncWaitingUsbPollTimer();
             RefreshStatusBar();
             RefreshSidebarFooter();
             UpdateLoadLiveButtonStyle();
+            if (_suppressNextDisconnectToast)
+            {
+                _suppressNextDisconnectToast = false;
+                return;
+            }
             string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
-            State.NotifyToast(Loc.T(
-                $"FM27 process closed or save unloaded — press {reloadKey} after reopening a save.",
-                $"FM27 đã tắt hoặc thoát save — hãy mở lại save rồi bấm {reloadKey} để kết nối lại."), isWarning: true);
+            State.NotifyToast(State.IsTouchMode
+                ? Loc.T($"FM Touch USB connection lost — reconnect the cable and press {reloadKey}.", $"Mất kết nối USB FM Touch — hãy kiểm tra lại cáp USB rồi bấm {reloadKey}.")
+                : Loc.T($"FM27 process closed or save unloaded — press {reloadKey} after reopening a save.", $"FM27 đã tắt hoặc thoát save — hãy mở lại save rồi bấm {reloadKey} để kết nối lại."), isWarning: true);
+        }
+        void OnUsbDevicesChanged()
+        {
+            RefreshOnboardingOverlay();
+            if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
+                SelectSection(_activeSectionIdx);
+        }
+        void OnEditionModeChanged()
+        {
+            _detectedNewerGameDate = null;
+            _lastConnectionError = null;
+            _lastWaitingUsbSignature = "";
+            UpdateEditionSwitchChrome();
+            UpdateLoadLiveButtonStyle();
+            RefreshStatusBar();
+            RefreshSidebarFooter();
+            RefreshOnboardingOverlay();
+            if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
+                SelectSection(_activeSectionIdx);
+            SyncWaitingUsbPollTimer();
+            if (_isWindowOpened && State.IsTouchMode && State.LiveSession is null && !IsShowingWorkspaceContent && _activeSectionIdx != 5)
+                _ = PollWaitingUsbDevicesAsync();
+        }
+        void OnConnectionBusyChanged()
+        {
+            bool busy = State.IsConnectingLive || _isConnectingLive || State.IsLedgerBusy;
+            if (_loadLiveBtn is not null) _loadLiveBtn.IsEnabled = !busy;
+            if (_topEditionBtn is not null) _topEditionBtn.IsEnabled = !busy;
+            if (_editionBtn is not null) _editionBtn.IsEnabled = !busy;
+            UpdateLoadLiveButtonStyle();
+            SyncWaitingUsbPollTimer();
         }
         State.WorldReloaded += OnWorldReloaded;
         State.LiveSessionDisconnected += OnLiveDisconnected;
+        State.EditionModeChanged += OnEditionModeChanged;
+        State.ConnectionBusyChanged += OnConnectionBusyChanged;
+        State.UsbDevicesChanged += OnUsbDevicesChanged;
         State.Ledger.Changed += RefreshStatusBar;
+        State.LedgerBusyChanged += RefreshStatusBar;
+        State.LedgerBusyChanged += OnConnectionBusyChanged;
         State.TacticsStateChanged += RefreshSidebarFooter;
         State.FreezeStateChanged += RefreshStatusBar;
         State.CompareTrayChanged += RefreshCompareTrayButton;
@@ -167,14 +231,51 @@ public sealed class MainShellWindow : Window
             _toastBanner.IsVisible = false;
         };
 
+        Closing += (_, e) =>
+        {
+            if (e.IsProgrammatic) return;
+            if (State.IsLedgerBusy)
+            {
+                e.Cancel = true;
+                State.NotifyToast(Loc.T(
+                    "USB RAM write/undo is in progress — wait a moment before closing so your save stays intact.",
+                    "Đang ghi/hoàn tác RAM qua USB — hãy đợi xong trước khi đóng ứng dụng để tránh lỗi save."), isWarning: true);
+                return;
+            }
+            if (_isConnectingLive || State.IsConnectingLive)
+            {
+                e.Cancel = true;
+                State.NotifyToast(Loc.T(
+                    "Connecting to game memory — wait a moment before closing.",
+                    "Đang kết nối bộ nhớ game — hãy đợi hoàn tất rồi mới đóng ứng dụng."), isWarning: true);
+                return;
+            }
+            if (State.Ledger.PendingCount > 0 && DateTime.UtcNow > _closeConfirmArmedUntil)
+            {
+                e.Cancel = true;
+                _closeConfirmArmedUntil = DateTime.UtcNow.AddSeconds(4.5);
+                State.NotifyToast(Loc.T(
+                    $"{State.Ledger.PendingCount} unsaved edit(s) pending! Click Close again within 4s to discard and exit.",
+                    $"Đang có {State.Ledger.PendingCount} thay đổi chưa lưu! Bấm Đóng lần nữa trong 4 giây để xác nhận bỏ & thoát."), isWarning: true);
+            }
+        };
+
         Closed += (_, _) =>
         {
+            _isClosed = true;
+            _isWindowOpened = false;
             _toastTimer.Stop();
             _liveDateTimer.Stop();
+            _waitingUsbPollTimer.Stop();
             MediaAssetResolver.AssetsIndexed -= OnAssetsIndexed;
             State.WorldReloaded -= OnWorldReloaded;
             State.LiveSessionDisconnected -= OnLiveDisconnected;
+            State.EditionModeChanged -= OnEditionModeChanged;
+            State.ConnectionBusyChanged -= OnConnectionBusyChanged;
+            State.UsbDevicesChanged -= OnUsbDevicesChanged;
             State.Ledger.Changed -= RefreshStatusBar;
+            State.LedgerBusyChanged -= RefreshStatusBar;
+            State.LedgerBusyChanged -= OnConnectionBusyChanged;
             State.TacticsStateChanged -= RefreshSidebarFooter;
             State.FreezeStateChanged -= RefreshStatusBar;
             State.CompareTrayChanged -= RefreshCompareTrayButton;
@@ -262,11 +363,11 @@ public sealed class MainShellWindow : Window
                     {
                         if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
                         {
-                            if (State.Ledger.CanRedo) PerformRedo();
+                            if (State.Ledger.CanRedo) _ = RunSafeAsync(PerformRedoAsync);
                         }
                         else if (State.Ledger.CanUndo)
                         {
-                            PerformUndo();
+                            _ = RunSafeAsync(PerformUndoAsync);
                         }
                     }
                     e.Handled = true;
@@ -274,12 +375,12 @@ public sealed class MainShellWindow : Window
                 case Key.Y:
                     if (insideTextInput) return;
                     if (!onboardingBlocking && State.World.Players.Count > 0 && State.Ledger.CanRedo)
-                        PerformRedo();
+                        _ = RunSafeAsync(PerformRedoAsync);
                     e.Handled = true;
                     break;
                 case Key.S:
                     if (!onboardingBlocking && State.World.Players.Count > 0)
-                        PerformCommitPendingEdits();
+                        _ = RunSafeAsync(PerformCommitPendingEditsAsync);
                     e.Handled = true;
                     break;
                 case Key.D1: if (!onboardingBlocking && State.World.Players.Count > 0) EnterSection(0); e.Handled = true; break;
@@ -325,6 +426,19 @@ public sealed class MainShellWindow : Window
             LetterSpacing = 0.6,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        _topEditionBtn = new Button
+        {
+            Name = "TopEditionSwitchBtn",
+            Height = 24,
+            Padding = new Thickness(9, 1),
+            FontSize = 11,
+            FontWeight = FontWeight.Bold,
+            CornerRadius = new CornerRadius(12),
+            Classes = { "chip" },
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _topEditionBtn.Click += (_, _) => ToggleEditionMode();
+
         var brandBadge = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -335,7 +449,8 @@ public sealed class MainShellWindow : Window
             {
                 _modeDot,
                 brandTitle,
-                OriginTheme.Pill("v3.10.5", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.11.0", OriginTheme.AccentCyan, 10.5),
+                _topEditionBtn,
             },
         };
 
@@ -390,13 +505,13 @@ public sealed class MainShellWindow : Window
         _loadLiveBtn.Click += async (_, _) => await RunSafeAsync(RequestReloadLiveFm27Async);
 
         _undoBtn = new Button { Height = 32, Classes = { "ghost" } };
-        _undoBtn.Click += (_, _) => PerformUndo();
+        _undoBtn.Click += async (_, _) => await RunSafeAsync(PerformUndoAsync);
 
         _redoBtn = new Button { Height = 32, Classes = { "ghost" } };
-        _redoBtn.Click += (_, _) => PerformRedo();
+        _redoBtn.Click += async (_, _) => await RunSafeAsync(PerformRedoAsync);
 
         _saveBtn = new Button { Height = 32, Classes = { "primary-emerald" } };
-        _saveBtn.Click += (_, _) => PerformCommitPendingEdits();
+        _saveBtn.Click += async (_, _) => await RunSafeAsync(PerformCommitPendingEditsAsync);
 
         _dirtyBadgeBtn.Content = _dirtyBadge;
         _dirtyBadgeBtn.Click += (_, _) => TogglePendingDiffInspector();
@@ -408,13 +523,15 @@ public sealed class MainShellWindow : Window
             if (State.IsDisconnectedLiveWorld || (!State.IsSandboxMode && State.LiveSession is null))
             {
                 string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
-                State.NotifyToast(Loc.T($"FM27 disconnected — press {reloadKey} to reconnect before resuming Auto-Freeze.", $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi bật Tự giữ."), isWarning: true);
+                string gameName = State.IsTouchMode ? "FM Touch USB" : "FM27";
+                State.NotifyToast(Loc.T($"{gameName} disconnected — press {reloadKey} to reconnect before resuming Auto-Freeze.", $"Đã mất kết nối {gameName} — hãy bấm {reloadKey} để kết nối lại trước khi bật Tự giữ."), isWarning: true);
                 return;
             }
             bool next = !State.AutoFreezeEnabled;
             State.SetAutoFreeze(next);
+            int sec = State.IsUsbLiveSession || State.IsTouchMode ? 4 : 2;
             State.NotifyToast(next
-                ? Loc.T("Auto-freeze resumed (every 2s).", "Đã bật lại Tự giữ thể lực (mỗi 2 giây).")
+                ? Loc.T($"Auto-freeze resumed (every {sec}s).", $"Đã bật lại Tự giữ thể lực (mỗi {sec} giây).")
                 : Loc.T("Auto-freeze paused.", "Đã tạm dừng Tự giữ thể lực."));
         };
 
@@ -433,8 +550,11 @@ public sealed class MainShellWindow : Window
 
         var langBtn = new Button { Height = 26, MinWidth = 36, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
         var themeBtn = new Button { Height = 26, MinWidth = 44, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
+        _editionBtn = new Button { Name = "EditionSwitchBtn", Height = 26, MinWidth = 86, Padding = new Thickness(9, 2), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Classes = { "ghost" } };
         var graphicsBtn = new Button { Height = 26, Padding = new Thickness(9, 2), FontSize = 11.5, Classes = { "ghost" } };
         var guideBtn = new Button { Height = 26, Padding = new Thickness(9, 2), FontSize = 11.5, Classes = { "ghost" } };
+
+        _editionBtn.Click += (_, _) => ToggleEditionMode();
 
         langBtn.Click += (_, _) =>
         {
@@ -469,6 +589,7 @@ public sealed class MainShellWindow : Window
         {
             searchPlaceholder.Text = Loc.T("Quick jump player or club…", "Tìm nhanh cầu thủ hoặc CLB…");
             clearPinsItem.Header = Loc.T("Clear Compare Pins", "Xóa ghim so sánh");
+            UpdateEditionSwitchChrome();
             UpdateLoadLiveButtonStyle();
             RefreshCompareTrayButton();
             RefreshStatusBar();
@@ -483,7 +604,7 @@ public sealed class MainShellWindow : Window
         var helpBtn = new Button { Content = "?", Height = 26, Width = 28, Padding = new Thickness(0), FontSize = 11.5, Classes = { "ghost" } };
         helpBtn.Click += async (_, _) => await RunSafeAsync(OpenHelpShortcutsAsync);
 
-        var topDivider = new Border
+        _topDivider = new Border
         {
             Width = 1,
             Height = 18,
@@ -507,7 +628,7 @@ public sealed class MainShellWindow : Window
                 {
                     brandBadge,
                     SetCol(_searchBtn, 1),
-                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _compareTrayBtn!, _undoBtn, _redoBtn, _saveBtn, topDivider, _loadLiveBtn } }, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _compareTrayBtn!, _undoBtn, _redoBtn, _saveBtn, _topDivider, _loadLiveBtn } }, 2),
                 },
             },
         };
@@ -565,19 +686,19 @@ public sealed class MainShellWindow : Window
                 ColumnSpacing = 12,
                 Children =
                 {
-                    new StackPanel
+                    new Grid
                     {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 12,
+                        ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+                        ColumnSpacing = 10,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Children = { _statusText, _dirtyBadgeBtn, _freezeBadgeBtn },
+                        Children = { _statusText, SetCol(_dirtyBadgeBtn, 1), SetCol(_freezeBadgeBtn, 2) },
                     },
                     SetCol(new StackPanel
                     {
                         Orientation = Orientation.Horizontal,
                         Spacing = 4,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Children = { graphicsBtn, langBtn, themeBtn, footerDivider, guideBtn, helpBtn },
+                        Children = { graphicsBtn, langBtn, themeBtn, _editionBtn!, footerDivider, guideBtn, helpBtn },
                     }, 1),
                 },
             },
@@ -594,7 +715,7 @@ public sealed class MainShellWindow : Window
             searchKbdBadge.Background = OriginTheme.SurfaceBg;
             searchKbdBadge.BorderBrush = OriginTheme.BorderSubtle;
             searchKbdText.Foreground = OriginTheme.TextSecondary;
-            topDivider.Background = OriginTheme.BorderSubtle;
+            if (_topDivider is not null) _topDivider.Background = OriginTheme.BorderSubtle;
             rail.Background = OriginTheme.RailBg;
             rail.BorderBrush = OriginTheme.BorderSubtle;
             _playerTabStripHost.Background = OriginTheme.RailBg;
@@ -604,6 +725,7 @@ public sealed class MainShellWindow : Window
             statusBar.BorderBrush = OriginTheme.BorderSubtle;
             _statusText.Foreground = OriginTheme.TextMuted;
             if (_compareTrayBtn is not null) _compareTrayBtn.Foreground = OriginTheme.AccentCyan;
+            UpdateEditionSwitchChrome();
             RefreshSidebarFooter();
         };
 
@@ -654,7 +776,11 @@ public sealed class MainShellWindow : Window
                 _scoutingView?.OpenSearchForSlot(slot, role, youth);
             });
         _scoutingView = new ScoutingHubView(State, OpenPlayerProfile, OpenTestInXi);
-        _liveToolsView = new LiveToolsView(State, RefreshAfterLedgerMutation);
+        _liveToolsView = new LiveToolsView(State, RefreshAfterLedgerMutation, world =>
+        {
+            if (!_isClosed)
+                OnExternalLiveSessionConnected(world);
+        });
         _regenLabView = new RegenLabView(State, OpenPlayerProfile);
 
         // Refresh open player tabs so theme/language toggles update cleanly
@@ -793,6 +919,141 @@ public sealed class MainShellWindow : Window
         }
         RebuildPlayerTabStrip();
         RefreshOnboardingOverlay();
+        SyncWaitingUsbPollTimer();
+    }
+
+    public void ToggleEditionMode() =>
+        RequestSwitchEditionMode(State.IsTouchMode ? FmEditionMode.Desktop : FmEditionMode.Touch);
+
+    public void RequestSwitchEditionMode(FmEditionMode next)
+    {
+        if (State.EditionMode == next) return;
+        if (_isConnectingLive || State.IsConnectingLive) return;
+        if (State.IsLedgerBusy)
+        {
+            State.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before switching mode.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chuyển chế độ."), isWarning: true);
+            return;
+        }
+
+        bool hasMismatchedLive = State.IsSessionMismatchedFor(next);
+        if (hasMismatchedLive && State.Ledger.PendingCount > 0 && DateTime.UtcNow > _editionSwitchConfirmArmedUntil)
+        {
+            _editionSwitchConfirmArmedUntil = DateTime.UtcNow.AddSeconds(4.5);
+            State.NotifyToast(Loc.T(
+                $"{State.Ledger.PendingCount} unsaved edit(s) pending! Click the mode switch again within 4s to disconnect and switch to {(next == FmEditionMode.Touch ? "FM Touch" : "Desktop")}.",
+                $"Đang có {State.Ledger.PendingCount} thay đổi chưa lưu! Bấm chuyển chế độ lần nữa trong 4 giây để ngắt kết nối hiện tại và chuyển sang {(next == FmEditionMode.Touch ? "FM Touch" : "Desktop")}."),
+                isWarning: true);
+            return;
+        }
+        _editionSwitchConfirmArmedUntil = DateTime.MinValue;
+        State.SetEditionMode(next);
+        State.NotifyToast(next == FmEditionMode.Touch
+            ? Loc.T("Switched to FM Touch (USB iOS / Android) mode — plug in your cable and connect.", "Đã chuyển sang chế độ FM Touch (USB iOS / Android) — cắm cáp USB rồi bấm Kết nối.")
+            : Loc.T("Switched to FM27 Desktop (PC / Mac) mode.", "Đã chuyển sang chế độ FM27 Desktop (PC / Mac)."));
+    }
+
+    public void OnExternalLiveSessionConnected(WorldSnapshot world)
+    {
+        bool wasInWorkspace = _hasEnteredWorkspace;
+        if (_firstTimeOnboardingActive && _onboardingPausedForLiveTools && world.Players.Count > 0)
+        {
+            CompleteFirstTimeOnboarding(enterPlayersIfLoaded: true);
+            UpdateEditionSwitchChrome();
+            UpdateLoadLiveButtonStyle();
+            RefreshStatusBar();
+            RefreshSidebarFooter();
+            return;
+        }
+        _onboardingPausedForLiveTools = false;
+        if (!_firstTimeOnboardingActive)
+        {
+            _hasEnteredWorkspace = true;
+            if (!wasInWorkspace)
+                _activeSectionIdx = 0;
+        }
+        if (_activePlayerId is { } activePid && _playerTabs.ContainsKey(activePid))
+            UpdateSidebarHighlight();
+        else
+            SelectSection(_activeSectionIdx);
+        UpdateEditionSwitchChrome();
+        UpdateLoadLiveButtonStyle();
+        RefreshStatusBar();
+        RefreshSidebarFooter();
+        RefreshOnboardingOverlay();
+    }
+
+    void UpdateEditionSwitchChrome()
+    {
+        bool isTouch = State.IsTouchMode;
+        if (_topEditionBtn is not null)
+        {
+            _topEditionBtn.Content = isTouch
+                ? Loc.T("FM TOUCH · USB", "FM TOUCH · USB")
+                : Loc.T("DESKTOP", "DESKTOP");
+            _topEditionBtn.Foreground = isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan;
+            _topEditionBtn.BorderBrush = isTouch ? OriginTheme.AccentViolet : OriginTheme.BorderSubtle;
+            ToolTip.SetTip(_topEditionBtn, Loc.T(
+                "Click to switch between FM27 Desktop (PC/Mac) and FM Touch (USB iOS & Android).",
+                "Bấm để chuyển đổi nhanh giữa chế độ FM27 Desktop (PC/Mac) và FM Touch (USB iOS & Android)."));
+        }
+        if (_editionBtn is not null)
+        {
+            _editionBtn.Content = isTouch
+                ? Loc.T("Touch USB", "FM Touch")
+                : Loc.T("Desktop", "Desktop");
+            _editionBtn.Foreground = isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan;
+            ToolTip.SetTip(_editionBtn, Loc.T(
+                "Mode switch: Desktop (PC/Mac) ↔ FM Touch (USB iOS & Android)",
+                "Công tắc chế độ: Desktop (PC/Mac) ↔ FM Touch (USB iOS & Android)"));
+        }
+    }
+
+    Control BuildEditionSegmentedToggle()
+    {
+        bool isTouch = State.IsTouchMode;
+        var desktopBtn = new Button
+        {
+            Name = "StartModeDesktopBtn",
+            Content = Loc.T("Desktop (PC / Mac)", "Desktop (PC / Mac)"),
+            Height = 30,
+            Padding = new Thickness(12, 2),
+            FontSize = 12,
+            FontWeight = !isTouch ? FontWeight.Bold : FontWeight.SemiBold,
+            Classes = { !isTouch ? "accent" : "ghost" },
+        };
+        desktopBtn.Click += (_, _) => RequestSwitchEditionMode(FmEditionMode.Desktop);
+
+        var touchBtn = new Button
+        {
+            Name = "StartModeTouchBtn",
+            Content = Loc.T("FM Touch (USB iOS & Android)", "FM Touch (USB iOS & Android)"),
+            Height = 30,
+            Padding = new Thickness(12, 2),
+            FontSize = 12,
+            FontWeight = isTouch ? FontWeight.Bold : FontWeight.SemiBold,
+            Classes = { isTouch ? "accent" : "ghost" },
+        };
+        if (isTouch)
+        {
+            touchBtn.BorderBrush = OriginTheme.AccentViolet;
+        }
+        touchBtn.Click += (_, _) => RequestSwitchEditionMode(FmEditionMode.Touch);
+
+        return new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Children = { desktopBtn, touchBtn },
+            },
+        };
     }
 
     void UpdateLoadLiveButtonStyle()
@@ -800,14 +1061,17 @@ public sealed class MainShellWindow : Window
         if (_loadLiveBtn is null) return;
         bool hasData = State.World.Players.Count > 0;
         bool isDisconnected = State.IsDisconnectedLiveWorld;
+        bool isTouch = State.IsTouchMode;
         _loadLiveBtn.Classes.Clear();
         _loadLiveBtn.Classes.Add((!hasData || isDisconnected) ? "accent" : "ghost");
 
-        if (_isConnectingLive)
+        if (_isConnectingLive || State.IsConnectingLive)
         {
             _loadLiveBtn.ClearValue(Button.BorderBrushProperty);
             ToolTip.SetTip(_loadLiveBtn, null);
-            _loadLiveBtn.Content = Loc.T("Loading FM27…", "Đang tải FM27…");
+            _loadLiveBtn.Content = isTouch
+                ? Loc.T("Connecting USB…", "Đang kết nối USB…")
+                : Loc.T("Loading FM27…", "Đang tải FM27…");
             return;
         }
 
@@ -815,10 +1079,12 @@ public sealed class MainShellWindow : Window
         {
             _detectedNewerGameDate = null;
             _loadLiveBtn.ClearValue(Button.BorderBrushProperty);
-            ToolTip.SetTip(_loadLiveBtn, Loc.T(
-                "FM27 connection lost — click to re-attach to running FM27.",
-                "Mất kết nối RAM FM27 — bấm để kết nối lại với game đang chạy."));
-            _loadLiveBtn.Content = Loc.T("Reconnect FM27", "Kết nối lại FM27");
+            ToolTip.SetTip(_loadLiveBtn, isTouch
+                ? Loc.T("FM Touch USB connection lost — click to reconnect.", "Mất kết nối USB FM Touch — bấm để kết nối lại.")
+                : Loc.T("FM27 connection lost — click to re-attach to running FM27.", "Mất kết nối RAM FM27 — bấm để kết nối lại với game đang chạy."));
+            _loadLiveBtn.Content = isTouch
+                ? Loc.T("Reconnect USB", "Kết nối lại USB")
+                : Loc.T("Reconnect FM27", "Kết nối lại FM27");
             return;
         }
 
@@ -841,7 +1107,9 @@ public sealed class MainShellWindow : Window
                     },
                     new TextBlock
                     {
-                        Text = Loc.T("Reload FM27 (New Day)", "Tải lại FM27 (Ngày mới)"),
+                        Text = isTouch
+                            ? Loc.T("Reload Touch (New Day)", "Tải lại Touch (Ngày mới)")
+                            : Loc.T("Reload FM27 (New Day)", "Tải lại FM27 (Ngày mới)"),
                         Foreground = OriginTheme.AccentEmerald,
                         FontWeight = FontWeight.SemiBold,
                         VerticalAlignment = VerticalAlignment.Center,
@@ -849,16 +1117,16 @@ public sealed class MainShellWindow : Window
                 },
             };
             ToolTip.SetTip(_loadLiveBtn, Loc.T(
-                $"FM27 save advanced to {nd:dd-MM-yyyy} (loaded: {State.World.GameDate:dd-MM-yyyy}) — click to sync.",
-                $"Save FM27 đã sang ngày {nd:dd-MM-yyyy} (đang xem: {State.World.GameDate:dd-MM-yyyy}) — bấm để đồng bộ mới nhất."));
+                $"Save advanced to {nd:dd-MM-yyyy} (loaded: {State.World.GameDate:dd-MM-yyyy}) — click to sync.",
+                $"Save đã sang ngày {nd:dd-MM-yyyy} (đang xem: {State.World.GameDate:dd-MM-yyyy}) — bấm để đồng bộ mới nhất."));
             return;
         }
 
         _loadLiveBtn.ClearValue(Button.BorderBrushProperty);
         ToolTip.SetTip(_loadLiveBtn, null);
-        _loadLiveBtn.Content = hasData
-            ? Loc.T("Reload FM27", "Tải lại FM27")
-            : Loc.T("Attach FM27", "Kết nối FM27");
+        _loadLiveBtn.Content = isTouch
+            ? (hasData ? Loc.T("Reload FM Touch", "Tải lại FM Touch") : Loc.T("Connect USB (Touch)", "Kết nối USB (Touch)"))
+            : (hasData ? Loc.T("Reload FM27", "Tải lại FM27") : Loc.T("Attach FM27", "Kết nối FM27"));
     }
 
     public void ApplyDetectedLiveDate(DateOnly? liveDate, bool notifyToast = true)
@@ -870,9 +1138,9 @@ public sealed class MainShellWindow : Window
             UpdateLoadLiveButtonStyle();
             if (notifyToast && isFirstNotice)
             {
-                State.NotifyToast(Loc.T(
-                    $"FM27 save advanced to {d:dd-MM-yyyy} — click Reload FM27 to sync.",
-                    $"Save FM27 đã sang ngày {d:dd-MM-yyyy} — bấm Tải lại FM27 để đồng bộ."));
+                State.NotifyToast(State.IsTouchMode
+                    ? Loc.T($"FM Touch save advanced to {d:dd-MM-yyyy} — click Reload FM Touch to sync.", $"Save FM Touch đã sang ngày {d:dd-MM-yyyy} — bấm Tải lại FM Touch để đồng bộ.")
+                    : Loc.T($"FM27 save advanced to {d:dd-MM-yyyy} — click Reload FM27 to sync.", $"Save FM27 đã sang ngày {d:dd-MM-yyyy} — bấm Tải lại FM27 để đồng bộ."));
             }
         }
         else if (liveDate == State.World.GameDate && _detectedNewerGameDate is not null)
@@ -884,32 +1152,38 @@ public sealed class MainShellWindow : Window
 
     public void CheckLiveGameDateAsync(bool forceEvenIfInactive = false)
     {
+        if (!_isWindowOpened) return;
         if (!forceEvenIfInactive && !IsActive) return;
-        if (_isConnectingLive || State.LiveSession is not { } session || !State.World.IsLiveProcess) return;
+        if (_isConnectingLive || State.IsConnectingLive || State.IsLedgerBusy || State.LiveSession is not { } session || !State.World.IsLiveProcess) return;
         if (Interlocked.CompareExchange(ref _dateCheckInFlight, 1, 0) != 0) return;
 
         Task.Run(() =>
         {
-            if (!session.Memory.IsAlive)
+            try
             {
+                if (!session.Memory.IsAlive)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!ReferenceEquals(State.LiveSession, session)) return;
+                        State.DetachDeadLiveSession();
+                        UpdateLoadLiveButtonStyle();
+                        RefreshStatusBar();
+                        RefreshSidebarFooter();
+                    });
+                    return;
+                }
+                DateOnly? liveDate = session.TryReadLiveGameDate();
                 Dispatcher.UIThread.Post(() =>
                 {
-                    Interlocked.Exchange(ref _dateCheckInFlight, 0);
                     if (!ReferenceEquals(State.LiveSession, session)) return;
-                    State.DetachDeadLiveSession();
-                    UpdateLoadLiveButtonStyle();
-                    RefreshStatusBar();
-                    RefreshSidebarFooter();
+                    ApplyDetectedLiveDate(liveDate, notifyToast: true);
                 });
-                return;
             }
-            DateOnly? liveDate = session.TryReadLiveGameDate();
-            Dispatcher.UIThread.Post(() =>
+            finally
             {
                 Interlocked.Exchange(ref _dateCheckInFlight, 0);
-                if (!ReferenceEquals(State.LiveSession, session)) return;
-                ApplyDetectedLiveDate(liveDate, notifyToast: true);
-            });
+            }
         });
     }
 
@@ -957,9 +1231,11 @@ public sealed class MainShellWindow : Window
                 Padding = new Thickness(0),
                 FontSize = 11,
                 Foreground = OriginTheme.AccentRed,
+                IsEnabled = !State.IsLedgerBusy,
             };
             removeBtn.Click += (_, _) =>
             {
+                if (State.IsLedgerBusy) return;
                 State.Ledger.DiscardPending(captured);
                 RefreshAfterLedgerMutation();
             };
@@ -1010,21 +1286,24 @@ public sealed class MainShellWindow : Window
             },
         };
 
-        var discardAllBtn = new Button { Content = Loc.T("Discard All", "Hủy tất cả"), Classes = { "ghost" }, Height = 30, Foreground = OriginTheme.AccentRed };
+        var discardAllBtn = new Button { Content = Loc.T("Discard All", "Hủy tất cả"), Classes = { "ghost" }, Height = 30, Foreground = OriginTheme.AccentRed, IsEnabled = !State.IsLedgerBusy };
         discardAllBtn.Click += (_, _) =>
         {
+            if (State.IsLedgerBusy) return;
             int dropped = State.Ledger.DiscardAllPending();
             RefreshAfterLedgerMutation();
             State.NotifyToast(Loc.T($"Discarded {dropped} pending edit(s).", $"Đã hủy {dropped} thay đổi đang chờ."));
         };
 
         string commitLabel = State.IsDisconnectedLiveWorld
-            ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
+            ? (State.IsTouchMode ? Loc.T("USB Disconnected", "Mất kết nối USB") : Loc.T("FM27 Disconnected", "Mất kết nối FM27"))
             : State.IsSandboxMode
                 ? Loc.T($"Save Demo ({patches.Count})", $"Lưu nháp Sandbox ({patches.Count})")
-                : Loc.T($"Save to FM27 ({patches.Count})", $"Lưu vào FM27 ({patches.Count})");
-        var commitNowBtn = new Button { Content = commitLabel, Classes = { "primary-emerald" }, Height = 30, IsEnabled = !State.IsDisconnectedLiveWorld };
-        commitNowBtn.Click += (_, _) => PerformCommitPendingEdits();
+                : State.IsTouchMode
+                    ? Loc.T($"Save to FM Touch ({patches.Count})", $"Lưu vào FM Touch ({patches.Count})")
+                    : Loc.T($"Save to FM27 ({patches.Count})", $"Lưu vào FM27 ({patches.Count})");
+        var commitNowBtn = new Button { Content = commitLabel, Classes = { "primary-emerald" }, Height = 30, IsEnabled = !State.IsDisconnectedLiveWorld && !State.IsLedgerBusy };
+        commitNowBtn.Click += async (_, _) => await RunSafeAsync(PerformCommitPendingEditsAsync);
 
         var footer = new StackPanel
         {
@@ -1046,27 +1325,32 @@ public sealed class MainShellWindow : Window
         };
     }
 
-    void PerformCommitPendingEdits()
+    async Task PerformCommitPendingEditsAsync()
     {
+        if (State.IsLedgerBusy) return;
         FocusManager?.ClearFocus();
-        var res = State.CommitPendingEditsWithMessage(Loc.IsVi);
+        if (State.IsUsbLiveSession)
+            _statusText.Text = Loc.T("Writing edits to FM Touch RAM over USB…", "Đang ghi thay đổi vào RAM FM Touch qua USB…");
+        var res = await State.CommitPendingEditsWithMessageAsync(Loc.IsVi);
         RefreshAfterLedgerMutation();
         _statusText.Text = res.Message;
         State.NotifyToast(res.Message, isWarning: res.IsWarning);
     }
 
-    void PerformUndo()
+    async Task PerformUndoAsync()
     {
+        if (State.IsLedgerBusy) return;
         FocusManager?.ClearFocus();
         bool hadUndo = State.Ledger.CanUndo;
-        var undone = State.Ledger.Undo(State.LiveSession?.Memory);
+        var undone = await State.UndoAsync();
         if (undone is null)
         {
             if (hadUndo)
             {
+                string gameName = State.IsTouchMode ? "FM Touch" : "FM27";
                 string warn = Loc.T(
-                    "Cannot undo committed RAM edit while FM27 is disconnected or memory pointer changed.",
-                    "Không thể hoàn tác thay đổi đã ghi RAM khi FM27 đã ngắt kết nối hoặc vùng nhớ đã thay đổi.");
+                    $"Cannot undo committed RAM edit while {gameName} is disconnected or memory pointer changed.",
+                    $"Không thể hoàn tác thay đổi đã ghi RAM khi {gameName} đã ngắt kết nối hoặc vùng nhớ đã thay đổi.");
                 _statusText.Text = warn;
                 State.NotifyToast(warn, isWarning: true);
             }
@@ -1090,11 +1374,12 @@ public sealed class MainShellWindow : Window
         }
     }
 
-    void PerformRedo()
+    async Task PerformRedoAsync()
     {
+        if (State.IsLedgerBusy) return;
         FocusManager?.ClearFocus();
         bool hadRedo = State.Ledger.CanRedo;
-        var redone = State.Ledger.Redo(State.LiveSession?.Memory);
+        var redone = await State.RedoAsync();
         if (redone is null)
         {
             if (hadRedo)
@@ -1105,6 +1390,68 @@ public sealed class MainShellWindow : Window
         string msg = Loc.T($"Redid: {redone.Summary}", $"Đã làm lại: {redone.Summary}");
         _statusText.Text = msg;
         State.NotifyToast(msg);
+    }
+
+    void SyncWaitingUsbPollTimer()
+    {
+        bool shouldPoll = _isWindowOpened
+            && State.IsTouchMode
+            && State.LiveSession is null
+            && !_isConnectingLive
+            && !State.IsConnectingLive
+            && !IsShowingWorkspaceContent
+            && _activeSectionIdx != 5;
+        if (shouldPoll)
+        {
+            if (!_waitingUsbPollTimer.IsEnabled)
+                _waitingUsbPollTimer.Start();
+        }
+        else
+        {
+            _waitingUsbPollTimer.Stop();
+        }
+    }
+
+    static string BuildWaitingUsbSignature(IReadOnlyList<UsbMobileDevice> devices, bool gdbOpen)
+    {
+        var sb = new System.Text.StringBuilder(128);
+        sb.Append(gdbOpen ? '1' : '0').Append('|');
+        foreach (var d in devices)
+            sb.Append(d.Id).Append(':').Append(d.State).Append(':').Append(d.IsAuthorized ? '1' : '0').Append(':').Append(d.HasRootOrDebugBridge ? '1' : '0').Append(':').Append(d.DetectedGamePid ?? 0).Append(';');
+        return sb.ToString();
+    }
+
+    async Task PollWaitingUsbDevicesAsync()
+    {
+        if (!_isWindowOpened || !State.IsTouchMode || State.LiveSession is not null || _isConnectingLive || State.IsConnectingLive || IsShowingWorkspaceContent || _activeSectionIdx == 5)
+            return;
+        if (Interlocked.CompareExchange(ref _waitingUsbPollInFlight, 1, 0) != 0)
+            return;
+        try
+        {
+            string host = string.IsNullOrWhiteSpace(State.DraftUsbHost) ? State.Preferences.LastUsbHost : State.DraftUsbHost!;
+            int port = int.TryParse(State.DraftUsbPort, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int p) && p is >= 1 and <= 65535
+                ? p
+                : State.Preferences.LastUsbPort;
+            var diag = await Task.Run(() => UsbMobileDiscovery.DiagnoseEnvironment(host, port, allowCachedRoot: true));
+            if (!_isWindowOpened || !State.IsTouchMode || State.LiveSession is not null)
+                return;
+            State.LastUsbDiagnostics = diag;
+            string sig = BuildWaitingUsbSignature(diag.Devices, diag.LocalGdbPortOpen);
+            bool changed = !string.Equals(sig, _lastWaitingUsbSignature, StringComparison.Ordinal);
+            _lastWaitingUsbSignature = sig;
+            State.CachedUsbDevices = diag.Devices;
+            if (changed)
+                State.NotifyUsbDevicesChanged();
+        }
+        catch
+        {
+            // Quiet background poll; ignore transient errors
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _waitingUsbPollInFlight, 0);
+        }
     }
 
     void RefreshAfterLedgerMutation()
@@ -1162,6 +1509,8 @@ public sealed class MainShellWindow : Window
         RefreshOnboardingOverlay();
         if (!_firstTimeOnboardingActive)
             SelectSection(_activeSectionIdx);
+        if (_autoConnectLiveEnabled && !State.World.IsLiveProcess)
+            Dispatcher.UIThread.Post(() => _ = ConnectToLiveFm27Async(quietIfMissing: true));
     }
 
     void CompleteFirstTimeOnboarding(bool enterPlayersIfLoaded)
@@ -1180,11 +1529,14 @@ public sealed class MainShellWindow : Window
 
     Control BuildWaitingForLiveView()
     {
+        bool isTouch = State.IsTouchMode;
         var connectBtn = new Button
         {
             Content = new TextBlock
             {
-                Text = _isConnectingLive ? Loc.T("Loading FM27…", "Đang tải FM27…") : Loc.T("Connect FM27", "Kết nối FM27"),
+                Text = _isConnectingLive
+                    ? (isTouch ? Loc.T("Scanning USB…", "Đang quét USB…") : Loc.T("Loading FM27…", "Đang tải FM27…"))
+                    : (isTouch ? Loc.T("Connect USB (FM Touch)", "Kết nối USB (FM Touch)") : Loc.T("Connect FM27", "Kết nối FM27")),
                 TextWrapping = TextWrapping.NoWrap,
                 VerticalAlignment = VerticalAlignment.Center,
             },
@@ -1196,36 +1548,86 @@ public sealed class MainShellWindow : Window
         };
         connectBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
 
-        var toolsBtn = new Button { Content = Loc.T("Live Tools", "Công cụ Live"), Height = 36, Classes = { "ghost" } };
-        toolsBtn.Click += (_, _) => SelectSection(5);
+        var toolsBtn = new Button
+        {
+            Content = isTouch ? Loc.T("Open USB Mobile Hub", "Mở Trung tâm USB") : Loc.T("Live Tools", "Công cụ Live"),
+            Height = 36,
+            Classes = { "ghost" },
+        };
+        toolsBtn.Click += (_, _) =>
+        {
+            SelectSection(5);
+            if (isTouch && State.CachedUsbDevices.Count == 0)
+                _ = _liveToolsView?.RefreshUsbDevicesAsync(quiet: false);
+        };
 
         string hint = string.IsNullOrWhiteSpace(_lastConnectionError)
-            ? Loc.T("Open Football Manager 27 and load your save, then click Connect.", "Mở Football Manager 27 và vào sẵn file save của bạn, sau đó bấm Kết nối.")
+            ? (isTouch
+                ? Loc.T("Plug in your Android or iPhone/iPad via USB cable, open FM Touch and load your save, then click Connect USB or open the USB Mobile Hub.", "Cắm cáp USB Android hoặc iPhone/iPad, mở FM Touch và vào sẵn file save, sau đó bấm Kết nối USB hoặc mở Trung tâm USB.")
+                : Loc.T("Open Football Manager 27 and load your save, then click Connect.", "Mở Football Manager 27 và vào sẵn file save của bạn, sau đó bấm Kết nối."))
             : _lastConnectionError!;
 
-        var waitingCard = OriginTheme.HeroCard(
-            Loc.T("WAITING FOR FOOTBALL MANAGER 27", "CHỜ KẾT NỐI FOOTBALL MANAGER 27"),
-            new StackPanel
+        var waitingBody = new StackPanel { Spacing = 12 };
+        waitingBody.Children.Add(BuildEditionSegmentedToggle());
+        if (isTouch)
+        {
+            var cachedDevs = State.CachedUsbDevices;
+            var diag = State.LastUsbDiagnostics;
+            var primary = cachedDevs.FirstOrDefault(d => d.IsAuthorized && (d.HasRootOrDebugBridge && d.DetectedGamePid is > 0 || (d.Platform == UsbDevicePlatform.Ios && (diag?.LocalGdbPortOpen == true))))
+                ?? cachedDevs.FirstOrDefault();
+            string pillText;
+            ISolidColorBrush pillBrush;
+            if (primary is null)
             {
-                Spacing = 12,
-                Children =
+                if (diag?.LocalGdbPortOpen == true)
                 {
-                    new TextBlock
-                    {
-                        Text = hint,
-                        FontSize = 13,
-                        Foreground = string.IsNullOrWhiteSpace(_lastConnectionError) ? OriginTheme.TextSecondary : OriginTheme.AccentAmber,
-                        TextWrapping = TextWrapping.Wrap,
-                    },
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 8,
-                        Children = { connectBtn, toolsBtn },
-                    },
-                },
-            },
-            OriginTheme.AccentCyan);
+                    pillText = Loc.T($"USB Bridge Ready · 127.0.0.1:{diag.ProbedPort}", $"Cầu nối USB sẵn sàng · 127.0.0.1:{diag.ProbedPort}");
+                    pillBrush = OriginTheme.AccentEmerald;
+                }
+                else
+                {
+                    pillText = Loc.T("No USB device detected yet — plug in cable or open USB Mobile Hub", "Chưa thấy cáp USB — cắm cáp điện thoại/iPad hoặc mở Trung tâm USB");
+                    pillBrush = OriginTheme.AccentViolet;
+                }
+            }
+            else if (!primary.IsAuthorized)
+            {
+                pillText = Loc.T($"USB: Tap 'Allow' / 'Trust' on {primary.DisplayName}", $"USB: Bấm 'Cho phép' / 'Tin cậy' trên {primary.DisplayName}");
+                pillBrush = OriginTheme.AccentAmber;
+            }
+            else if ((primary.Platform == UsbDevicePlatform.Android && primary.HasRootOrDebugBridge && primary.DetectedGamePid is > 0)
+                     || (diag?.LocalGdbPortOpen == true))
+            {
+                pillText = Loc.T($"USB Ready ✓ {primary.DisplayName}", $"USB sẵn sàng ✓ {primary.DisplayName}");
+                pillBrush = OriginTheme.AccentEmerald;
+            }
+            else
+            {
+                pillText = Loc.T($"USB Connected ({primary.DisplayName}) · Open FM Touch or USB Hub", $"Đã cắm USB ({primary.DisplayName}) · Mở FM Touch hoặc Trung tâm USB");
+                pillBrush = OriginTheme.AccentCyan;
+            }
+            waitingBody.Children.Add(OriginTheme.Pill(pillText, pillBrush, 11));
+        }
+        waitingBody.Children.Add(new TextBlock
+        {
+            Text = hint,
+            FontSize = 13,
+            Foreground = string.IsNullOrWhiteSpace(_lastConnectionError) ? OriginTheme.TextSecondary : OriginTheme.AccentAmber,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        waitingBody.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { connectBtn, toolsBtn },
+        });
+
+        var waitingCard = OriginTheme.HeroCard(
+            isTouch
+                ? Loc.T("FM TOUCH MODE · USB LIVE (iOS & ANDROID)", "CHẾ ĐỘ FM TOUCH · KẾT NỐI USB (iOS & ANDROID)")
+                : Loc.T("WAITING FOR FOOTBALL MANAGER 27", "CHỜ KẾT NỐI FOOTBALL MANAGER 27"),
+            waitingBody,
+            isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan);
 
         return new Grid
         {
@@ -1233,7 +1635,7 @@ public sealed class MainShellWindow : Window
             {
                 new StackPanel
                 {
-                    MaxWidth = 540,
+                    MaxWidth = 580,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(24),
@@ -1311,6 +1713,32 @@ public sealed class MainShellWindow : Window
                 },
             };
 
+            var langHeader = new StackPanel
+            {
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 16),
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "SHINRYO FM27 · ORIGIN",
+                        FontSize = 18,
+                        FontWeight = FontWeight.Black,
+                        Foreground = OriginTheme.TextPrimary,
+                        LetterSpacing = 0.8,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                    new TextBlock
+                    {
+                        Text = "Choose your language · Chọn ngôn ngữ (Desktop & FM Touch USB)",
+                        FontSize = 12.5,
+                        Foreground = OriginTheme.TextSecondary,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                },
+            };
+
             var pickerPanel = new Border
             {
                 Background = OriginTheme.CanvasBg,
@@ -1318,12 +1746,12 @@ public sealed class MainShellWindow : Window
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(16),
                 Padding = new Thickness(24),
-                MaxWidth = 520,
+                MaxWidth = 540,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(24),
                 BoxShadow = OriginTheme.CardShadow(),
-                Child = flagGrid,
+                Child = new StackPanel { Children = { langHeader, flagGrid } },
             };
 
             _onboardingOverlay.Background = new SolidColorBrush(OriginTheme.IsDark ? Color.FromArgb(224, 6, 8, 12) : Color.FromArgb(190, 15, 23, 42));
@@ -1370,8 +1798,8 @@ public sealed class MainShellWindow : Window
                         SetCol(new TextBlock
                         {
                             Text = Loc.T(
-                                $"Connected to FM27 · {clubSummary}{State.World.Players.Count:N0} players · {State.World.Clubs.Count:N0} clubs",
-                                $"Đã nạp FM27 · {clubSummary}{State.World.Players.Count:N0} cầu thủ · {State.World.Clubs.Count:N0} CLB"),
+                                $"Connected to {(State.IsTouchMode ? "FM Touch USB" : "FM27")} · {clubSummary}{State.World.Players.Count:N0} players · {State.World.Clubs.Count:N0} clubs",
+                                $"Đã nạp {(State.IsTouchMode ? "FM Touch USB" : "FM27")} · {clubSummary}{State.World.Players.Count:N0} cầu thủ · {State.World.Clubs.Count:N0} CLB"),
                             FontSize = 13,
                             FontWeight = FontWeight.SemiBold,
                             Foreground = OriginTheme.TextPrimary,
@@ -1384,11 +1812,71 @@ public sealed class MainShellWindow : Window
         }
         else
         {
+            bool isTouch = State.IsTouchMode;
+            int usbCount = State.CachedUsbDevices.Count;
+            string usbBadgeText = usbCount > 0
+                ? Loc.T($"{usbCount} USB device(s) detected", $"Đã thấy {usbCount} thiết bị USB")
+                : Loc.T("Plug in Android / iOS USB", "Cắm cáp USB Android / iOS");
+
+            Button MakePlatformCard(string name, string badge, string title, string sub, bool selected, ISolidColorBrush accent, FmEditionMode targetMode)
+            {
+                var cardBtn = new Button
+                {
+                    Name = name,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(14, 12),
+                    Background = selected ? OriginTheme.CardElevatedBg : OriginTheme.SurfaceBg,
+                    BorderBrush = selected ? accent : OriginTheme.BorderSubtle,
+                    BorderThickness = new Thickness(selected ? 1.8 : 1),
+                    CornerRadius = new CornerRadius(10),
+                    Content = new StackPanel
+                    {
+                        Spacing = 5,
+                        Children =
+                        {
+                            OriginTheme.Pill(badge, selected ? accent : OriginTheme.TextMuted, 10),
+                            new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextWrapping = TextWrapping.Wrap },
+                            new TextBlock { Text = sub, FontSize = 11.5, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                        },
+                    },
+                };
+                cardBtn.Click += (_, _) => RequestSwitchEditionMode(targetMode);
+                return cardBtn;
+            }
+
+            var platformCards = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,*"),
+                ColumnSpacing = 10,
+                Children =
+                {
+                    MakePlatformCard(
+                        "StartModeDesktopBtn",
+                        Loc.T("PC / MAC", "PC / MAC"),
+                        Loc.T("FM27 Desktop", "FM27 Desktop"),
+                        Loc.T("Game running on this computer", "Game FM27 đang chạy trên máy tính này"),
+                        !isTouch,
+                        OriginTheme.AccentCyan,
+                        FmEditionMode.Desktop),
+                    SetCol(MakePlatformCard(
+                        "StartModeTouchBtn",
+                        usbBadgeText,
+                        Loc.T("FM Touch (USB Live)", "FM Touch (USB Live)"),
+                        Loc.T("Plug in iPhone, iPad, or Android via USB cable", "Cắm cáp USB iPhone, iPad hoặc Android để chỉnh live"),
+                        isTouch,
+                        OriginTheme.AccentViolet,
+                        FmEditionMode.Touch), 1),
+                },
+            };
+
             var connectBtn = new Button
             {
                 Content = new TextBlock
                 {
-                    Text = _isConnectingLive ? Loc.T("Loading FM27…", "Đang tải FM27…") : Loc.T("Connect FM27", "Kết nối FM27"),
+                    Text = _isConnectingLive
+                        ? (isTouch ? Loc.T("Scanning USB…", "Đang quét USB…") : Loc.T("Loading FM27…", "Đang tải FM27…"))
+                        : (isTouch ? Loc.T("Connect USB (FM Touch)", "Kết nối USB (FM Touch)") : Loc.T("Connect FM27", "Kết nối FM27")),
                     TextWrapping = TextWrapping.NoWrap,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
@@ -1400,28 +1888,39 @@ public sealed class MainShellWindow : Window
             };
             connectBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
 
-            var toolsLink = new Button { Content = Loc.T("Live Tools", "Công cụ Live"), Height = 36, Classes = { "ghost" } };
+            var toolsLink = new Button
+            {
+                Content = isTouch ? Loc.T("Open Guided USB Hub →", "Mở Trung tâm USB →") : Loc.T("Live Tools", "Công cụ Live"),
+                Height = 36,
+                Classes = { "ghost" },
+            };
             toolsLink.Click += (_, _) =>
             {
                 _onboardingPausedForLiveTools = true;
                 SelectSection(5);
+                if (isTouch) _ = _liveToolsView?.RefreshUsbDevicesAsync(quiet: false);
             };
 
             string hint = string.IsNullOrWhiteSpace(_lastConnectionError)
-                ? Loc.T("Open Football Manager 27 and load your save file, then click Connect.", "Mở Football Manager 27 và vào sẵn file save của bạn, sau đó bấm Kết nối.")
+                ? (isTouch
+                    ? Loc.T("Plug in your Android or iPhone/iPad via USB, open FM Touch and load your save, then click Connect USB.", "Cắm cáp USB Android hoặc iPhone/iPad, mở FM Touch và vào sẵn file save, sau đó bấm Kết nối USB.")
+                    : Loc.T("Open Football Manager 27 and load your save file, then click Connect.", "Mở Football Manager 27 và vào sẵn file save của bạn, sau đó bấm Kết nối."))
                 : _lastConnectionError!;
 
             step1Card = OriginTheme.HeroCard(
-                Loc.T("STEP 1 · CONNECT TO LIVE FM27 SAVE", "BƯỚC 1 · KẾT NỐI VÀO SAVE FM27 ĐANG CHẠY"),
+                isTouch
+                    ? Loc.T("STEP 1 · CHOOSE PLATFORM & CONNECT FM TOUCH (USB)", "BƯỚC 1 · CHỌN NỀN TẢNG & KẾT NỐI FM TOUCH (USB)")
+                    : Loc.T("STEP 1 · CHOOSE PLATFORM & CONNECT FM27", "BƯỚC 1 · CHỌN NỀN TẢNG & KẾT NỐI FM27"),
                 new StackPanel
                 {
                     Spacing = 10,
                     Children =
                     {
+                        platformCards,
                         new TextBlock
                         {
                             Text = hint,
-                            FontSize = 13,
+                            FontSize = 12.5,
                             Foreground = string.IsNullOrWhiteSpace(_lastConnectionError) ? OriginTheme.TextSecondary : OriginTheme.AccentAmber,
                             TextWrapping = TextWrapping.Wrap,
                         },
@@ -1433,7 +1932,7 @@ public sealed class MainShellWindow : Window
                         },
                     },
                 },
-                OriginTheme.AccentCyan);
+                isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan);
         }
 
         // STEP 2
@@ -1501,7 +2000,7 @@ public sealed class MainShellWindow : Window
                     {
                         Text = step3Active
                             ? Loc.T("Data ready — click Start to open Players.", "Dữ liệu đã sẵn sàng — bấm Bắt đầu để vào trang Cầu thủ.")
-                            : Loc.T("Unlocks after connecting your FM27 save.", "Tự mở khóa sau khi kết nối xong dữ liệu FM27."),
+                            : Loc.T($"Unlocks after connecting your {(State.IsTouchMode ? "FM Touch" : "FM27")} save.", $"Tự mở khóa sau khi kết nối xong dữ liệu {(State.IsTouchMode ? "FM Touch" : "FM27")}."),
                         FontSize = 13,
                         FontWeight = FontWeight.SemiBold,
                         Foreground = OriginTheme.TextPrimary,
@@ -1570,14 +2069,20 @@ public sealed class MainShellWindow : Window
 
     public async Task RequestReloadLiveFm27Async()
     {
-        if (_isConnectingLive) return;
+        if (_isConnectingLive || State.IsConnectingLive) return;
+        if (State.IsLedgerBusy)
+        {
+            State.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before reloading.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi tải lại."), isWarning: true);
+            return;
+        }
         if (State.Ledger.PendingCount > 0 && DateTime.UtcNow > _reloadConfirmArmedUntil)
         {
             _reloadConfirmArmedUntil = DateTime.UtcNow.AddSeconds(4.5);
             string reloadHint = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            string gameName = State.IsTouchMode ? "FM Touch" : "FM27";
             State.NotifyToast(Loc.T(
-                $"{State.Ledger.PendingCount} unsaved edit(s) pending! Press Reload ({reloadHint}) again within 4s to discard and reload FM27.",
-                $"Đang có {State.Ledger.PendingCount} thay đổi chưa lưu! Bấm Tải lại ({reloadHint}) lần nữa trong 4 giây để xác nhận bỏ & tải lại FM27."),
+                $"{State.Ledger.PendingCount} unsaved edit(s) pending! Press Reload ({reloadHint}) again within 4s to discard and reload {gameName}.",
+                $"Đang có {State.Ledger.PendingCount} thay đổi chưa lưu! Bấm Tải lại ({reloadHint}) lần nữa trong 4 giây để xác nhận bỏ & tải lại {gameName}."),
                 isWarning: true);
             return;
         }
@@ -1587,8 +2092,9 @@ public sealed class MainShellWindow : Window
 
     public async Task ConnectToLiveFm27Async(bool quietIfMissing = false)
     {
-        if (_isConnectingLive) return;
+        if (_isConnectingLive || State.IsConnectingLive || State.IsLedgerBusy) return;
         _isConnectingLive = true;
+        State.SetConnectingLive(true);
         _lastConnectionError = null;
         UpdateLoadLiveButtonStyle();
         if (_loadLiveBtn is not null) _loadLiveBtn.IsEnabled = false;
@@ -1598,6 +2104,12 @@ public sealed class MainShellWindow : Window
 
         try
         {
+            if (State.IsTouchMode)
+            {
+                await ConnectToLiveFmTouchUsbAsync(quietIfMissing);
+                return;
+            }
+
             var (session, world) = await Task.Run(() =>
             {
                 var next = Fm27LiveSession.ConnectLive(autoCalibrate: true);
@@ -1605,16 +2117,25 @@ public sealed class MainShellWindow : Window
                 return (next, snap);
             });
 
+            if (_isClosed || State.IsDisposed)
+            {
+                session.Dispose();
+                return;
+            }
+
             if (world.Players.Count == 0)
             {
                 session.Dispose();
                 if (State.LiveSession is not null || State.World.IsLiveProcess)
                     State.DetachDeadLiveSession();
-                _lastConnectionError = Loc.T(
-                    "FM27 is running, but no active save game is loaded yet (0 players).",
-                    "Đã thấy FM27 nhưng chưa nạp file save (0 cầu thủ). Hãy Load Save trong game rồi thử lại.");
-                _statusText.Text = _lastConnectionError;
-                if (!quietIfMissing) State.NotifyToast(_lastConnectionError, isWarning: true);
+                if (!quietIfMissing)
+                {
+                    _lastConnectionError = Loc.T(
+                        "FM27 is running, but no active save game is loaded yet (0 players).",
+                        "Đã thấy FM27 nhưng chưa nạp file save (0 cầu thủ). Hãy Load Save trong game rồi thử lại.");
+                    _statusText.Text = _lastConnectionError;
+                    State.NotifyToast(_lastConnectionError, isWarning: true);
+                }
                 return;
             }
 
@@ -1642,14 +2163,15 @@ public sealed class MainShellWindow : Window
         }
         catch (Fm27ProfileMissingException ex)
         {
-            _lastConnectionError = ex.Message;
             _liveToolsView?.SetDetectedModuleHint(ex.PeTimestamp, ex.ModuleSize, ex.SectionSummary);
-            string msg = Loc.T(
-                "FM27 found, load a save first or open Live Tools.",
-                "Đã thấy game FM27 đang chạy — hãy mở file save trong game rồi bấm Kết nối lại.");
-            _statusText.Text = msg;
             if (!quietIfMissing)
             {
+                string gameName = State.IsTouchMode ? "FM Touch" : "FM27";
+                _lastConnectionError = ex.Message;
+                string msg = Loc.T(
+                    $"{gameName} found, load a save first or run calibration in Live Tools.",
+                    $"Đã thấy game {gameName} đang chạy — hãy mở file save trong game hoặc chạy Quét cấu trúc ở Công cụ Live.");
+                _statusText.Text = msg;
                 _onboardingPausedForLiveTools = true;
                 RefreshOnboardingOverlay();
                 SelectSection(5);
@@ -1658,20 +2180,294 @@ public sealed class MainShellWindow : Window
         }
         catch (Exception ex)
         {
-            _lastConnectionError = ex.Message;
-            string msg = Loc.T($"Cannot attach FM27: {ex.Message}", $"Chưa kết nối được FM27: {ex.Message}");
-            _statusText.Text = msg;
-            if (!quietIfMissing) State.NotifyToast(msg, isWarning: true);
+            if (!quietIfMissing)
+            {
+                string gameName = State.IsTouchMode ? "FM Touch USB" : "FM27";
+                _lastConnectionError = ex.Message;
+                string msg = Loc.T($"Cannot attach {gameName}: {ex.Message}", $"Chưa kết nối được {gameName}: {ex.Message}");
+                _statusText.Text = msg;
+                State.NotifyToast(msg, isWarning: true);
+            }
         }
         finally
         {
             _isConnectingLive = false;
-            if (_loadLiveBtn is not null) _loadLiveBtn.IsEnabled = true;
+            State.SetConnectingLive(false);
+            if (_loadLiveBtn is not null) _loadLiveBtn.IsEnabled = !State.IsLedgerBusy;
             UpdateLoadLiveButtonStyle();
             if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
                 SelectSection(_activeSectionIdx);
             RefreshStatusBar();
             RefreshSidebarFooter();
+        }
+    }
+
+    async Task ConnectToLiveFmTouchUsbAsync(bool quietIfMissing)
+    {
+        // Fast path: if already attached to a live USB session, reload its fresh snapshot directly!
+        if (State.LiveSession is { } existing && State.IsUsbLiveSession && existing.Memory.IsAlive)
+        {
+            var freshWorld = await Task.Run(() => existing.ReadWorldSnapshot());
+            if (freshWorld.Players.Count > 0)
+            {
+                State.ApplyUsbLiveWorld(existing, freshWorld, State.ActiveUsbDevice, State.ActiveUsbTransport ?? "FM Touch USB");
+                OnExternalLiveSessionConnected(freshWorld);
+                State.NotifyToast(Loc.T(
+                    $"Reloaded FM Touch USB: {freshWorld.Players.Count:N0} players · {freshWorld.Clubs.Count:N0} clubs.",
+                    $"Đã tải lại FM Touch USB: {freshWorld.Players.Count:N0} cầu thủ · {freshWorld.Clubs.Count:N0} CLB."));
+                return;
+            }
+            _suppressNextDisconnectToast = true;
+            State.DetachDeadLiveSession();
+            _lastConnectionError = Loc.T(
+                "FM Touch USB is connected, but no save game is loaded on the device (0 players). Load a save and reload.",
+                "Đang nối USB FM Touch nhưng thiết bị chưa nạp file save (0 cầu thủ). Hãy mở save rồi tải lại.");
+            _statusText.Text = _lastConnectionError;
+            if (!quietIfMissing) State.NotifyToast(_lastConnectionError, isWarning: true);
+            return;
+        }
+
+        string savedHost = !string.IsNullOrWhiteSpace(State.DraftUsbHost)
+            ? State.DraftUsbHost!.Trim()
+            : (string.IsNullOrWhiteSpace(State.Preferences.LastUsbHost) ? "127.0.0.1" : State.Preferences.LastUsbHost);
+        int savedPort = int.TryParse(State.DraftUsbPort?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int draftPort) && draftPort is >= 1 and <= 65535
+            ? draftPort
+            : (State.Preferences.LastUsbPort is >= 1 and <= 65535 ? State.Preferences.LastUsbPort : 12345);
+        int manualPid = int.TryParse(State.DraftUsbPid?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int dp) && dp > 0 ? dp : 0;
+        ulong manualBase = 0;
+        if (!string.IsNullOrWhiteSpace(State.DraftUsbModuleBase))
+        {
+            string bTxt = State.DraftUsbModuleBase!.Trim();
+            if (bTxt.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) bTxt = bTxt[2..];
+            ulong.TryParse(bTxt, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out manualBase);
+        }
+
+        var diag = await Task.Run(() => UsbMobileDiscovery.DiagnoseEnvironment(probePort: savedPort, probeHost: savedHost));
+        if (_isClosed || State.IsDisposed) return;
+        State.LastUsbDiagnostics = diag;
+        State.CachedUsbDevices = diag.Devices;
+        var devices = diag.Devices;
+        string? prefSerial = State.SelectedUsbDeviceId
+            ?? (string.IsNullOrWhiteSpace(State.Preferences.LastUsbDeviceSerial) ? null : State.Preferences.LastUsbDeviceSerial);
+        string lastTransport = State.Preferences.LastUsbTransportKind ?? "";
+
+        UsbMobileDevice? PickDevice(Func<UsbMobileDevice, bool> pred) =>
+            (!string.IsNullOrWhiteSpace(prefSerial)
+                ? devices.FirstOrDefault(d => string.Equals(d.Id, prefSerial, StringComparison.OrdinalIgnoreCase) && pred(d))
+                : null)
+            ?? devices.FirstOrDefault(pred);
+
+        var androidDev = PickDevice(d => d.Platform == UsbDevicePlatform.Android && d.IsAuthorized);
+        var iosDev = PickDevice(d => d.Platform == UsbDevicePlatform.Ios && d.UsbmuxDeviceId > 0);
+
+        // 1. Android USB Root path (when root + PID ready, unless user explicitly connected via AndroidAdbForward last time)
+        int androidPid = androidDev?.DetectedGamePid is > 0 ? androidDev.DetectedGamePid.Value : manualPid;
+        if (androidDev is not null && androidDev.HasRootOrDebugBridge && androidPid > 0
+            && !string.Equals(lastTransport, "AndroidAdbForward", StringComparison.OrdinalIgnoreCase))
+        {
+            var (session, world) = await Task.Run(() =>
+            {
+                var next = Fm27LiveSession.ConnectAndroidUsbRoot(androidDev.Id, androidPid, autoCalibrate: true);
+                var snap = next.ReadWorldSnapshot();
+                return (next, snap);
+            });
+
+            if (_isClosed || State.IsDisposed)
+            {
+                session.Dispose();
+                return;
+            }
+
+            if (world.Players.Count == 0)
+            {
+                session.Dispose();
+                _lastConnectionError = Loc.T(
+                    $"FM Touch is running on {androidDev.DisplayName}, but no save is loaded yet (0 players).",
+                    $"Đã thấy FM Touch trên {androidDev.DisplayName} nhưng chưa nạp file save (0 cầu thủ).");
+                _statusText.Text = _lastConnectionError;
+                State.NotifyUsbDevicesChanged();
+                if (!quietIfMissing) State.NotifyToast(_lastConnectionError, isWarning: true);
+                return;
+            }
+
+            State.Preferences.LastUsbDeviceSerial = androidDev.Id;
+            State.Preferences.LastUsbTransportKind = "AndroidRoot";
+            State.Preferences.Save();
+            State.ApplyUsbLiveWorld(session, world, androidDev, $"Android USB Root ({androidDev.DisplayName})");
+            State.NotifyUsbDevicesChanged();
+            OnExternalLiveSessionConnected(world);
+            State.NotifyToast(Loc.T(
+                $"Connected Android FM Touch ({androidDev.DisplayName}): {world.Players.Count:N0} players.",
+                $"Đã kết nối FM Touch Android ({androidDev.DisplayName}): {world.Players.Count:N0} cầu thủ."));
+            return;
+        }
+
+        // 2. Android ADB Forward + GDB-RSP path (NEVER route Android devices into iOS Mach-O probe!)
+        if (androidDev is not null && (string.Equals(lastTransport, "AndroidAdbForward", StringComparison.OrdinalIgnoreCase) || (iosDev is null && diag.LocalGdbPortOpen)))
+        {
+            try
+            {
+                var (session, world) = await Task.Run(() =>
+                {
+                    if (!diag.LocalGdbPortOpen && !string.IsNullOrWhiteSpace(diag.AdbPath))
+                        UsbMobileDiscovery.SetupAdbForward(diag.AdbPath, androidDev.Id, savedPort, savedPort);
+                    var next = Fm27LiveSession.ConnectUsbGdbRsp(savedHost, savedPort, moduleBase: manualBase, moduleName: "libgame_plugin.so", autoCalibrate: true);
+                    var snap = next.ReadWorldSnapshot();
+                    return (next, snap);
+                });
+                if (_isClosed || State.IsDisposed) { session.Dispose(); return; }
+                if (world.Players.Count > 0)
+                {
+                    State.Preferences.LastUsbHost = savedHost;
+                    State.Preferences.LastUsbPort = savedPort;
+                    State.Preferences.LastUsbDeviceSerial = androidDev.Id;
+                    State.Preferences.LastUsbTransportKind = "AndroidAdbForward";
+                    State.Preferences.Save();
+                    State.ApplyUsbLiveWorld(session, world, androidDev, $"Android ADB Bridge ({androidDev.DisplayName})");
+                    State.NotifyUsbDevicesChanged();
+                    OnExternalLiveSessionConnected(world);
+                    State.NotifyToast(Loc.T(
+                        $"Connected Android FM Touch ({androidDev.DisplayName}): {world.Players.Count:N0} players.",
+                        $"Đã kết nối FM Touch Android ({androidDev.DisplayName}): {world.Players.Count:N0} cầu thủ."));
+                    return;
+                }
+                session.Dispose();
+                _lastConnectionError = Loc.T(
+                    $"Android USB bridge connected ({androidDev.DisplayName}), but no save is loaded yet (0 players).",
+                    $"Đã nối cầu USB Android ({androidDev.DisplayName}) nhưng chưa nạp file save (0 cầu thủ).");
+                _statusText.Text = _lastConnectionError;
+                State.NotifyUsbDevicesChanged();
+                if (!quietIfMissing) State.NotifyToast(_lastConnectionError, isWarning: true);
+                return;
+            }
+            catch (Fm27ProfileMissingException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Fall through to USB Hub guidance if bridge is not listening yet
+            }
+        }
+
+        // 3. iOS dual-probe (usbmuxd USB OR local pymobiledevice3/iproxy tunnel) when an iOS device is connected
+        if (iosDev is not null && savedPort is >= 1 and <= 65535)
+        {
+            try
+            {
+                var (session, usedTransport, world) = await Task.Run(() =>
+                {
+                    var (next, transport) = Fm27LiveSession.ConnectIosUsbOrLocalTunnel(
+                        iosDev.UsbmuxDeviceId,
+                        (ushort)savedPort,
+                        savedHost,
+                        moduleBase: manualBase,
+                        autoCalibrate: true);
+                    var snap = next.ReadWorldSnapshot();
+                    return (next, transport, snap);
+                });
+                if (_isClosed || State.IsDisposed) { session.Dispose(); return; }
+                if (world.Players.Count > 0)
+                {
+                    State.Preferences.LastUsbHost = savedHost;
+                    State.Preferences.LastUsbPort = savedPort;
+                    State.Preferences.LastUsbDeviceSerial = iosDev.Id;
+                    State.Preferences.LastUsbTransportKind = "IosUsbmuxd";
+                    State.Preferences.Save();
+                    string label = $"{usedTransport} ({iosDev.DisplayName})";
+                    State.ApplyUsbLiveWorld(session, world, iosDev, label);
+                    State.NotifyUsbDevicesChanged();
+                    OnExternalLiveSessionConnected(world);
+                    State.NotifyToast(Loc.T(
+                        $"Connected iOS FM Touch ({label}): {world.Players.Count:N0} players.",
+                        $"Đã kết nối FM Touch iOS ({label}): {world.Players.Count:N0} cầu thủ."));
+                    return;
+                }
+                session.Dispose();
+                _lastConnectionError = Loc.T(
+                    $"iOS FM Touch USB connected ({iosDev.DisplayName}), but no save is loaded yet (0 players).",
+                    $"Đã nối USB FM Touch iOS ({iosDev.DisplayName}) nhưng chưa nạp file save (0 cầu thủ).");
+                _statusText.Text = _lastConnectionError;
+                State.NotifyUsbDevicesChanged();
+                if (!quietIfMissing) State.NotifyToast(_lastConnectionError, isWarning: true);
+                return;
+            }
+            catch (Fm27ProfileMissingException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Fall through to Live Tools USB Hub where user can see readiness lights & copyable commands
+            }
+        }
+
+        // 4. Generic local GDB-RSP tunnel when no specific USB device was enumerated (e.g. Wi-Fi/custom tunnel)
+        if (androidDev is null && iosDev is null && diag.LocalGdbPortOpen)
+        {
+            try
+            {
+                string genericMod = string.Equals(lastTransport, "AndroidAdbForward", StringComparison.OrdinalIgnoreCase)
+                    ? "libgame_plugin.so"
+                    : "game_plugin";
+                var (session, world) = await Task.Run(() =>
+                {
+                    var next = Fm27LiveSession.ConnectUsbGdbRsp(savedHost, savedPort, moduleBase: manualBase, moduleName: genericMod, autoCalibrate: true);
+                    var snap = next.ReadWorldSnapshot();
+                    return (next, snap);
+                });
+                if (world.Players.Count > 0)
+                {
+                    State.Preferences.LastUsbHost = savedHost;
+                    State.Preferences.LastUsbPort = savedPort;
+                    State.Preferences.LastUsbTransportKind = "TcpGdbRsp";
+                    State.Preferences.Save();
+                    State.ApplyUsbLiveWorld(session, world, null, $"USB Bridge ({savedHost}:{savedPort})");
+                    State.NotifyUsbDevicesChanged();
+                    OnExternalLiveSessionConnected(world);
+                    State.NotifyToast(Loc.T(
+                        $"Connected FM Touch ({savedHost}:{savedPort}): {world.Players.Count:N0} players.",
+                        $"Đã kết nối FM Touch ({savedHost}:{savedPort}): {world.Players.Count:N0} cầu thủ."));
+                    return;
+                }
+                session.Dispose();
+                _lastConnectionError = Loc.T(
+                    $"FM Touch bridge connected ({savedHost}:{savedPort}), but no save is loaded yet (0 players).",
+                    $"Đã nối cầu FM Touch ({savedHost}:{savedPort}) nhưng chưa nạp file save (0 cầu thủ).");
+                _statusText.Text = _lastConnectionError;
+                State.NotifyUsbDevicesChanged();
+                if (!quietIfMissing) State.NotifyToast(_lastConnectionError, isWarning: true);
+                return;
+            }
+            catch (Fm27ProfileMissingException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Fall through to USB Hub
+            }
+        }
+
+        string msg = devices.Count > 0
+            ? Loc.T(
+                $"Found {devices.Count} USB device(s) — open USB Mobile Hub to finish setup and connect in 1 click.",
+                $"Đã thấy {devices.Count} thiết bị USB — mở Trung tâm USB để xem đèn kiểm tra và kết nối 1 chạm.")
+            : Loc.T(
+                "No USB device ready yet. Plug in your Android or iPhone/iPad cable and use USB Mobile Hub.",
+                "Chưa thấy thiết bị USB sẵn sàng. Hãy cắm cáp Android hoặc iPhone/iPad rồi mở Trung tâm USB.");
+        State.NotifyUsbDevicesChanged();
+        if (!quietIfMissing)
+        {
+            _lastConnectionError = msg;
+            _statusText.Text = msg;
+            if (State.World.Players.Count == 0)
+            {
+                _onboardingPausedForLiveTools = true;
+                RefreshOnboardingOverlay();
+                SelectSection(5);
+            }
+            State.NotifyToast(msg, isWarning: devices.Count == 0);
         }
     }
 
@@ -1704,10 +2500,10 @@ public sealed class MainShellWindow : Window
         }, 1));
 
         string statusLabel = isLive
-            ? Loc.T("Live RAM Attached", "Đã kết nối RAM")
+            ? (State.IsUsbLiveSession ? Loc.T("FM Touch USB Live", "FM Touch USB Live") : Loc.T("Live RAM Attached", "Đã kết nối RAM"))
             : (isDisconnected
-                ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
-                : Loc.T("Waiting for FM27", "Chờ kết nối FM27"));
+                ? (State.IsTouchMode ? Loc.T("USB Disconnected", "Mất kết nối USB") : Loc.T("FM27 Disconnected", "Mất kết nối FM27"))
+                : (State.IsTouchMode ? Loc.T("Waiting for USB", "Chờ cáp USB") : Loc.T("Waiting for FM27", "Chờ kết nối FM27")));
         IBrush statusBrush = isLive ? OriginTheme.AccentEmerald : (isDisconnected ? OriginTheme.AccentRed : OriginTheme.AccentAmber);
 
         _railFooterCard.Child = new StackPanel
@@ -1790,7 +2586,13 @@ public sealed class MainShellWindow : Window
         }
         string labelA = a is not null ? a.DisplayName : "—";
         string labelB = b is not null ? b.DisplayName : "…";
-        _compareTrayBtn.Content = Loc.T($"Compare: {labelA} vs {labelB}", $"So sánh: {labelA} vs {labelB}");
+        _compareTrayBtn.MaxWidth = 220;
+        _compareTrayBtn.Content = new TextBlock
+        {
+            Text = Loc.T($"Compare: {labelA} vs {labelB}", $"So sánh: {labelA} vs {labelB}"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         _compareTrayBtn.IsVisible = true;
     }
 
@@ -1961,9 +2763,10 @@ public sealed class MainShellWindow : Window
         string mod = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl + ";
         string reloadKey = OperatingSystem.IsMacOS() ? "⌘R / F5" : "F5 / Ctrl+R";
         string undoRedoKey = OperatingSystem.IsMacOS() ? "⌘Z / ⌘⇧Z" : "Ctrl + Z / Y";
+        string gameName = State.IsTouchMode ? "FM Touch" : "FM27";
         var shortcuts = new (string Key, string Desc)[]
         {
-            (reloadKey, Loc.T("Reload live FM27 save & rebind frozen players", "Tải lại dữ liệu FM27 mới nhất & nối lại Freeze")),
+            (reloadKey, Loc.T($"Reload live {gameName} save & rebind frozen players", $"Tải lại dữ liệu {gameName} mới nhất & nối lại Freeze")),
             ($"{mod}K", Loc.T("Open unified Players & Clubs Command Palette", "Mở Command Palette tìm nhanh Cầu thủ & CLB")),
             ($"{mod}D", Loc.T("Compare Pinned A vs B from anywhere", "Mở so sánh 1v1 giữa 2 cầu thủ đã ghim (A vs B)")),
             ($"{mod}S", Loc.T("Commit all pending edits to memory / game", "Ghi toàn bộ thay đổi đang chờ vào game")),
@@ -1985,7 +2788,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.10.5", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.11.0", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -2002,7 +2805,8 @@ public sealed class MainShellWindow : Window
             },
         }, OriginTheme.AccentCyan);
 
-        var openGuideBtn = new Button { Content = Loc.T("Open Interactive Guide (10 Screens)", "Mở Hướng dẫn 10 Màn hình"), Classes = { "ghost" }, Height = 30 };
+        int screenCount = OnboardingDialog.ScreenGuides.Count;
+        var openGuideBtn = new Button { Content = Loc.T($"Open Interactive Guide ({screenCount} Screens)", $"Mở Hướng dẫn {screenCount} Màn hình"), Classes = { "ghost" }, Height = 30 };
         var closeBtn = new Button { Content = Loc.T("Close", "Đóng"), Classes = { "accent" }, Height = 30 };
         var footerActions = new StackPanel
         {
@@ -2033,7 +2837,7 @@ public sealed class MainShellWindow : Window
         openGuideBtn.Click += async (_, _) =>
         {
             dlg.Close();
-            await OpenOnboardingAsync(2);
+            await RunSafeAsync(() => OpenOnboardingAsync(2));
         };
         closeBtn.Click += (_, _) => dlg.Close();
         dlg.KeyDown += (_, ke) => { if (ke.Key == Key.Escape) { dlg.Close(); ke.Handled = true; } };
@@ -2048,6 +2852,7 @@ public sealed class MainShellWindow : Window
 
     void ShowToast(string message, bool isWarning)
     {
+        if (_isClosed) return;
         var accent = isWarning ? OriginTheme.AccentAmber : OriginTheme.AccentEmerald;
         _toastBanner.Background = OriginTheme.CardElevatedBg;
         _toastBanner.BorderBrush = accent;
@@ -2063,10 +2868,10 @@ public sealed class MainShellWindow : Window
         string source = State.World.IsLiveProcess
             ? State.World.SourceLabel
             : State.IsDisconnectedLiveWorld
-                ? Loc.T("FM27 Disconnected (Read-Only)", "Mất kết nối FM27 (Chỉ đọc)")
+                ? (State.IsTouchMode ? Loc.T("FM Touch USB Disconnected (Read-Only)", "Mất kết nối USB FM Touch (Chỉ đọc)") : Loc.T("FM27 Disconnected (Read-Only)", "Mất kết nối FM27 (Chỉ đọc)"))
                 : State.IsSandboxMode
-                    ? Loc.T("Sandbox Demo (Not written to FM27)", "Chế độ Dùng thử Sandbox (Không ghi vào FM27)")
-                    : Loc.T("Waiting for Live FM27", "Chờ kết nối FM27");
+                    ? (State.IsTouchMode ? Loc.T("Sandbox Demo (Not written to FM Touch)", "Chế độ Dùng thử Sandbox (Không ghi vào FM Touch)") : Loc.T("Sandbox Demo (Not written to FM27)", "Chế độ Dùng thử Sandbox (Không ghi vào FM27)"))
+                    : (State.IsTouchMode ? Loc.T("Waiting for FM Touch USB (iOS / Android)", "Chờ kết nối USB FM Touch (iOS / Android)") : Loc.T("Waiting for Live FM27", "Chờ kết nối FM27"));
         _statusText.Text = $"{source} · {State.World.GameDate:dd-MM-yyyy} · {State.World.Players.Count:N0} {Loc.T("players", "cầu thủ")} · {State.World.Clubs.Count:N0} {Loc.T("clubs", "CLB")}";
         bool hasData = State.World.Players.Count > 0;
         int pending = State.Ledger.PendingCount;
@@ -2077,10 +2882,13 @@ public sealed class MainShellWindow : Window
         _dirtyBadgeBtn.IsEnabled = pending > 0 || _diffOverlay.IsVisible;
         if (pending == 0) _diffOverlay.IsVisible = false;
         else if (_diffOverlay.IsVisible) RefreshDiffInspector();
+        if (_topDivider is not null)
+            _topDivider.IsVisible = hasData;
         if (_undoBtn is not null)
         {
             int steps = State.Ledger.UndoStepCount;
-            bool canUndo = hasData && State.Ledger.CanUndo;
+            bool canUndo = hasData && State.Ledger.CanUndo && !State.IsLedgerBusy;
+            _undoBtn.IsVisible = hasData;
             _undoBtn.IsEnabled = canUndo;
             _undoBtn.Opacity = canUndo ? 1.0 : 0.38;
             _undoBtn.Content = steps > 0 ? Loc.T($"Undo ({steps})", $"Hoàn tác ({steps})") : Loc.T("Undo", "Hoàn tác");
@@ -2091,7 +2899,8 @@ public sealed class MainShellWindow : Window
         }
         if (_redoBtn is not null)
         {
-            bool canRedo = hasData && State.Ledger.CanRedo;
+            bool canRedo = hasData && State.Ledger.CanRedo && !State.IsLedgerBusy;
+            _redoBtn.IsVisible = hasData;
             _redoBtn.IsEnabled = canRedo;
             _redoBtn.Opacity = canRedo ? 1.0 : 0.38;
             _redoBtn.Content = Loc.T("Redo", "Làm lại");
@@ -2102,14 +2911,19 @@ public sealed class MainShellWindow : Window
         }
         if (_saveBtn is not null)
         {
-            bool canSave = hasData && !State.IsDisconnectedLiveWorld;
+            bool canSave = hasData && !State.IsDisconnectedLiveWorld && !State.IsLedgerBusy;
+            _saveBtn.IsVisible = hasData;
             _saveBtn.IsEnabled = canSave;
             _saveBtn.Opacity = canSave ? 1.0 : 0.45;
-            _saveBtn.Content = State.IsDisconnectedLiveWorld
-                ? Loc.T("FM27 Disconnected", "Mất kết nối FM27")
-                : State.IsSandboxMode
-                    ? (pending > 0 ? Loc.T($"Save Demo ({pending})", $"Lưu nháp Sandbox ({pending})") : Loc.T("Save Demo", "Lưu nháp Sandbox"))
-                    : (pending > 0 ? Loc.T($"Save to FM27 ({pending})", $"Lưu vào FM27 ({pending})") : Loc.T("Save to FM27", "Lưu vào FM27"));
+            _saveBtn.Content = State.IsLedgerBusy
+                ? Loc.T("Saving…", "Đang lưu…")
+                : State.IsDisconnectedLiveWorld
+                    ? (State.IsTouchMode ? Loc.T("USB Disconnected", "Mất kết nối USB") : Loc.T("FM27 Disconnected", "Mất kết nối FM27"))
+                    : State.IsSandboxMode
+                        ? (pending > 0 ? Loc.T($"Save Demo ({pending})", $"Lưu nháp Sandbox ({pending})") : Loc.T("Save Demo", "Lưu nháp Sandbox"))
+                        : State.IsTouchMode
+                            ? (pending > 0 ? Loc.T($"Save to FM Touch ({pending})", $"Lưu vào FM Touch ({pending})") : Loc.T("Save to FM Touch", "Lưu vào FM Touch"))
+                            : (pending > 0 ? Loc.T($"Save to FM27 ({pending})", $"Lưu vào FM27 ({pending})") : Loc.T("Save to FM27", "Lưu vào FM27"));
         }
         int freezePlayers = State.Freezes.Entries.Select(e => e.PlayerId).Distinct().Count();
         _freezeBadgeBtn.IsVisible = freezePlayers > 0;

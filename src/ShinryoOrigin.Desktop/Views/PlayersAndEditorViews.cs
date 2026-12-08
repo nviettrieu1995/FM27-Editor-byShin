@@ -160,9 +160,15 @@ public sealed class PlayersBrowserView : UserControl
             if (_state.IsDisconnectedLiveWorld)
             {
                 string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+                string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
                 _state.NotifyToast(Loc.T(
-                    $"FM27 disconnected — press {reloadKey} to reconnect before editing players.",
-                    $"Mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa cầu thủ."), isWarning: true);
+                    $"{gameName} disconnected — press {reloadKey} to reconnect before editing players.",
+                    $"Mất kết nối {gameName} — hãy bấm {reloadKey} để kết nối lại trước khi sửa cầu thủ."), isWarning: true);
+                return;
+            }
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before editing.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chỉnh sửa."), isWarning: true);
                 return;
             }
             if (_massActionBox.SelectedItem is not MassEditActionKind action) return;
@@ -199,7 +205,11 @@ public sealed class PlayersBrowserView : UserControl
         exportCsvBtn.Click += async (_, _) => await ExportCsvAsync();
 
         var comparePairBtn = new Button { Content = Loc.T("Compare 2 Selected", "So sánh 2 cầu thủ"), Height = 30 };
-        comparePairBtn.Click += async (_, _) => await CompareSelectedPairAsync();
+        comparePairBtn.Click += async (_, _) =>
+        {
+            try { await CompareSelectedPairAsync(); }
+            catch (Exception ex) { _state.NotifyToast(Loc.T($"Compare error: {ex.Message}", $"Lỗi so sánh: {ex.Message}"), isWarning: true); }
+        };
 
         var barRow1 = new Grid
         {
@@ -519,18 +529,27 @@ public sealed class PlayerProfileEditorView : UserControl
 
         bool GuardDisconnectedLive()
         {
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before editing.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chỉnh sửa."), isWarning: true);
+                return true;
+            }
             if (!_state.IsDisconnectedLiveWorld) return false;
             string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
             _state.NotifyToast(Loc.T(
-                $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
-                $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
+                $"{gameName} disconnected — press {reloadKey} to reconnect before editing.",
+                $"Đã mất kết nối {gameName} — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
             return true;
         }
 
-        void WarnLiveWriteFailed() =>
+        void WarnLiveWriteFailed()
+        {
+            string gameName = _state.IsTouchMode ? "FM Touch" : "FM27";
             _state.NotifyToast(Loc.T(
-                "This field cannot be written to FM27 RAM (missing offset or pointer).",
-                "Mục này chưa ghi được vào RAM FM27 (thiếu offset hoặc con trỏ)."), isWarning: true);
+                $"This field cannot be written to {gameName} RAM (missing offset or pointer).",
+                $"Mục này chưa ghi được vào RAM {gameName} (thiếu offset hoặc con trỏ)."), isWarning: true);
+        }
 
         var healBtn = new Button { Content = Loc.T("Heal + 100% Condition", "Hồi phục 100% thể lực"), Height = 30, Classes = { "accent" } };
         healBtn.Click += (_, _) =>
@@ -598,9 +617,9 @@ public sealed class PlayerProfileEditorView : UserControl
         };
 
         var freezeBtn = new Button { Content = Loc.T("Freeze 100% Fit", "Đóng băng 100%"), Height = 30 };
-        freezeBtn.Click += (_, _) =>
+        freezeBtn.Click += async (_, _) =>
         {
-            if (GuardDisconnectedLive()) return;
+            if (GuardDisconnectedLive() || _state.IsLedgerBusy) return;
             var abi = _state.LiveSession?.Abi;
             bool canCondRam = _state.World.IsLiveProcess && _player.Address >= 0x10000 && abi is not null && abi.PlayerCondition > 0;
             if (!canCondRam && !_state.CanEditSandbox)
@@ -636,16 +655,32 @@ public sealed class PlayerProfileEditorView : UserControl
                 if (abi.PlayerJadedness > 0)
                     _state.Freezes.AddOrReplace(new FreezeEntry(_player.Id, _player.DisplayName, _player.Address + abi.PlayerJadedness, TransactionLedger.Int16Bytes(0), "0 Jadedness", "Jadedness", true, guard));
             }
-            if (_state.LiveSession is { } sess)
+            try
             {
-                _state.Ledger.CommitBatch(sess.Memory, freezeBatchId);
-                _state.Freezes.Enforce(sess.Memory);
+                int committed = _state.LiveSession is not null
+                    ? await _state.CommitBatchAndEnforceAsync(freezeBatchId)
+                    : (_state.CanEditSandbox ? _state.Ledger.CommitBatch(null, freezeBatchId) : 0);
+                if (!this.IsAttachedToVisualTree() || _state.IsDisconnectedLiveWorld || !_state.World.Players.Any(p => ReferenceEquals(p, _player)))
+                    return;
+                if (committed > 0 || _state.CanEditSandbox)
+                {
+                    _state.SetAutoFreeze(true);
+                    _state.NotifyFreezeChanged();
+                    _state.NotifyLedgerMutated();
+                    _state.NotifyToast(Loc.T($"{_player.DisplayName} frozen at 100% fitness (Auto-Freeze ON).", $"Đã đóng băng {_player.DisplayName} ở 100% thể lực (Auto-Freeze BẬT)."));
+                    BuildUi();
+                }
+                else
+                {
+                    _state.NotifyFreezeChanged();
+                    _state.NotifyLedgerMutated();
+                    _state.NotifyToast(Loc.T($"Could not write freeze to live RAM for {_player.DisplayName}.", $"Không thể ghi đóng băng xuống RAM cho {_player.DisplayName}."), isWarning: true);
+                }
             }
-            _state.SetAutoFreeze(true);
-            _state.NotifyFreezeChanged();
-            _state.NotifyLedgerMutated();
-            _state.NotifyToast(Loc.T($"{_player.DisplayName} frozen at 100% fitness (Auto-Freeze ON).", $"Đã đóng băng {_player.DisplayName} ở 100% thể lực (Auto-Freeze BẬT)."));
-            BuildUi();
+            catch (Exception ex)
+            {
+                _state.NotifyToast(Loc.T($"Freeze error: {ex.Message}", $"Lỗi đóng băng: {ex.Message}"), isWarning: true);
+            }
         };
 
         var topRoles = RoleEvaluator.TopRoles(_player, 5);
@@ -960,6 +995,11 @@ public sealed class PlayerProfileEditorView : UserControl
                 () => ComputePendingAttrDelta(captured),
                 () =>
                 {
+                    if (_state.IsLedgerBusy)
+                    {
+                        _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before reverting.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi khôi phục."), isWarning: true);
+                        return;
+                    }
                     var patches = GetPendingPatchesForAttr(captured);
                     for (int pi = patches.Count - 1; pi >= 0; pi--)
                         _state.Ledger.DiscardPending(patches[pi]);
@@ -2529,6 +2569,11 @@ public sealed class PlayerProfileEditorView : UserControl
             var revertItem = new MenuItem { Header = Loc.T("Revert Field", "Khôi phục ô này") };
             revertItem.Click += (_, _) =>
             {
+                if (_state.IsLedgerBusy)
+                {
+                    _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before reverting.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi khôi phục."), isWarning: true);
+                    return;
+                }
                 var patches = GetPendingPatchesForAttr(footAttr);
                 for (int pi = patches.Count - 1; pi >= 0; pi--)
                     _state.Ledger.DiscardPending(patches[pi]);
@@ -2762,6 +2807,11 @@ public sealed class PlayerProfileEditorView : UserControl
                 () => ComputePendingPersonalityDelta(capturedPt),
                 () =>
                 {
+                    if (_state.IsLedgerBusy)
+                    {
+                        _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before reverting.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi khôi phục."), isWarning: true);
+                        return;
+                    }
                     var patches = GetPendingPatchesForPersonality(capturedPt);
                     for (int pi = patches.Count - 1; pi >= 0; pi--)
                         _state.Ledger.DiscardPending(patches[pi]);
@@ -4354,9 +4404,15 @@ public sealed class PlayerProfileEditorView : UserControl
         cancelBtn.Click += (_, _) => dlg.Close();
         applyBtn.Click += (_, _) =>
         {
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before editing.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chỉnh sửa."), isWarning: true);
+                return;
+            }
             if (_state.IsDisconnectedLiveWorld)
             {
-                _state.NotifyToast(Loc.T("FM27 disconnected — reconnect before editing.", "Đã mất kết nối FM27 — kết nối lại trước khi sửa."), isWarning: true);
+                string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
+                _state.NotifyToast(Loc.T($"{gameName} disconnected — reconnect before editing.", $"Đã mất kết nối {gameName} — kết nối lại trước khi sửa."), isWarning: true);
                 return;
             }
             if (list.SelectedItem is not PlayerEntity src) return;

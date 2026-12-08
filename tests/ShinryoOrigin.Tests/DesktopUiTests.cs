@@ -2580,6 +2580,144 @@ public class DesktopUiTests
         }
     }
 
+    [Fact]
+    public void FmTouchEditionSwitchPersistsAndRendersUsbHubCleanly()
+    {
+        // 1. UserPreferences JSON persistence round-trip for FM Touch mode & USB settings
+        var origPrefs = UserPreferences.Load();
+        try
+        {
+            origPrefs.Edition = FmEditionMode.Touch;
+            origPrefs.LastUsbHost = "127.0.0.1";
+            origPrefs.LastUsbPort = 23456;
+            origPrefs.LastUsbDeviceSerial = "TEST-USB-SERIAL-01";
+            origPrefs.Save();
+
+            var reloaded = UserPreferences.Load();
+            Assert.Equal(FmEditionMode.Touch, reloaded.Edition);
+            Assert.Equal("127.0.0.1", reloaded.LastUsbHost);
+            Assert.Equal(23456, reloaded.LastUsbPort);
+            Assert.Equal("TEST-USB-SERIAL-01", reloaded.LastUsbDeviceSerial);
+
+            // 2. OnboardingDialog ScreenGuides includes Screen 11 (FM Touch USB)
+            Assert.True(OnboardingDialog.ScreenGuides.Count >= 11);
+            Assert.Contains(OnboardingDialog.ScreenGuides, g => g.ShortEn.Contains("FM Touch", StringComparison.OrdinalIgnoreCase));
+
+            // 3. Headless Avalonia shell switch Desktop <-> FM Touch & LiveTools USB Hub rendering
+            HeadlessDispatcher.Run(() =>
+            {
+                var state = new WorkspaceState(WorkspaceState.CreateEmptyLiveReadyWorld());
+                state.SetEditionMode(FmEditionMode.Desktop, savePreference: false);
+                var shell = new MainShellWindow(state, suppressAutoOnboarding: true, autoConnectLive: false);
+                shell.Width = 1400;
+                shell.Height = 860;
+                shell.Show();
+                ForceLayout(shell);
+
+                var bottomSwitch = shell.GetVisualDescendants().OfType<Button>().First(b => b.Name == "EditionSwitchBtn");
+                var topSwitch = shell.GetVisualDescendants().OfType<Button>().First(b => b.Name == "TopEditionSwitchBtn");
+                Assert.Equal(FmEditionMode.Desktop, state.EditionMode);
+                Assert.Contains("DESKTOP", topSwitch.Content?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+
+                // Toggle to FM Touch mode via bottom status bar switch (like Dark/Light mode)
+                bottomSwitch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(FmEditionMode.Touch, state.EditionMode);
+                Assert.Contains("FM TOUCH", topSwitch.Content?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+
+                // Open Live Tools (section 5) and verify FM-Touch USB Live Hub v2 smart CTA, tabbed guide, and collapsible Advanced panel
+                shell.SelectSection(5);
+                ForceLayout(shell);
+                var liveTools = shell.GetVisualDescendants().OfType<LiveToolsView>().First();
+                var btns = liveTools.GetVisualDescendants().OfType<Button>().ToArray();
+                Assert.Contains(btns, b => b.Name == "UsbSmartConnectBtn" && b.IsVisible);
+                Assert.Contains(btns, b => b.Name == "UsbScanBtn" && b.IsVisible);
+                Assert.Contains(btns, b => b.Name == "UsbGuideAndroidTabBtn" && b.IsVisible);
+                Assert.Contains(btns, b => b.Name == "UsbGuideIosTabBtn" && b.IsVisible);
+                var advToggle = btns.First(b => b.Name == "UsbAdvancedToggleBtn" && b.IsVisible);
+
+                // Expanding Advanced reveals explicit low-level USB buttons for power users
+                advToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                var btnsAfterAdv = liveTools.GetVisualDescendants().OfType<Button>().ToArray();
+                Assert.Contains(btnsAfterAdv, b => b.Name == "UsbConnectAndroidRootBtn" && b.IsVisible);
+                Assert.Contains(btnsAfterAdv, b => b.Name == "UsbConnectAndroidFwdBtn" && b.IsVisible);
+                Assert.Contains(btnsAfterAdv, b => b.Name == "UsbConnectIosBtn" && b.IsVisible);
+                Assert.Contains(btnsAfterAdv, b => b.Name == "UsbConnectTcpBtn" && b.IsVisible);
+
+                // Verify Smart CTA adapts cleanly when an Android Root + PID device is applied
+                var readyAndroid = new UsbMobileDevice("SER-1", "Pixel 9 Pro", UsbDevicePlatform.Android, "Android 15", "device", true, true, "com.sega.score.touch", 9001, "USB Root + FM Touch Ready");
+                liveTools.ApplyDiscoveredUsbDevices([readyAndroid], new UsbEnvironmentDiagnostics(true, "adb", false, false, 12345, [readyAndroid]));
+                ForceLayout(shell);
+                var smartBtn = liveTools.GetVisualDescendants().OfType<Button>().First(b => b.Name == "UsbSmartConnectBtn");
+                Assert.Contains("Pixel 9 Pro", smartBtn.Content?.ToString() ?? "");
+
+                // Verify constructing LiveToolsView while CachedUsbDevices is populated does NOT fire UsbDevicesChanged mid-rebuild
+                int spuriousUsbEvents = 0;
+                Action countUsbEvent = () => spuriousUsbEvents++;
+                state.UsbDevicesChanged += countUsbEvent;
+                try
+                {
+                    var rebuiltLiveTools = new LiveToolsView(state, () => { });
+                    rebuiltLiveTools.Detach();
+                    Assert.Equal(0, spuriousUsbEvents);
+                }
+                finally
+                {
+                    state.UsbDevicesChanged -= countUsbEvent;
+                }
+
+                // Verify external Waiting-View poll updating State.CachedUsbDevices immediately syncs into LiveToolsView
+                var iosReady = new UsbMobileDevice("IOS-UDID-9", "iPad Pro M4", UsbDevicePlatform.Ios, "iOS/iPadOS", "usb", true, true, null, null, "iOS USB", UsbmuxDeviceId: 9);
+                state.LastUsbDiagnostics = new UsbEnvironmentDiagnostics(false, null, true, true, 12345, [iosReady]);
+                state.CachedUsbDevices = [iosReady];
+                state.NotifyUsbDevicesChanged();
+                ForceLayout(shell);
+                var smartBtnAfterExternalPoll = liveTools.GetVisualDescendants().OfType<Button>().First(b => b.Name == "UsbSmartConnectBtn");
+                Assert.Contains("iPad Pro M4", smartBtnAfterExternalPoll.Content?.ToString() ?? "");
+
+                // Toggle back to Desktop via top badge pill and verify Desktop card returns
+                topSwitch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(FmEditionMode.Desktop, state.EditionMode);
+
+                // Verify disconnected Touch USB session resets cleanly when switching Touch -> Desktop
+                using var synthChan = new SyntheticMemoryChannel(0x1_0400_0000UL, 0x2000, 0x1234u, "game_plugin");
+                using var pagedChan = new PagedMemoryChannel(synthChan);
+                var dummyCatalog = Fm27BuildCatalog.LoadDefault();
+                var dummyBuild = dummyCatalog.LatestSteamOrDefault() ?? new Fm27BuildProfile("TouchTest", "USB", "game_plugin", 0x1234u, 0x2000u, 0, 0, 0, 0, 0, [], 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                var dummySession = new Fm27LiveSession(pagedChan, dummyCatalog, dummyBuild);
+                var touchWorld = SandboxWorldGenerator.Create();
+                touchWorld.IsLiveProcess = true;
+                Assert.True(state.ApplyUsbLiveWorld(dummySession, touchWorld, null, "iOS USB Test"));
+                Assert.Equal(FmEditionMode.Touch, state.EditionMode);
+                Assert.True(state.IsTouchSessionWorld);
+                Assert.Equal("iOS USB Test", state.ActiveUsbTransport);
+
+                // Simulate cable disconnect -> LiveSession becomes null, IsDisconnectedLiveWorld = true
+                state.DetachDeadLiveSession();
+                Assert.True(state.IsDisconnectedLiveWorld);
+                Assert.True(state.IsSessionMismatchedFor(FmEditionMode.Desktop));
+
+                // Switching back to Desktop MUST clear the disconnected Touch world
+                state.SetEditionMode(FmEditionMode.Desktop, savePreference: false);
+                Assert.False(state.IsDisconnectedLiveWorld);
+                Assert.False(state.IsTouchSessionWorld);
+                Assert.Empty(state.World.Players);
+
+                shell.Close();
+                HeadlessDispatcher.Pump();
+            });
+        }
+        finally
+        {
+            origPrefs.Edition = FmEditionMode.Desktop;
+            origPrefs.LastUsbPort = 12345;
+            origPrefs.LastUsbDeviceSerial = "";
+            origPrefs.Save();
+        }
+    }
+
     static void SavePng(Window win, string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

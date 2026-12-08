@@ -59,12 +59,18 @@ public static class OriginPaths
 
 public enum UiLanguage { Vietnamese, English }
 public enum UiThemeMode { Dark, Light }
+public enum FmEditionMode { Desktop, Touch }
 
 public sealed class UserPreferences
 {
     static readonly object PrefsGate = new();
     public UiLanguage Language { get; set; } = UiLanguage.Vietnamese;
     public UiThemeMode Theme { get; set; } = UiThemeMode.Dark;
+    public FmEditionMode Edition { get; set; } = FmEditionMode.Desktop;
+    public string LastUsbHost { get; set; } = "127.0.0.1";
+    public int LastUsbPort { get; set; } = 12345;
+    public string LastUsbDeviceSerial { get; set; } = "";
+    public string LastUsbTransportKind { get; set; } = "";
     public string CurrencyCode { get; set; } = "EUR";
     public string DatePattern { get; set; } = "dd-MM-yyyy";
     public string GraphicsDirectory { get; set; } = "";
@@ -83,13 +89,25 @@ public sealed class UserPreferences
                 if (!System.IO.File.Exists(path)) return prefs;
                 var obj = JsonNode.Parse(System.IO.File.ReadAllText(path))?.AsObject();
                 if (obj is null) return prefs;
-                if (Enum.TryParse<UiLanguage>(obj["language"]?.GetValue<string>(), out var lang)) prefs.Language = lang;
-                if (Enum.TryParse<UiThemeMode>(obj["theme"]?.GetValue<string>(), out var theme)) prefs.Theme = theme;
-                if (obj["currency"]?.GetValue<string>() is { Length: > 0 } cur) prefs.CurrencyCode = cur;
-                if (obj["datePattern"]?.GetValue<string>() is { Length: > 0 } dp) prefs.DatePattern = dp;
-                if (obj["graphicsDirectory"]?.GetValue<string>() is { } gd) prefs.GraphicsDirectory = gd;
-                if (obj["onboardingCompleted"] is { } ob) prefs.OnboardingCompleted = ob.GetValue<bool>();
-                if (obj["languageChosen"] is { } lc) prefs.LanguageChosen = lc.GetValue<bool>();
+                static string? ReadStr(JsonObject o, string key) =>
+                    o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+                static int? ReadInt(JsonObject o, string key) =>
+                    o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+                static bool? ReadBool(JsonObject o, string key) =>
+                    o[key] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
+
+                if (Enum.TryParse<UiLanguage>(ReadStr(obj, "language"), out var lang)) prefs.Language = lang;
+                if (Enum.TryParse<UiThemeMode>(ReadStr(obj, "theme"), out var theme)) prefs.Theme = theme;
+                if (Enum.TryParse<FmEditionMode>(ReadStr(obj, "edition"), out var ed)) prefs.Edition = ed;
+                if (ReadStr(obj, "lastUsbHost") is { Length: > 0 } uh) prefs.LastUsbHost = uh;
+                if (ReadInt(obj, "lastUsbPort") is { } parsedPort && parsedPort is >= 1 and <= 65535) prefs.LastUsbPort = parsedPort;
+                if (ReadStr(obj, "lastUsbDeviceSerial") is { } us) prefs.LastUsbDeviceSerial = us;
+                if (ReadStr(obj, "lastUsbTransportKind") is { } ut) prefs.LastUsbTransportKind = ut;
+                if (ReadStr(obj, "currency") is { Length: > 0 } cur) prefs.CurrencyCode = cur;
+                if (ReadStr(obj, "datePattern") is { Length: > 0 } dp) prefs.DatePattern = dp;
+                if (ReadStr(obj, "graphicsDirectory") is { } gd) prefs.GraphicsDirectory = gd;
+                if (ReadBool(obj, "onboardingCompleted") is { } ob) prefs.OnboardingCompleted = ob;
+                if (ReadBool(obj, "languageChosen") is { } lc) prefs.LanguageChosen = lc;
             }
             catch { OriginPaths.BackupCorruptFile(path); }
         }
@@ -108,6 +126,11 @@ public sealed class UserPreferences
                 {
                     ["language"] = Language.ToString(),
                     ["theme"] = Theme.ToString(),
+                    ["edition"] = Edition.ToString(),
+                    ["lastUsbHost"] = LastUsbHost,
+                    ["lastUsbPort"] = LastUsbPort,
+                    ["lastUsbDeviceSerial"] = LastUsbDeviceSerial,
+                    ["lastUsbTransportKind"] = LastUsbTransportKind,
                     ["currency"] = CurrencyCode,
                     ["datePattern"] = DatePattern,
                     ["graphicsDirectory"] = GraphicsDirectory,

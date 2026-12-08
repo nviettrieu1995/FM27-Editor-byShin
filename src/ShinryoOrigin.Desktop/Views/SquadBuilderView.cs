@@ -186,7 +186,7 @@ public sealed class SquadBuilderView : UserControl
         var loadFmfBtn = new Button { Content = Loc.T("Load .fmf tactic…", "Nạp file .fmf…"), Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
         loadFmfBtn.Click += async (_, _) => await LoadFmfAsync();
 
-        _syncLiveXiBtn = new Button { Content = Loc.T("Sync FM27 XI", "Khớp đội hình FM27"), Height = 30, IsVisible = false };
+        _syncLiveXiBtn = new Button { Content = Loc.T(_state.IsTouchMode ? "Sync Touch XI" : "Sync FM27 XI", _state.IsTouchMode ? "Khớp đội hình Touch" : "Khớp đội hình FM27"), Height = 30, IsVisible = false };
         _syncLiveXiBtn.Click += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(_state.World.UserActiveFormation)
@@ -196,9 +196,10 @@ public sealed class SquadBuilderView : UserControl
                 _state.CustomSlotRoles.Clear();
             }
             int synced = _state.ApplyLiveInGameLineup();
+            string gameName = _state.IsTouchMode ? "FM Touch" : "FM27";
             _state.NotifyToast(synced > 0
-                ? Loc.T($"Synced exact {synced}/11 starters currently selected in FM27.", $"Đã đồng bộ đúng {synced}/11 cầu thủ đang đá trong FM27.")
-                : Loc.T("Could not read live Starting XI from FM27.", "Chưa đọc được đội hình đang chọn từ FM27."),
+                ? Loc.T($"Synced exact {synced}/11 starters currently selected in {gameName}.", $"Đã đồng bộ đúng {synced}/11 cầu thủ đang đá trong {gameName}.")
+                : Loc.T($"Could not read live Starting XI from {gameName}.", $"Chưa đọc được đội hình đang chọn từ {gameName}."),
                 isWarning: synced == 0);
         };
 
@@ -684,12 +685,14 @@ public sealed class SquadBuilderView : UserControl
             else
                 _autoXiBtn.Classes.Add("accent");
 
+            string squadGameName = _state.IsTouchMode ? "FM Touch" : "FM27";
+            _syncLiveXiBtn.Content = Loc.T(_state.IsTouchMode ? "Sync Touch XI" : "Sync FM27 XI", _state.IsTouchMode ? "Khớp đội hình Touch" : "Khớp đội hình FM27");
             if (_state.IsUsingLiveInGameLineup && hasLiveLineup)
             {
                 _pinCountHint.Foreground = OriginTheme.AccentEmerald;
                 _pinCountHint.Text = Loc.T(
-                    $"⚡ Live FM27 XI synced ({_state.World.UserActiveTacticName ?? _state.SelectedFormationName})",
-                    $"⚡ Đang khớp XI thật trong FM27 ({_state.World.UserActiveTacticName ?? _state.SelectedFormationName})");
+                    $"⚡ Live {squadGameName} XI synced ({_state.World.UserActiveTacticName ?? _state.SelectedFormationName})",
+                    $"⚡ Đang khớp XI thật trong {squadGameName} ({_state.World.UserActiveTacticName ?? _state.SelectedFormationName})");
             }
             else
             {

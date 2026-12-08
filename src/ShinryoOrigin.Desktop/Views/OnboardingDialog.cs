@@ -273,6 +273,28 @@ public sealed class OnboardingDialog : Window
             ],
             "Matchday Ready Top 18 (100% fitness + sharpness + morale) lives in Live Tools. Never reload an older save after clicking Save to FM27 — switch screen in FM27 and Ctrl+S inside FM27!",
             "Nút Sẵn sàng Top 18 (hồi 100% thể lực/tinh thần/cảm giác) nằm ở Công cụ Live. Nhớ: sau khi Lưu vào FM27 KHÔNG được load save cũ — chỉ cần chuyển màn hình trong FM27 rồi nhấn Ctrl+S!"),
+        new(
+            "11. FM Touch (USB)",
+            "11. FM Touch (USB)",
+            "Desktop ↔ FM Touch Mode Switch & Live USB Editing (iOS & Android)",
+            "Chuyển chế độ Desktop ↔ FM Touch & Chỉnh Live qua cáp USB (iOS & Android)",
+            "Switch between PC/Mac Desktop and FM Touch Mobile just like Dark/Light mode, then edit over USB.",
+            "Bật/tắt giữa bản Desktop (PC/Mac) và FM Touch (Mobile) giống như đổi Dark/Light mode, cắm cáp USB chỉnh live trực tiếp.",
+            5,
+            [
+                "Use the Desktop ↔ FM Touch switch right next to the Dark/Light button in the bottom status bar, in the top brand bar, or on the launch screen.",
+                "Android USB: Enable USB Debugging, plug in your cable, open FM Touch and load a save. In Live Tools → USB Mobile Hub, click Scan USB Devices and connect via Android USB (Root) or ADB Forward + GDB-RSP.",
+                "iOS / iPadOS USB: Plug in your Lightning/USB-C cable and tap Trust This Computer (ensure Apple Devices / usbmuxd is running on Windows). Start an authorized debugserver / pymobiledevice3 GDB-RSP session and click Connect iOS USB (usbmuxd) or Connect TCP / GDB-RSP.",
+                "All players, clubs, traits, tactics, Wonderkid Forge, and safe Diff/Undo/Save workflows work identically in FM Touch mode via ELF64 (Android) & Mach-O (iOS) auto-calibration.",
+            ],
+            [
+                "Dùng công tắc Desktop ↔ FM Touch ngay cạnh nút Tối/Sáng ở thanh đáy, trên thanh tiêu đề hoặc ngay màn hình mở đầu.",
+                "Android qua USB: Bật Gỡ lỗi USB (USB Debugging), cắm cáp, mở FM Touch và vào sẵn file save. Tại Công cụ Live → Trung tâm USB, bấm Quét thiết bị USB rồi chọn Kết nối Android USB (Root) hoặc ADB Forward + GDB-RSP.",
+                "iOS / iPadOS qua USB: Cắm cáp Lightning/USB-C và bấm Tin cậy máy tính (trên Windows cần cài Apple Devices / iTunes để usbmuxd chạy). Mở phiên debugserver / pymobiledevice3 hợp lệ rồi bấm Kết nối iOS USB (usbmuxd) hoặc Kết nối Tunnel TCP / GDB-RSP.",
+                "Toàn bộ chức năng sửa cầu thủ, CLB, Traits, chiến thuật, tạo Wonderkid và kiểm soát Diff/Undo/Lưu an toàn đều dùng chung đồng nhất trên FM Touch nhờ bộ tự nhận diện ELF64 (Android) & Mach-O (iOS).",
+            ],
+            "Switching between Desktop and FM Touch warns you first if you have unsaved edits so nothing is ever lost accidentally.",
+            "Khi chuyển giữa Desktop và FM Touch mà còn thay đổi chưa lưu, ứng dụng sẽ cảnh báo xác nhận trước để không bao giờ mất dữ liệu."),
     ];
 
     public OnboardingDialog(WorkspaceState state, Action<int> onJumpSection, int initialStep = 0, Action? onLanguageChanged = null)
@@ -393,7 +415,7 @@ public sealed class OnboardingDialog : Window
         _dontShowCheck.Content = Loc.T("Enter workspace automatically next time", "Lần sau tự vào thẳng bảng làm việc");
         _step1TabBtn.Content = Loc.T("1. Connect & Graphics", "1. Kết nối & Ảnh FM27");
         _step2TabBtn.Content = Loc.T("2. Workspace Tools", "2. Các công cụ chính");
-        _step3TabBtn.Content = Loc.T("3. Screen Guide (10)", "3. Từng màn hình (10)");
+        _step3TabBtn.Content = Loc.T($"3. Screen Guide ({ScreenGuides.Count})", $"3. Từng màn hình ({ScreenGuides.Count})");
         _backBtn.Content = Loc.T("← Back", "← Quay lại");
         _finishBtn.Content = Loc.T("Done", "Đóng");
     }
@@ -414,7 +436,7 @@ public sealed class OnboardingDialog : Window
         _nextBtn.IsVisible = _currentStep < 2;
         _nextBtn.Content = _currentStep == 0
             ? Loc.T("Next: Tools →", "Tiếp: Xem công cụ →")
-            : Loc.T("Next: 10 Screen Guides →", "Tiếp: Hướng dẫn 10 màn hình →");
+            : Loc.T($"Next: {ScreenGuides.Count} Screen Guides →", $"Tiếp: Hướng dẫn {ScreenGuides.Count} màn hình →");
 
         _finishBtn.Classes.Clear();
         _finishBtn.Classes.Add(_currentStep == 2 ? "accent" : "ghost");
@@ -441,13 +463,55 @@ public sealed class OnboardingDialog : Window
         bool connected = _state.World.Players.Count > 0;
         bool hasGfx = MediaAssetResolver.IndexedFaceCount > 0 || MediaAssetResolver.IndexedLogoCount > 0 || MediaAssetResolver.SearchRoots().Count > 0;
 
-        var step1Btn = new Button { Content = Loc.T("Open Live Tools →", "Mở Công cụ Live →"), Height = 30, Classes = { connected ? "ghost" : "accent" } };
+        bool isTouch = _state.IsTouchMode;
+        var modeSwitchBtn = new Button
+        {
+            Content = isTouch ? Loc.T("Switch to Desktop", "Đổi sang Desktop") : Loc.T("Switch to FM Touch (USB)", "Đổi sang FM Touch (USB)"),
+            Height = 30,
+            Classes = { "ghost" },
+        };
+        modeSwitchBtn.Click += (_, _) =>
+        {
+            var next = isTouch ? FmEditionMode.Desktop : FmEditionMode.Touch;
+            if (_state.IsLedgerBusy)
+            {
+                modeSwitchBtn.Content = Loc.T("Busy saving…", "Đang lưu…");
+                return;
+            }
+            if (Owner is MainShellWindow shell)
+            {
+                var beforeMode = _state.EditionMode;
+                shell.RequestSwitchEditionMode(next);
+                if (_state.EditionMode == beforeMode && _state.IsSessionMismatchedFor(next) && _state.Ledger.PendingCount > 0)
+                {
+                    modeSwitchBtn.Content = Loc.T($"Click again ({_state.Ledger.PendingCount} unsaved)", $"Bấm lại ({_state.Ledger.PendingCount} chưa lưu)");
+                    return;
+                }
+            }
+            else if (_state.IsSessionMismatchedFor(next) && _state.Ledger.PendingCount > 0)
+            {
+                modeSwitchBtn.Content = Loc.T($"Save/discard {_state.Ledger.PendingCount} edit(s) first", $"Lưu/hủy {_state.Ledger.PendingCount} mục trước");
+                return;
+            }
+            else
+            {
+                _state.SetEditionMode(next);
+            }
+            SelectStep(0);
+        };
+
+        var step1Btn = new Button
+        {
+            Content = isTouch ? Loc.T("Open USB Mobile Hub →", "Mở Trung tâm USB →") : Loc.T("Open Live Tools →", "Mở Công cụ Live →"),
+            Height = 30,
+            Classes = { connected ? "ghost" : "accent" },
+        };
         step1Btn.Click += (_, _) => JumpAndClose(5);
 
         var card1 = new Border
         {
             Background = OriginTheme.CardBg,
-            BorderBrush = connected ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan,
+            BorderBrush = connected ? OriginTheme.AccentEmerald : (isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(16, 14),
@@ -457,27 +521,37 @@ public sealed class OnboardingDialog : Window
                 ColumnSpacing = 12,
                 Children =
                 {
-                    OriginTheme.Pill(connected ? Loc.T("✓ Connected", "✓ Đã kết nối") : Loc.T("Step 1", "Bước 1"),
-                        connected ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan, 11.5),
+                    OriginTheme.Pill(connected ? Loc.T("✓ Connected", "✓ Đã kết nối") : (isTouch ? Loc.T("Step 1 · USB", "Bước 1 · USB") : Loc.T("Step 1", "Bước 1")),
+                        connected ? OriginTheme.AccentEmerald : (isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan), 11.5),
                     SetCol(new StackPanel
                     {
                         Spacing = 4,
                         VerticalAlignment = VerticalAlignment.Center,
                         Children =
                         {
-                            new TextBlock { Text = Loc.T("Load Live Save From Football Manager 27", "Kết nối trực tiếp save Football Manager 27"), FontSize = 14.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary },
+                            new TextBlock
+                            {
+                                Text = isTouch
+                                    ? Loc.T("Connect FM Touch via USB Cable (iOS & Android)", "Kết nối FM Touch qua cáp USB (iOS & Android)")
+                                    : Loc.T("Load Live Save From Football Manager 27", "Kết nối trực tiếp save Football Manager 27"),
+                                FontSize = 14.5,
+                                FontWeight = FontWeight.Bold,
+                                Foreground = OriginTheme.TextPrimary,
+                            },
                             new TextBlock
                             {
                                 Text = connected
                                     ? Loc.T($"{_state.TargetClub?.Name ?? "Live"} · {_state.World.Players.Count:N0} players loaded.", $"Đã nạp save: {_state.TargetClub?.Name ?? "Live"} · {_state.World.Players.Count:N0} cầu thủ.")
-                                    : Loc.T("Open Football Manager 27 and load your save, then click Attach FM27 at the top-right.", "Mở Football Manager 27 và vào file save, rồi bấm Kết nối FM27 ở góc trên bên phải."),
+                                    : (isTouch
+                                        ? Loc.T("Plug in your Android or iPhone/iPad via USB, open FM Touch with a save loaded, then open USB Mobile Hub to connect in 1 click.", "Cắm cáp USB Android hoặc iPhone/iPad, mở FM Touch vào sẵn file save rồi mở Trung tâm USB để kết nối 1 chạm.")
+                                        : Loc.T("Open Football Manager 27 and load your save, then click Attach FM27 at the top-right.", "Mở Football Manager 27 và vào file save, rồi bấm Kết nối FM27 ở góc trên bên phải.")),
                                 FontSize = 12.5,
                                 Foreground = OriginTheme.TextSecondary,
                                 TextWrapping = TextWrapping.Wrap,
                             },
                         },
                     }, 1),
-                    SetCol(step1Btn, 2),
+                    SetCol(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { modeSwitchBtn, step1Btn } }, 2),
                 },
             },
         };
@@ -511,6 +585,7 @@ public sealed class OnboardingDialog : Window
             },
         };
 
+        string saveShortcut = OperatingSystem.IsMacOS() ? "⌘S" : "Ctrl+S";
         var tipCard = new Border
         {
             Background = OriginTheme.SurfaceBg,
@@ -520,9 +595,13 @@ public sealed class OnboardingDialog : Window
             Padding = new Thickness(14, 10),
             Child = new TextBlock
             {
-                Text = Loc.T(
-                    "⚠️ Important after clicking 'Save to FM27': DO NOT reload an old save! Simply switch screens inside FM27 to refresh the UI, then press Ctrl+S inside FM27 to save permanently.\nTip: Switch to tab '3. Screen Guide (10)' anytime for full shortcuts (including Analytics & 1v1 and Tactics & Data Hub).",
-                    "⚠️ Lưu ý quan trọng khi nhấn 'Lưu vào FM27': KHÔNG load lại save cũ! Bạn chỉ cần chuyển sang tab khác trong FM27 để thấy số liệu mới, sau đó nhấn Ctrl+S trong FM27 để lưu cứng.\nMẹo: Mở tab '3. Từng màn hình (10)' bất cứ lúc nào để xem hướng dẫn chi tiết từng thao tác (gồm Phân tích & 1v1, Đánh giá chiến thuật, và bấm mã vị trí 20 ↔ 1)."),
+                Text = isTouch
+                    ? Loc.T(
+                        $"⚠️ Important after clicking 'Save to FM Touch': DO NOT reload an old save! Simply switch tabs inside FM Touch to see updated stats, then use the in-game Save Game menu on your device.\nTip: Switch to tab '3. Screen Guide ({ScreenGuides.Count})' anytime for full USB Android / iOS setup and feature shortcuts.",
+                        $"⚠️ Lưu ý quan trọng khi nhấn 'Lưu vào FM Touch': KHÔNG load lại save cũ! Bạn chỉ cần chuyển màn hình trong FM Touch để thấy số liệu mới, sau đó bấm Lưu game (Save Game) ngay trong FM Touch trên điện thoại/iPad.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' bất cứ lúc nào để xem hướng dẫn chi tiết chế độ FM Touch USB iOS/Android.")
+                    : Loc.T(
+                        $"⚠️ Important after clicking 'Save to FM27': DO NOT reload an old save! Simply switch screens inside FM27 to refresh the UI, then press {saveShortcut} inside FM27 to save permanently.\nTip: Switch to tab '3. Screen Guide ({ScreenGuides.Count})' anytime for full shortcuts (including Desktop ↔ FM Touch USB mode, Analytics & 1v1, and Tactics & Data Hub).",
+                        $"⚠️ Lưu ý quan trọng khi nhấn 'Lưu vào FM27': KHÔNG load lại save cũ! Bạn chỉ cần chuyển sang tab khác trong FM27 để thấy số liệu mới, sau đó nhấn {saveShortcut} trong FM27 để lưu cứng.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' bất cứ lúc nào để xem hướng dẫn chi tiết từng thao tác (gồm chế độ FM Touch USB iOS/Android, Phân tích & 1v1, và bấm mã vị trí 20 ↔ 1)."),
                 FontSize = 12,
                 Foreground = OriginTheme.TextPrimary,
                 TextWrapping = TextWrapping.Wrap,
@@ -791,9 +870,10 @@ public sealed class OnboardingDialog : Window
 
     void CompleteAndClose(bool markCompleted)
     {
-        if (markCompleted || _dontShowCheck.IsChecked == true)
+        bool shouldSkipNextTime = _dontShowCheck.IsChecked == true;
+        if (markCompleted || _state.Preferences.OnboardingCompleted != shouldSkipNextTime)
         {
-            _state.Preferences.OnboardingCompleted = _dontShowCheck.IsChecked == true || markCompleted;
+            _state.Preferences.OnboardingCompleted = shouldSkipNextTime;
             _state.Preferences.Save();
         }
         Close();

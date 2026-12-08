@@ -515,12 +515,18 @@ public sealed class ClubsAndWorldView : UserControl
             };
             applyYouthBtn.Click += (_, _) =>
             {
+                if (_state.IsLedgerBusy)
+                {
+                    _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before editing.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chỉnh sửa."), isWarning: true);
+                    return;
+                }
                 if (_state.IsDisconnectedLiveWorld)
                 {
                     string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+                    string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
                     _state.NotifyToast(Loc.T(
-                        $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
-                        $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
+                        $"{gameName} disconnected — press {reloadKey} to reconnect before editing.",
+                        $"Đã mất kết nối {gameName} — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
                     return;
                 }
                 if (youthNud.Value is not decimal d) return;
@@ -531,9 +537,10 @@ public sealed class ClubsAndWorldView : UserControl
                 {
                     if (!sess.WriteNationYouthRating(n, _state.Ledger, targetYr))
                     {
+                        string gameName = _state.IsTouchMode ? "FM Touch" : "FM27";
                         _state.NotifyToast(Loc.T(
-                            "Nation Youth Rating cannot be written to FM27 RAM.",
-                            "Chỉ số đào tạo trẻ quốc gia này chưa hỗ trợ ghi RAM."), isWarning: true);
+                            $"Nation Youth Rating cannot be written to {gameName} RAM.",
+                            $"Chỉ số đào tạo trẻ quốc gia này chưa hỗ trợ ghi RAM {gameName}."), isWarning: true);
                         return;
                     }
                 }
@@ -848,11 +855,17 @@ public sealed class ClubsAndWorldView : UserControl
 
         bool GuardDisconnectedClub()
         {
+            if (_state.IsLedgerBusy)
+            {
+                _state.NotifyToast(Loc.T("USB save/undo in progress — wait a moment before editing.", "Đang ghi/hoàn tác qua USB — hãy đợi xong trước khi chỉnh sửa."), isWarning: true);
+                return true;
+            }
             if (!_state.IsDisconnectedLiveWorld) return false;
             string reloadKey = OperatingSystem.IsMacOS() ? "⌘R" : "F5";
+            string gameName = _state.IsTouchMode ? "FM Touch USB" : "FM27";
             _state.NotifyToast(Loc.T(
-                $"FM27 disconnected — press {reloadKey} to reconnect before editing.",
-                $"Đã mất kết nối FM27 — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
+                $"{gameName} disconnected — press {reloadKey} to reconnect before editing.",
+                $"Đã mất kết nối {gameName} — hãy bấm {reloadKey} để kết nối lại trước khi sửa."), isWarning: true);
             return true;
         }
 
@@ -873,9 +886,10 @@ public sealed class ClubsAndWorldView : UserControl
             {
                 if (!sess.WriteClubFinances(club, _state.Ledger, bal, tb, stb, wb, pct, mt, st))
                 {
+                    string gameName = _state.IsTouchMode ? "FM Touch" : "FM27";
                     _state.NotifyToast(Loc.T(
-                        "Finance field cannot be written to FM27 RAM for this club.",
-                        "Mục tài chính này chưa hỗ trợ ghi RAM cho CLB này."), isWarning: true);
+                        $"Finance field cannot be written to {gameName} RAM for this club.",
+                        $"Mục tài chính này chưa hỗ trợ ghi RAM {gameName} cho CLB này."), isWarning: true);
                     return false;
                 }
                 NotifyLedgerMutatedSilently();
