@@ -62,6 +62,10 @@ public sealed class MainShellWindow : Window
     Button? _loadLiveBtn;
     Button? _topEditionBtn;
     Button? _editionBtn;
+    Button? _footerLangBtn;
+    MenuItem? _langMenuViItem;
+    MenuItem? _langMenuEnItem;
+    MenuItem? _langMenuPickerItem;
     Button? _undoBtn;
     Button? _redoBtn;
     Button? _saveBtn;
@@ -79,6 +83,9 @@ public sealed class MainShellWindow : Window
     bool _firstTimeLanguagePickerActive;
     bool _firstTimeOnboardingActive;
     bool _onboardingPausedForLiveTools;
+    bool _desktopGameDetected;
+    bool _hasProbedStartupUsbOnce;
+    bool _pendingForceUsbRescan;
     string? _lastConnectionError;
     readonly Border _onboardingOverlay = new() { IsVisible = false, IsHitTestVisible = true };
 
@@ -131,28 +138,25 @@ public sealed class MainShellWindow : Window
             _isWindowOpened = true;
             _liveDateTimer.Start();
             SyncWaitingUsbPollTimer();
-            // Do not fire silent Desktop auto-attach before the user chooses language on first launch
-            if (autoConnectLive && !State.World.IsLiveProcess && !_firstTimeLanguagePickerActive)
+            // Never auto-attach and yank away the Start Hub / Onboarding mode picker before the user confirms Desktop vs FM Touch.
+            // Instead run a fast read-only readiness probe so live status lights update calmly in place.
+            if (_autoConnectLiveEnabled && !State.World.IsLiveProcess && State.LiveSession is null)
             {
-                Dispatcher.UIThread.Post(() => _ = ConnectToLiveFm27Async(quietIfMissing: true));
-            }
-            else if (State.IsTouchMode && State.LiveSession is null && !IsShowingWorkspaceContent && _activeSectionIdx != 5)
-            {
-                Dispatcher.UIThread.Post(() => _ = PollWaitingUsbDevicesAsync());
+                Dispatcher.UIThread.Post(() => _ = ProbeStartupReadinessAsync(forceUsb: true));
             }
         };
 
         Activated += (_, _) => CheckLiveGameDateAsync(forceEvenIfInactive: true);
         _liveDateTimer.Tick += (_, _) => CheckLiveGameDateAsync(forceEvenIfInactive: false);
-        _waitingUsbPollTimer.Tick += (_, _) => _ = PollWaitingUsbDevicesAsync();
+        _waitingUsbPollTimer.Tick += (_, _) => _ = ProbeStartupReadinessAsync();
 
         void OnAssetsIndexed()
         {
             Dispatcher.UIThread.Post(() =>
             {
-                RefreshOnboardingOverlay();
-                if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
-                    SelectSection(_activeSectionIdx);
+                if (_isClosed) return;
+                if (_firstTimeOnboardingActive && !_firstTimeLanguagePickerActive)
+                    RefreshOnboardingOverlay();
             });
         }
         MediaAssetResolver.AssetsIndexed += OnAssetsIndexed;
@@ -184,6 +188,7 @@ public sealed class MainShellWindow : Window
         }
         void OnUsbDevicesChanged()
         {
+            if (_isClosed || _firstTimeLanguagePickerActive) return;
             RefreshOnboardingOverlay();
             if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
                 SelectSection(_activeSectionIdx);
@@ -192,7 +197,6 @@ public sealed class MainShellWindow : Window
         {
             _detectedNewerGameDate = null;
             _lastConnectionError = null;
-            _lastWaitingUsbSignature = "";
             UpdateEditionSwitchChrome();
             UpdateLoadLiveButtonStyle();
             RefreshStatusBar();
@@ -201,8 +205,8 @@ public sealed class MainShellWindow : Window
             if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
                 SelectSection(_activeSectionIdx);
             SyncWaitingUsbPollTimer();
-            if (_isWindowOpened && State.IsTouchMode && State.LiveSession is null && !IsShowingWorkspaceContent && _activeSectionIdx != 5)
-                _ = PollWaitingUsbDevicesAsync();
+            if (_isWindowOpened && _autoConnectLiveEnabled && State.LiveSession is null && State.World.Players.Count == 0 && !IsShowingWorkspaceContent && _activeSectionIdx != 5)
+                _ = ProbeStartupReadinessAsync(forceUsb: State.IsTouchMode);
         }
         void OnConnectionBusyChanged()
         {
@@ -449,7 +453,7 @@ public sealed class MainShellWindow : Window
             {
                 _modeDot,
                 brandTitle,
-                OriginTheme.Pill("v3.11.0", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.11.1", OriginTheme.AccentCyan, 10.5),
                 _topEditionBtn,
             },
         };
@@ -548,7 +552,30 @@ public sealed class MainShellWindow : Window
         _compareTrayBtn.Click += async (_, _) => await RunSafeAsync(OpenCompareTrayDialogAsync);
         RefreshCompareTrayButton();
 
-        var langBtn = new Button { Height = 26, MinWidth = 36, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
+        _langMenuViItem = new MenuItem { Header = "Tiếng Việt" };
+        _langMenuViItem.Click += (_, _) => SwitchLanguage(UiLanguage.Vietnamese);
+        _langMenuEnItem = new MenuItem { Header = "English" };
+        _langMenuEnItem.Click += (_, _) => SwitchLanguage(UiLanguage.English);
+        _langMenuPickerItem = new MenuItem { Header = Loc.T("Open Flag Language Picker…", "Mở bảng chọn cờ ngôn ngữ…") };
+        _langMenuPickerItem.Click += (_, _) => ReopenLanguagePicker();
+
+        _footerLangBtn = new Button
+        {
+            Name = "FooterLangBtn",
+            Height = 26,
+            Padding = new Thickness(9, 2),
+            Classes = { "chip" },
+            ContextMenu = new ContextMenu
+            {
+                Items =
+                {
+                    _langMenuViItem,
+                    _langMenuEnItem,
+                    new Separator(),
+                    _langMenuPickerItem,
+                },
+            },
+        };
         var themeBtn = new Button { Height = 26, MinWidth = 44, Padding = new Thickness(8, 2), FontSize = 11.5, Classes = { "ghost" } };
         _editionBtn = new Button { Name = "EditionSwitchBtn", Height = 26, MinWidth = 86, Padding = new Thickness(9, 2), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Classes = { "ghost" } };
         var graphicsBtn = new Button { Height = 26, Padding = new Thickness(9, 2), FontSize = 11.5, Classes = { "ghost" } };
@@ -556,19 +583,8 @@ public sealed class MainShellWindow : Window
 
         _editionBtn.Click += (_, _) => ToggleEditionMode();
 
-        langBtn.Click += (_, _) =>
-        {
-            var next = Loc.IsVi ? UiLanguage.English : UiLanguage.Vietnamese;
-            Loc.SetLanguage(next);
-            State.Preferences.Language = next;
-            State.Preferences.LanguageChosen = true;
-            State.Preferences.Save();
-            RebuildWorkspaceTabs();
-            RefreshCompareTrayButton();
-            RefreshStatusBar();
-            RefreshOnboardingOverlay();
-            if (_diffOverlay.IsVisible) RefreshDiffInspector();
-        };
+        _footerLangBtn.Click += (_, _) =>
+            SwitchLanguage(Loc.IsVi ? UiLanguage.English : UiLanguage.Vietnamese);
 
         themeBtn.Click += (_, _) =>
         {
@@ -593,7 +609,7 @@ public sealed class MainShellWindow : Window
             UpdateLoadLiveButtonStyle();
             RefreshCompareTrayButton();
             RefreshStatusBar();
-            langBtn.Content = Loc.IsVi ? "VI" : "EN";
+            UpdateLanguageChrome();
             themeBtn.Content = OriginTheme.IsDark ? Loc.T("Dark", "Tối") : Loc.T("Light", "Sáng");
             graphicsBtn.Content = Loc.T("Faces/Logos…", "Ảnh/Logo…");
             guideBtn.Content = Loc.T("Guide", "Hướng dẫn");
@@ -698,7 +714,7 @@ public sealed class MainShellWindow : Window
                         Orientation = Orientation.Horizontal,
                         Spacing = 4,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Children = { graphicsBtn, langBtn, themeBtn, _editionBtn!, footerDivider, guideBtn, helpBtn },
+                        Children = { graphicsBtn, _footerLangBtn!, themeBtn, _editionBtn!, footerDivider, guideBtn, helpBtn },
                     }, 1),
                 },
             },
@@ -726,6 +742,7 @@ public sealed class MainShellWindow : Window
             _statusText.Foreground = OriginTheme.TextMuted;
             if (_compareTrayBtn is not null) _compareTrayBtn.Foreground = OriginTheme.AccentCyan;
             UpdateEditionSwitchChrome();
+            UpdateLanguageChrome();
             RefreshSidebarFooter();
         };
 
@@ -1006,54 +1023,6 @@ public sealed class MainShellWindow : Window
                 "Mode switch: Desktop (PC/Mac) ↔ FM Touch (USB iOS & Android)",
                 "Công tắc chế độ: Desktop (PC/Mac) ↔ FM Touch (USB iOS & Android)"));
         }
-    }
-
-    Control BuildEditionSegmentedToggle()
-    {
-        bool isTouch = State.IsTouchMode;
-        var desktopBtn = new Button
-        {
-            Name = "StartModeDesktopBtn",
-            Content = Loc.T("Desktop (PC / Mac)", "Desktop (PC / Mac)"),
-            Height = 30,
-            Padding = new Thickness(12, 2),
-            FontSize = 12,
-            FontWeight = !isTouch ? FontWeight.Bold : FontWeight.SemiBold,
-            Classes = { !isTouch ? "accent" : "ghost" },
-        };
-        desktopBtn.Click += (_, _) => RequestSwitchEditionMode(FmEditionMode.Desktop);
-
-        var touchBtn = new Button
-        {
-            Name = "StartModeTouchBtn",
-            Content = Loc.T("FM Touch (USB iOS & Android)", "FM Touch (USB iOS & Android)"),
-            Height = 30,
-            Padding = new Thickness(12, 2),
-            FontSize = 12,
-            FontWeight = isTouch ? FontWeight.Bold : FontWeight.SemiBold,
-            Classes = { isTouch ? "accent" : "ghost" },
-        };
-        if (isTouch)
-        {
-            touchBtn.BorderBrush = OriginTheme.AccentViolet;
-        }
-        touchBtn.Click += (_, _) => RequestSwitchEditionMode(FmEditionMode.Touch);
-
-        return new Border
-        {
-            Background = OriginTheme.SurfaceBg,
-            BorderBrush = OriginTheme.BorderSubtle,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(4),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                Children = { desktopBtn, touchBtn },
-            },
-        };
     }
 
     void UpdateLoadLiveButtonStyle()
@@ -1395,8 +1364,10 @@ public sealed class MainShellWindow : Window
     void SyncWaitingUsbPollTimer()
     {
         bool shouldPoll = _isWindowOpened
-            && State.IsTouchMode
+            && !_isClosed
+            && _autoConnectLiveEnabled
             && State.LiveSession is null
+            && State.World.Players.Count == 0
             && !_isConnectingLive
             && !State.IsConnectingLive
             && !IsShowingWorkspaceContent
@@ -1421,37 +1392,78 @@ public sealed class MainShellWindow : Window
         return sb.ToString();
     }
 
-    async Task PollWaitingUsbDevicesAsync()
+    async Task ProbeStartupReadinessAsync(bool forceUsb = false)
     {
-        if (!_isWindowOpened || !State.IsTouchMode || State.LiveSession is not null || _isConnectingLive || State.IsConnectingLive || IsShowingWorkspaceContent || _activeSectionIdx == 5)
+        if (!_isWindowOpened || _isClosed || State.IsDisposed || !_autoConnectLiveEnabled || State.LiveSession is not null || State.World.Players.Count > 0 || _isConnectingLive || State.IsConnectingLive || _activeSectionIdx == 5)
             return;
         if (Interlocked.CompareExchange(ref _waitingUsbPollInFlight, 1, 0) != 0)
+        {
+            if (forceUsb)
+                _pendingForceUsbRescan = true;
             return;
+        }
+        bool rerunForceUsb = false;
         try
         {
             string host = string.IsNullOrWhiteSpace(State.DraftUsbHost) ? State.Preferences.LastUsbHost : State.DraftUsbHost!;
             int port = int.TryParse(State.DraftUsbPort, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int p) && p is >= 1 and <= 65535
                 ? p
                 : State.Preferences.LastUsbPort;
-            var diag = await Task.Run(() => UsbMobileDiscovery.DiagnoseEnvironment(host, port, allowCachedRoot: true));
-            if (!_isWindowOpened || !State.IsTouchMode || State.LiveSession is not null)
+            bool shouldScanUsb = forceUsb || _pendingForceUsbRescan || State.IsTouchMode || !_hasProbedStartupUsbOnce;
+            _pendingForceUsbRescan = false;
+
+            var (desktopRunning, diag) = await Task.Run(() =>
+            {
+                bool running = Fm27LiveSession.IsDesktopGameProcessRunning();
+                UsbEnvironmentDiagnostics? usb = shouldScanUsb
+                    ? UsbMobileDiscovery.DiagnoseEnvironment(probePort: port, probeHost: host, allowCachedRoot: true)
+                    : null;
+                return (running, usb);
+            });
+
+            if (!_isWindowOpened || _isClosed || State.IsDisposed || State.LiveSession is not null || State.World.Players.Count > 0 || _isConnectingLive || State.IsConnectingLive || _activeSectionIdx == 5)
                 return;
-            State.LastUsbDiagnostics = diag;
-            string sig = BuildWaitingUsbSignature(diag.Devices, diag.LocalGdbPortOpen);
-            bool changed = !string.Equals(sig, _lastWaitingUsbSignature, StringComparison.Ordinal);
-            _lastWaitingUsbSignature = sig;
-            State.CachedUsbDevices = diag.Devices;
-            if (changed)
+
+            bool desktopChanged = _desktopGameDetected != desktopRunning;
+            _desktopGameDetected = desktopRunning;
+
+            bool usbChanged = false;
+            if (diag is not null)
+            {
+                _hasProbedStartupUsbOnce = true;
+                State.LastUsbDiagnostics = diag;
+                string sig = BuildWaitingUsbSignature(diag.Devices, diag.LocalGdbPortOpen);
+                usbChanged = !string.Equals(sig, _lastWaitingUsbSignature, StringComparison.Ordinal);
+                _lastWaitingUsbSignature = sig;
+                State.CachedUsbDevices = diag.Devices;
+            }
+
+            if (_firstTimeLanguagePickerActive)
+                return;
+
+            if (usbChanged)
+            {
                 State.NotifyUsbDevicesChanged();
+            }
+            else if (desktopChanged)
+            {
+                RefreshOnboardingOverlay();
+                if (!IsShowingWorkspaceContent && _activeSectionIdx != 5)
+                    SelectSection(_activeSectionIdx);
+            }
         }
         catch
         {
-            // Quiet background poll; ignore transient errors
+            // Quiet readiness probe; ignore transient errors
         }
         finally
         {
+            rerunForceUsb = _pendingForceUsbRescan;
+            _pendingForceUsbRescan = false;
             Interlocked.Exchange(ref _waitingUsbPollInFlight, 0);
         }
+        if (rerunForceUsb && _isWindowOpened && !_isClosed && State.LiveSession is null && State.World.Players.Count == 0 && !_isConnectingLive && !State.IsConnectingLive && _activeSectionIdx != 5)
+            _ = ProbeStartupReadinessAsync(forceUsb: true);
     }
 
     void RefreshAfterLedgerMutation()
@@ -1492,8 +1504,13 @@ public sealed class MainShellWindow : Window
         }
     }
 
-    void SelectInitialLanguage(UiLanguage chosen)
+    public void SwitchLanguage(UiLanguage chosen)
     {
+        if (_isClosed) return;
+        bool isVi = chosen == UiLanguage.Vietnamese;
+        if (!_firstTimeLanguagePickerActive && Loc.IsVi == isVi && State.Preferences.Language == chosen && State.Preferences.LanguageChosen)
+            return;
+
         _firstTimeLanguagePickerActive = false;
         State.Preferences.Language = chosen;
         State.Preferences.LanguageChosen = true;
@@ -1506,11 +1523,126 @@ public sealed class MainShellWindow : Window
         RefreshCompareTrayButton();
         RefreshSidebarFooter();
         RefreshStatusBar();
+        UpdateLanguageChrome();
         RefreshOnboardingOverlay();
-        if (!_firstTimeOnboardingActive)
-            SelectSection(_activeSectionIdx);
-        if (_autoConnectLiveEnabled && !State.World.IsLiveProcess)
-            Dispatcher.UIThread.Post(() => _ = ConnectToLiveFm27Async(quietIfMissing: true));
+        if (_diffOverlay.IsVisible) RefreshDiffInspector();
+        SyncWaitingUsbPollTimer();
+    }
+
+    public void ReopenLanguagePicker()
+    {
+        if (_isClosed) return;
+        _diffOverlay.IsVisible = false;
+        _firstTimeLanguagePickerActive = true;
+        RefreshOnboardingOverlay();
+    }
+
+    void UpdateLanguageChrome()
+    {
+        if (_footerLangBtn is not null)
+        {
+            bool isVi = Loc.IsVi;
+            _footerLangBtn.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    isVi
+                        ? FlagBadgeControl.CreateVietnamFlag(18, 12, cornerRadius: 2.5, withShadow: false)
+                        : FlagBadgeControl.CreateUsaFlag(18, 12, cornerRadius: 2.5, withShadow: false),
+                    new TextBlock
+                    {
+                        Text = isVi ? "Tiếng Việt" : "English",
+                        FontSize = 11.5,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = OriginTheme.TextPrimary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+            };
+            ToolTip.SetTip(_footerLangBtn, Loc.T(
+                "Click to switch English ↔ Tiếng Việt (Right-click for Flag Picker)",
+                "Bấm để đổi nhanh Tiếng Việt ↔ English (Chuột phải để mở bảng chọn cờ)"));
+        }
+        if (_langMenuViItem is not null)
+            _langMenuViItem.Header = Loc.IsVi ? "✓ Tiếng Việt" : "Tiếng Việt";
+        if (_langMenuEnItem is not null)
+            _langMenuEnItem.Header = Loc.IsVi ? "English" : "✓ English";
+        if (_langMenuPickerItem is not null)
+            _langMenuPickerItem.Header = Loc.T("Open Flag Language Picker…", "Mở bảng chọn cờ ngôn ngữ…");
+    }
+
+    Control BuildInlineLanguageSwitcher(string viBtnName, string enBtnName, bool compact = false)
+    {
+        bool isVi = Loc.IsVi;
+        double fw = compact ? 18 : 20;
+        double fh = compact ? 12 : 14;
+        Button MakeLangPill(string btnName, Control flag, string label, bool active, UiLanguage targetLang) => new()
+        {
+            Name = btnName,
+            Height = compact ? 26 : 30,
+            Padding = new Thickness(compact ? 8 : 10, 2),
+            Classes = { active ? "accent" : "ghost" },
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    flag,
+                    new TextBlock
+                    {
+                        Text = label,
+                        FontSize = compact ? 11 : 12,
+                        FontWeight = active ? FontWeight.Bold : FontWeight.SemiBold,
+                        Foreground = active ? Brushes.White : OriginTheme.TextSecondary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+            },
+        };
+
+        var viBtn = MakeLangPill(
+            viBtnName,
+            FlagBadgeControl.CreateVietnamFlag(fw, fh, cornerRadius: 2.5, withShadow: false),
+            compact ? "VI" : "Tiếng Việt",
+            isVi,
+            UiLanguage.Vietnamese);
+        viBtn.Click += (_, _) => SwitchLanguage(UiLanguage.Vietnamese);
+
+        var enBtn = MakeLangPill(
+            enBtnName,
+            FlagBadgeControl.CreateUsaFlag(fw, fh, cornerRadius: 2.5, withShadow: false),
+            compact ? "EN" : "English",
+            !isVi,
+            UiLanguage.English);
+        enBtn.Click += (_, _) => SwitchLanguage(UiLanguage.English);
+
+        return new Border
+        {
+            Background = OriginTheme.SurfaceBg,
+            BorderBrush = OriginTheme.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 3,
+                Children = { viBtn, enBtn },
+            },
+        };
+    }
+
+    void SelectInitialLanguage(UiLanguage chosen)
+    {
+        SwitchLanguage(chosen);
+        if (_autoConnectLiveEnabled && State.LiveSession is null && State.World.Players.Count == 0)
+            Dispatcher.UIThread.Post(() => _ = ProbeStartupReadinessAsync(forceUsb: false));
     }
 
     void CompleteFirstTimeOnboarding(bool enterPlayersIfLoaded)
@@ -1527,16 +1659,116 @@ public sealed class MainShellWindow : Window
             SelectSection(State.World.Players.Count > 0 ? 0 : _activeSectionIdx);
     }
 
+    (string PillText, ISolidColorBrush PillBrush, bool IsReady) DescribeTouchUsbReadiness()
+    {
+        var cachedDevs = State.CachedUsbDevices;
+        var diag = State.LastUsbDiagnostics;
+        var primary = cachedDevs.FirstOrDefault(d => d.IsAuthorized && ((d.HasRootOrDebugBridge && d.DetectedGamePid is > 0) || (d.Platform == UsbDevicePlatform.Ios && (diag?.LocalGdbPortOpen == true))))
+            ?? cachedDevs.FirstOrDefault();
+
+        if (primary is null)
+        {
+            if (diag?.LocalGdbPortOpen == true)
+                return (Loc.T($"USB Bridge Ready · 127.0.0.1:{diag.ProbedPort}", $"Cầu nối USB sẵn sàng · 127.0.0.1:{diag.ProbedPort}"), OriginTheme.AccentEmerald, true);
+            return (Loc.T("USB iOS & Android", "USB iOS & Android"), OriginTheme.AccentViolet, false);
+        }
+        if (!primary.IsAuthorized)
+            return (Loc.T($"Tap 'Allow' on {primary.DisplayName}", $"Bấm 'Cho phép' trên {primary.DisplayName}"), OriginTheme.AccentAmber, false);
+        if ((primary.Platform == UsbDevicePlatform.Android && primary.HasRootOrDebugBridge && primary.DetectedGamePid is > 0)
+            || (diag?.LocalGdbPortOpen == true))
+            return (Loc.T($"USB Ready ✓ {primary.DisplayName}", $"USB sẵn sàng ✓ {primary.DisplayName}"), OriginTheme.AccentEmerald, true);
+        return (Loc.T($"USB Connected ({primary.DisplayName})", $"Đã cắm USB ({primary.DisplayName})"), OriginTheme.AccentCyan, false);
+    }
+
+    Control BuildPlatformModeCards(bool isTouch, string usbBadgeText, ISolidColorBrush usbBadgeBrush, bool touchReady, string cardPrefix = "Start")
+    {
+        bool modeSwitchEnabled = !_isConnectingLive && !State.IsConnectingLive && !State.IsLedgerBusy;
+        Button MakePlatformCard(string name, string badge, ISolidColorBrush badgeBrush, string title, string sub, bool selected, ISolidColorBrush selectedAccent, FmEditionMode targetMode)
+        {
+            var cardBtn = new Button
+            {
+                Name = name,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(14, 12),
+                Background = selected ? OriginTheme.CardElevatedBg : OriginTheme.SurfaceBg,
+                BorderBrush = selected ? selectedAccent : OriginTheme.BorderSubtle,
+                BorderThickness = new Thickness(selected ? 1.8 : 1),
+                CornerRadius = new CornerRadius(10),
+                IsEnabled = modeSwitchEnabled,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Content = new StackPanel
+                {
+                    Spacing = 5,
+                    Children =
+                    {
+                        OriginTheme.Pill(badge, badgeBrush, 10),
+                        new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextWrapping = TextWrapping.Wrap },
+                        new TextBlock { Text = sub, FontSize = 11.5, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
+                    },
+                },
+            };
+            cardBtn.Resources["ButtonBackgroundPointerOver"] = OriginTheme.HoverBg;
+            cardBtn.Resources["ButtonBackgroundPressed"] = OriginTheme.CardElevatedBg;
+            cardBtn.Resources["ButtonBorderBrushPointerOver"] = selected ? selectedAccent : OriginTheme.BorderFocus;
+            cardBtn.Resources["ButtonBorderBrushPressed"] = selectedAccent;
+            cardBtn.Click += (_, _) => RequestSwitchEditionMode(targetMode);
+            return cardBtn;
+        }
+
+        string desktopBadge = _desktopGameDetected
+            ? Loc.T("✓ FM27 detected", "✓ Đã thấy FM27")
+            : Loc.T("PC / MAC", "PC / MAC");
+        ISolidColorBrush desktopBadgeBrush = _desktopGameDetected
+            ? OriginTheme.AccentEmerald
+            : (!isTouch ? OriginTheme.AccentCyan : OriginTheme.TextMuted);
+        ISolidColorBrush desktopSelectedAccent = _desktopGameDetected ? OriginTheme.AccentEmerald : OriginTheme.AccentCyan;
+        ISolidColorBrush touchSelectedAccent = touchReady ? OriginTheme.AccentEmerald : OriginTheme.AccentViolet;
+
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            ColumnSpacing = 10,
+            Children =
+            {
+                MakePlatformCard(
+                    $"{cardPrefix}ModeDesktopBtn",
+                    desktopBadge,
+                    desktopBadgeBrush,
+                    "Football Manager 27 · Desktop",
+                    Loc.T("Game running on this computer", "Game FM27 đang chạy trên máy tính này"),
+                    !isTouch,
+                    desktopSelectedAccent,
+                    FmEditionMode.Desktop),
+                SetCol(MakePlatformCard(
+                    $"{cardPrefix}ModeTouchBtn",
+                    usbBadgeText,
+                    touchReady || State.CachedUsbDevices.Count > 0 || isTouch ? usbBadgeBrush : OriginTheme.TextMuted,
+                    Loc.T("FM Touch · USB Live", "FM Touch · USB Live"),
+                    Loc.T("Plug in iPhone, iPad, or Android via USB cable", "Cắm cáp USB iPhone, iPad hoặc Android để chỉnh live"),
+                    isTouch,
+                    touchSelectedAccent,
+                    FmEditionMode.Touch), 1),
+            },
+        };
+    }
+
     Control BuildWaitingForLiveView()
     {
         bool isTouch = State.IsTouchMode;
+        var (usbPillText, usbPillBrush, touchReady) = DescribeTouchUsbReadiness();
+        bool selectedTargetReady = isTouch ? touchReady : _desktopGameDetected;
+
         var connectBtn = new Button
         {
+            Name = "StartConnectBtn",
             Content = new TextBlock
             {
                 Text = _isConnectingLive
                     ? (isTouch ? Loc.T("Scanning USB…", "Đang quét USB…") : Loc.T("Loading FM27…", "Đang tải FM27…"))
-                    : (isTouch ? Loc.T("Connect USB (FM Touch)", "Kết nối USB (FM Touch)") : Loc.T("Connect FM27", "Kết nối FM27")),
+                    : (isTouch
+                        ? (touchReady ? Loc.T("Connect USB (FM Touch) now", "Kết nối USB (FM Touch) ngay") : Loc.T("Connect USB (FM Touch)", "Kết nối USB (FM Touch)"))
+                        : (_desktopGameDetected ? Loc.T("Connect FM27 Desktop now", "Kết nối FM27 Desktop ngay") : Loc.T("Connect FM27", "Kết nối FM27"))),
                 TextWrapping = TextWrapping.NoWrap,
                 VerticalAlignment = VerticalAlignment.Center,
             },
@@ -1544,13 +1776,13 @@ public sealed class MainShellWindow : Window
             Padding = new Thickness(18, 0),
             VerticalContentAlignment = VerticalAlignment.Center,
             IsEnabled = !_isConnectingLive,
-            Classes = { "accent" },
+            Classes = { selectedTargetReady ? "primary-emerald" : "accent" },
         };
         connectBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
 
         var toolsBtn = new Button
         {
-            Content = isTouch ? Loc.T("Open USB Mobile Hub", "Mở Trung tâm USB") : Loc.T("Live Tools", "Công cụ Live"),
+            Content = isTouch ? Loc.T("Open USB Mobile Hub →", "Mở Trung tâm USB →") : Loc.T("Live Tools", "Công cụ Live"),
             Height = 36,
             Classes = { "ghost" },
         };
@@ -1563,83 +1795,84 @@ public sealed class MainShellWindow : Window
 
         string hint = string.IsNullOrWhiteSpace(_lastConnectionError)
             ? (isTouch
-                ? Loc.T("Plug in your Android or iPhone/iPad via USB cable, open FM Touch and load your save, then click Connect USB or open the USB Mobile Hub.", "Cắm cáp USB Android hoặc iPhone/iPad, mở FM Touch và vào sẵn file save, sau đó bấm Kết nối USB hoặc mở Trung tâm USB.")
-                : Loc.T("Open Football Manager 27 and load your save, then click Connect.", "Mở Football Manager 27 và vào sẵn file save của bạn, sau đó bấm Kết nối."))
+                ? Loc.T("Plug in Android or iPhone/iPad via USB, open FM Touch and load your save, then click Connect USB (or switch mode/language above).", "Cắm cáp USB Android hoặc iPhone/iPad, mở FM Touch và vào sẵn file save rồi bấm Kết nối USB (hoặc đổi chế độ / ngôn ngữ ở trên).")
+                : (_desktopGameDetected
+                    ? Loc.T("FM27 Desktop is running — load your save and click Connect FM27 Desktop, or switch to FM Touch / change language above.", "Đã thấy FM27 đang chạy — vào sẵn file save rồi bấm Kết nối FM27 Desktop, hoặc chuyển sang FM Touch / đổi ngôn ngữ ở trên.")
+                    : Loc.T("Open Football Manager 27 and load your save, then click Connect — or switch to FM Touch USB above.", "Mở Football Manager 27 và vào sẵn file save rồi bấm Kết nối — hoặc chọn FM Touch USB ở trên.")))
             : _lastConnectionError!;
 
-        var waitingBody = new StackPanel { Spacing = 12 };
-        waitingBody.Children.Add(BuildEditionSegmentedToggle());
-        if (isTouch)
+        var headerRow = new Grid
         {
-            var cachedDevs = State.CachedUsbDevices;
-            var diag = State.LastUsbDiagnostics;
-            var primary = cachedDevs.FirstOrDefault(d => d.IsAuthorized && (d.HasRootOrDebugBridge && d.DetectedGamePid is > 0 || (d.Platform == UsbDevicePlatform.Ios && (diag?.LocalGdbPortOpen == true))))
-                ?? cachedDevs.FirstOrDefault();
-            string pillText;
-            ISolidColorBrush pillBrush;
-            if (primary is null)
-            {
-                if (diag?.LocalGdbPortOpen == true)
-                {
-                    pillText = Loc.T($"USB Bridge Ready · 127.0.0.1:{diag.ProbedPort}", $"Cầu nối USB sẵn sàng · 127.0.0.1:{diag.ProbedPort}");
-                    pillBrush = OriginTheme.AccentEmerald;
-                }
-                else
-                {
-                    pillText = Loc.T("No USB device detected yet — plug in cable or open USB Mobile Hub", "Chưa thấy cáp USB — cắm cáp điện thoại/iPad hoặc mở Trung tâm USB");
-                    pillBrush = OriginTheme.AccentViolet;
-                }
-            }
-            else if (!primary.IsAuthorized)
-            {
-                pillText = Loc.T($"USB: Tap 'Allow' / 'Trust' on {primary.DisplayName}", $"USB: Bấm 'Cho phép' / 'Tin cậy' trên {primary.DisplayName}");
-                pillBrush = OriginTheme.AccentAmber;
-            }
-            else if ((primary.Platform == UsbDevicePlatform.Android && primary.HasRootOrDebugBridge && primary.DetectedGamePid is > 0)
-                     || (diag?.LocalGdbPortOpen == true))
-            {
-                pillText = Loc.T($"USB Ready ✓ {primary.DisplayName}", $"USB sẵn sàng ✓ {primary.DisplayName}");
-                pillBrush = OriginTheme.AccentEmerald;
-            }
-            else
-            {
-                pillText = Loc.T($"USB Connected ({primary.DisplayName}) · Open FM Touch or USB Hub", $"Đã cắm USB ({primary.DisplayName}) · Mở FM Touch hoặc Trung tâm USB");
-                pillBrush = OriginTheme.AccentCyan;
-            }
-            waitingBody.Children.Add(OriginTheme.Pill(pillText, pillBrush, 11));
-        }
-        waitingBody.Children.Add(new TextBlock
-        {
-            Text = hint,
-            FontSize = 13,
-            Foreground = string.IsNullOrWhiteSpace(_lastConnectionError) ? OriginTheme.TextSecondary : OriginTheme.AccentAmber,
-            TextWrapping = TextWrapping.Wrap,
-        });
-        waitingBody.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { connectBtn, toolsBtn },
-        });
-
-        var waitingCard = OriginTheme.HeroCard(
-            isTouch
-                ? Loc.T("FM TOUCH MODE · USB LIVE (iOS & ANDROID)", "CHẾ ĐỘ FM TOUCH · KẾT NỐI USB (iOS & ANDROID)")
-                : Loc.T("WAITING FOR FOOTBALL MANAGER 27", "CHỜ KẾT NỐI FOOTBALL MANAGER 27"),
-            waitingBody,
-            isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan);
-
-        return new Grid
-        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 12,
             Children =
             {
+                new TextBlock
+                {
+                    Text = isTouch
+                        ? Loc.T("CHOOSE MODE · FM TOUCH USB (iOS & ANDROID)", "CHỌN CHẾ ĐỘ · FM TOUCH USB (iOS & ANDROID)")
+                        : Loc.T("CHOOSE MODE & CONNECT · FM27 EDITOR", "CHỌN CHẾ ĐỘ & KẾT NỐI · FM27 EDITOR"),
+                    FontSize = 11.5,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = OriginTheme.TextMuted,
+                    LetterSpacing = 0.7,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                SetCol(BuildInlineLanguageSwitcher("StartLangViBtn", "StartLangEnBtn", compact: false), 1),
+            },
+        };
+
+        var waitingBody = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                headerRow,
+                BuildPlatformModeCards(isTouch, usbPillText, usbPillBrush, touchReady),
+                new TextBlock
+                {
+                    Text = hint,
+                    FontSize = 13,
+                    Foreground = string.IsNullOrWhiteSpace(_lastConnectionError) ? OriginTheme.TextSecondary : OriginTheme.AccentAmber,
+                    TextWrapping = TextWrapping.Wrap,
+                },
                 new StackPanel
                 {
-                    MaxWidth = 580,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(24),
-                    Children = { waitingCard },
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { connectBtn, toolsBtn },
+                },
+            },
+        };
+
+        var waitingCard = new Border
+        {
+            Background = OriginTheme.CardBg,
+            BorderBrush = selectedTargetReady
+                ? OriginTheme.AccentEmerald
+                : (isTouch ? OriginTheme.AccentViolet : OriginTheme.AccentCyan),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(20, 18),
+            BoxShadow = OriginTheme.CardShadow(),
+            Child = waitingBody,
+        };
+
+        return new ScrollViewer
+        {
+            Content = new Grid
+            {
+                Children =
+                {
+                    new StackPanel
+                    {
+                        MaxWidth = 660,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(24),
+                        Children = { waitingCard },
+                    },
                 },
             },
         };
@@ -1813,65 +2046,13 @@ public sealed class MainShellWindow : Window
         else
         {
             bool isTouch = State.IsTouchMode;
-            int usbCount = State.CachedUsbDevices.Count;
-            string usbBadgeText = usbCount > 0
-                ? Loc.T($"{usbCount} USB device(s) detected", $"Đã thấy {usbCount} thiết bị USB")
-                : Loc.T("Plug in Android / iOS USB", "Cắm cáp USB Android / iOS");
-
-            Button MakePlatformCard(string name, string badge, string title, string sub, bool selected, ISolidColorBrush accent, FmEditionMode targetMode)
-            {
-                var cardBtn = new Button
-                {
-                    Name = name,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Padding = new Thickness(14, 12),
-                    Background = selected ? OriginTheme.CardElevatedBg : OriginTheme.SurfaceBg,
-                    BorderBrush = selected ? accent : OriginTheme.BorderSubtle,
-                    BorderThickness = new Thickness(selected ? 1.8 : 1),
-                    CornerRadius = new CornerRadius(10),
-                    Content = new StackPanel
-                    {
-                        Spacing = 5,
-                        Children =
-                        {
-                            OriginTheme.Pill(badge, selected ? accent : OriginTheme.TextMuted, 10),
-                            new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = OriginTheme.TextPrimary, TextWrapping = TextWrapping.Wrap },
-                            new TextBlock { Text = sub, FontSize = 11.5, Foreground = OriginTheme.TextSecondary, TextWrapping = TextWrapping.Wrap },
-                        },
-                    },
-                };
-                cardBtn.Click += (_, _) => RequestSwitchEditionMode(targetMode);
-                return cardBtn;
-            }
-
-            var platformCards = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("*,*"),
-                ColumnSpacing = 10,
-                Children =
-                {
-                    MakePlatformCard(
-                        "StartModeDesktopBtn",
-                        Loc.T("PC / MAC", "PC / MAC"),
-                        Loc.T("FM27 Desktop", "FM27 Desktop"),
-                        Loc.T("Game running on this computer", "Game FM27 đang chạy trên máy tính này"),
-                        !isTouch,
-                        OriginTheme.AccentCyan,
-                        FmEditionMode.Desktop),
-                    SetCol(MakePlatformCard(
-                        "StartModeTouchBtn",
-                        usbBadgeText,
-                        Loc.T("FM Touch (USB Live)", "FM Touch (USB Live)"),
-                        Loc.T("Plug in iPhone, iPad, or Android via USB cable", "Cắm cáp USB iPhone, iPad hoặc Android để chỉnh live"),
-                        isTouch,
-                        OriginTheme.AccentViolet,
-                        FmEditionMode.Touch), 1),
-                },
-            };
+            var (usbBadgeText, usbBadgeBrush, touchReady) = DescribeTouchUsbReadiness();
+            bool selectedTargetReady = isTouch ? touchReady : _desktopGameDetected;
+            var platformCards = BuildPlatformModeCards(isTouch, usbBadgeText, usbBadgeBrush, touchReady, cardPrefix: "Onboarding");
 
             var connectBtn = new Button
             {
+                Name = "OnboardingConnectBtn",
                 Content = new TextBlock
                 {
                     Text = _isConnectingLive
@@ -1884,7 +2065,7 @@ public sealed class MainShellWindow : Window
                 Padding = new Thickness(18, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 IsEnabled = !_isConnectingLive,
-                Classes = { "accent" },
+                Classes = { selectedTargetReady ? "primary-emerald" : "accent" },
             };
             connectBtn.Click += async (_, _) => await ConnectToLiveFm27Async(quietIfMissing: false);
 
@@ -2024,7 +2205,7 @@ public sealed class MainShellWindow : Window
 
         var spotlightHeader = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
             ColumnSpacing = 10,
             Children =
             {
@@ -2037,7 +2218,8 @@ public sealed class MainShellWindow : Window
                     Foreground = OriginTheme.TextPrimary,
                     VerticalAlignment = VerticalAlignment.Center,
                 }, 1),
-                SetCol(skipBtn, 2),
+                SetCol(BuildInlineLanguageSwitcher("OnboardingLangViBtn", "OnboardingLangEnBtn", compact: true), 2),
+                SetCol(skipBtn, 3),
             },
         };
 
@@ -2061,7 +2243,12 @@ public sealed class MainShellWindow : Window
         };
 
         _onboardingOverlay.Background = new SolidColorBrush(OriginTheme.IsDark ? Color.FromArgb(204, 6, 8, 12) : Color.FromArgb(170, 15, 23, 42));
-        _onboardingOverlay.Child = spotlightPanel;
+        _onboardingOverlay.Child = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = spotlightPanel,
+        };
         _onboardingOverlay.IsVisible = true;
     }
 
@@ -2788,7 +2975,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.11.0", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.11.1", new StackPanel
         {
             Spacing = 6,
             Children =
@@ -2806,6 +2993,7 @@ public sealed class MainShellWindow : Window
         }, OriginTheme.AccentCyan);
 
         int screenCount = OnboardingDialog.ScreenGuides.Count;
+        var openLangPickerBtn = new Button { Content = Loc.T("Language / Ngôn ngữ…", "Đổi ngôn ngữ (VI / EN)…"), Classes = { "ghost" }, Height = 30 };
         var openGuideBtn = new Button { Content = Loc.T($"Open Interactive Guide ({screenCount} Screens)", $"Mở Hướng dẫn {screenCount} Màn hình"), Classes = { "ghost" }, Height = 30 };
         var closeBtn = new Button { Content = Loc.T("Close", "Đóng"), Classes = { "accent" }, Height = 30 };
         var footerActions = new StackPanel
@@ -2813,7 +3001,7 @@ public sealed class MainShellWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 8,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { openGuideBtn, closeBtn },
+            Children = { openLangPickerBtn, openGuideBtn, closeBtn },
         };
         var dlg = new Window
         {
@@ -2833,6 +3021,11 @@ public sealed class MainShellWindow : Window
                     footerActions,
                 },
             },
+        };
+        openLangPickerBtn.Click += (_, _) =>
+        {
+            dlg.Close();
+            ReopenLanguagePicker();
         };
         openGuideBtn.Click += async (_, _) =>
         {

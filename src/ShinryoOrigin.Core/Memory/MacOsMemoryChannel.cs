@@ -96,6 +96,19 @@ public sealed partial class MacOsMemoryChannel : IMemoryChannel
             || normalized.Contains("/Football Manager 27 Touch.app/Contents/MacOS/", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool IsGameProcessRunning()
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        try
+        {
+            return FindGameProcesses().Count > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static int GetTargetModulePriority(string imagePath, string targetModuleName)
     {
         if (string.IsNullOrWhiteSpace(imagePath)) return 0;

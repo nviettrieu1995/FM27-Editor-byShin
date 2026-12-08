@@ -50,6 +50,15 @@ public sealed class Fm27LiveSession : IDisposable
     ulong ReadSafePtr(byte[] buf, uint off) => NormalizePtr(ReadSafeUInt64(buf, off));
     ulong ReadMemPtr(ulong addr) => NormalizePtr(Memory.ReadUInt64(addr));
 
+    public static bool IsDesktopGameProcessRunning()
+    {
+        if (OperatingSystem.IsWindows())
+            return Win32MemoryChannel.IsGameProcessRunning();
+        if (OperatingSystem.IsMacOS())
+            return MacOsMemoryChannel.IsGameProcessRunning();
+        return false;
+    }
+
     public static IMemoryChannel AttachPlatformChannel()
     {
         if (OperatingSystem.IsWindows())

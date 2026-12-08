@@ -58,6 +58,38 @@ public sealed partial class Win32MemoryChannel : IMemoryChannel
         return name is "fm" or "fm27" or "footballmanager27" or "football manager 27";
     }
 
+    public static bool IsGameProcessRunning()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        nint snap = 0;
+        try
+        {
+            snap = CreateToolhelp32Snapshot(Th32csSnapProcess, 0);
+            if (snap == InvalidHandle || snap == 0)
+                return false;
+
+            var entry = new ProcessEntry32W { dwSize = (uint)Marshal.SizeOf<ProcessEntry32W>() };
+            if (!Process32FirstW(snap, ref entry))
+                return false;
+            do
+            {
+                if (IsFootballManagerProcessName(entry.GetExeName()))
+                    return true;
+            }
+            while (Process32NextW(snap, ref entry));
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (snap != 0 && snap != InvalidHandle)
+                CloseHandle(snap);
+        }
+    }
+
     public static Win32MemoryChannel Attach(string targetModuleName = "game_plugin.dll")
     {
         if (!OperatingSystem.IsWindows())

@@ -9,7 +9,7 @@ namespace ShinryoOrigin.Desktop.Controls;
 /// <summary>Vector-drawn national flags so Windows emoji font limitations never degrade flag graphics into plain text.</summary>
 public static class FlagBadgeControl
 {
-    public static Control CreateVietnamFlag(double width = 168, double height = 112)
+    public static Control CreateVietnamFlag(double width = 168, double height = 112, double cornerRadius = 10, bool withShadow = true)
     {
         var canvas = new Canvas
         {
@@ -25,10 +25,10 @@ public static class FlagBadgeControl
             innerRadius: height * 0.30 * 0.381966,
             fill: new SolidColorBrush(Color.Parse("#FFCD00"))));
 
-        return WrapFlag(canvas, width, height);
+        return WrapFlag(canvas, width, height, cornerRadius, withShadow);
     }
 
-    public static Control CreateUsaFlag(double width = 168, double height = 112)
+    public static Control CreateUsaFlag(double width = 168, double height = 112, double cornerRadius = 10, bool withShadow = true)
     {
         var canvas = new Canvas
         {
@@ -64,25 +64,50 @@ public static class FlagBadgeControl
         Canvas.SetTop(canton, 0);
         canvas.Children.Add(canton);
 
-        // Authentic 50 stars arranged in 9 staggered rows (5 rows of 6 + 4 rows of 5)
-        double outerR = height * 0.024;
-        double innerR = outerR * 0.40;
-        double dx = cantonW / 12.0;
-        double dy = cantonH / 10.0;
-
-        for (int row = 0; row < 9; row++)
+        if (height < 30)
         {
-            bool sixCol = row % 2 == 0;
-            int count = sixCol ? 6 : 5;
-            double cy = dy * (row + 1);
-            for (int col = 0; col < count; col++)
+            // Clean 3x2 mini-star cluster so small 18x12 / 20x14 flags stay sharp instead of sub-pixel noise
+            double dxMini = cantonW / 4.0;
+            double dyMini = cantonH / 3.0;
+            double dotSize = Math.Max(1.3, height * 0.11);
+            for (int row = 1; row <= 2; row++)
             {
-                double cx = dx * (sixCol ? (col * 2 + 1) : (col * 2 + 2));
-                canvas.Children.Add(CreateFivePointStar(cx, cy, outerR, innerR, Brushes.White));
+                for (int col = 1; col <= 3; col++)
+                {
+                    var dot = new Ellipse
+                    {
+                        Width = dotSize,
+                        Height = dotSize,
+                        Fill = Brushes.White,
+                    };
+                    Canvas.SetLeft(dot, col * dxMini - dotSize * 0.5);
+                    Canvas.SetTop(dot, row * dyMini - dotSize * 0.5);
+                    canvas.Children.Add(dot);
+                }
+            }
+        }
+        else
+        {
+            // Authentic 50 stars arranged in 9 staggered rows (5 rows of 6 + 4 rows of 5)
+            double outerR = height * 0.024;
+            double innerR = outerR * 0.40;
+            double dx = cantonW / 12.0;
+            double dy = cantonH / 10.0;
+
+            for (int row = 0; row < 9; row++)
+            {
+                bool sixCol = row % 2 == 0;
+                int count = sixCol ? 6 : 5;
+                double cy = dy * (row + 1);
+                for (int col = 0; col < count; col++)
+                {
+                    double cx = dx * (sixCol ? (col * 2 + 1) : (col * 2 + 2));
+                    canvas.Children.Add(CreateFivePointStar(cx, cy, outerR, innerR, Brushes.White));
+                }
             }
         }
 
-        return WrapFlag(canvas, width, height);
+        return WrapFlag(canvas, width, height, cornerRadius, withShadow);
     }
 
     static Polygon CreateFivePointStar(double cx, double cy, double outerRadius, double innerRadius, IBrush fill)
@@ -102,17 +127,22 @@ public static class FlagBadgeControl
         };
     }
 
-    static Border WrapFlag(Canvas canvas, double width, double height) => new()
+    static Border WrapFlag(Canvas canvas, double width, double height, double cornerRadius, bool withShadow)
     {
-        Width = width,
-        Height = height,
-        CornerRadius = new CornerRadius(10),
-        ClipToBounds = true,
-        BorderBrush = OriginTheme.IsDark
-            ? new SolidColorBrush(Color.FromArgb(80, 255, 255, 255))
-            : new SolidColorBrush(Color.FromArgb(75, 15, 23, 42)),
-        BorderThickness = new Thickness(1),
-        BoxShadow = OriginTheme.CardShadow(),
-        Child = canvas,
-    };
+        var border = new Border
+        {
+            Width = width,
+            Height = height,
+            CornerRadius = new CornerRadius(cornerRadius),
+            ClipToBounds = true,
+            BorderBrush = OriginTheme.IsDark
+                ? new SolidColorBrush(Color.FromArgb(80, 255, 255, 255))
+                : new SolidColorBrush(Color.FromArgb(75, 15, 23, 42)),
+            BorderThickness = new Thickness(width < 32 ? 0.75 : 1),
+            Child = canvas,
+        };
+        if (withShadow)
+            border.BoxShadow = OriginTheme.CardShadow();
+        return border;
+    }
 }

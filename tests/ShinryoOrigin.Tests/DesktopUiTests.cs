@@ -517,7 +517,9 @@ public class DesktopUiTests
             Loc.SetLanguage(UiLanguage.Vietnamese);
             OriginTheme.SetMode(UiThemeMode.Dark);
             var emptyState = new WorkspaceState();
+            emptyState.Preferences.PersistToDisk = false;
             emptyState.Preferences.OnboardingCompleted = true; // Returning user -> compact waiting card, NO onboarding
+            emptyState.SetEditionMode(FmEditionMode.Desktop, savePreference: false);
             Assert.Empty(emptyState.World.Players);
             Assert.Empty(emptyState.World.Clubs);
             Assert.False(emptyState.World.IsLiveProcess);
@@ -2583,17 +2585,18 @@ public class DesktopUiTests
     [Fact]
     public void FmTouchEditionSwitchPersistsAndRendersUsbHubCleanly()
     {
-        // 1. UserPreferences JSON persistence round-trip for FM Touch mode & USB settings
-        var origPrefs = UserPreferences.Load();
+        // 1. UserPreferences JSON persistence round-trip for FM Touch mode & USB settings (isolated temp file)
+        string tempPrefsPath = Path.Combine(Path.GetTempPath(), $"shinryo-touch-prefs-{Guid.NewGuid():N}.json");
         try
         {
+            var origPrefs = UserPreferences.Load(tempPrefsPath);
             origPrefs.Edition = FmEditionMode.Touch;
             origPrefs.LastUsbHost = "127.0.0.1";
             origPrefs.LastUsbPort = 23456;
             origPrefs.LastUsbDeviceSerial = "TEST-USB-SERIAL-01";
-            origPrefs.Save();
+            origPrefs.Save(tempPrefsPath);
 
-            var reloaded = UserPreferences.Load();
+            var reloaded = UserPreferences.Load(tempPrefsPath);
             Assert.Equal(FmEditionMode.Touch, reloaded.Edition);
             Assert.Equal("127.0.0.1", reloaded.LastUsbHost);
             Assert.Equal(23456, reloaded.LastUsbPort);
@@ -2607,6 +2610,7 @@ public class DesktopUiTests
             HeadlessDispatcher.Run(() =>
             {
                 var state = new WorkspaceState(WorkspaceState.CreateEmptyLiveReadyWorld());
+                state.Preferences.PersistToDisk = false;
                 state.SetEditionMode(FmEditionMode.Desktop, savePreference: false);
                 var shell = new MainShellWindow(state, suppressAutoOnboarding: true, autoConnectLive: false);
                 shell.Width = 1400;
@@ -2711,11 +2715,153 @@ public class DesktopUiTests
         }
         finally
         {
-            origPrefs.Edition = FmEditionMode.Desktop;
-            origPrefs.LastUsbPort = 12345;
-            origPrefs.LastUsbDeviceSerial = "";
-            origPrefs.Save();
+            if (File.Exists(tempPrefsPath))
+                File.Delete(tempPrefsPath);
         }
+    }
+
+    [Fact]
+    public void ReturningUserStartHubKeepsModePickerOpenAndAllowsLanguageSwitchingAnytime()
+    {
+        var prevLang = Loc.IsVi ? UiLanguage.Vietnamese : UiLanguage.English;
+        var prevTheme = OriginTheme.IsDark ? UiThemeMode.Dark : UiThemeMode.Light;
+
+        // Read-only desktop process check must never throw
+        _ = Fm27LiveSession.IsDesktopGameProcessRunning();
+
+        HeadlessDispatcher.Run(() =>
+        {
+            try
+            {
+                Loc.SetLanguage(UiLanguage.Vietnamese);
+                OriginTheme.SetMode(UiThemeMode.Dark);
+
+                // Part 1: Returning user (LanguageChosen = true, OnboardingCompleted = true) with autoConnectLive: true
+                var state = new WorkspaceState(WorkspaceState.CreateEmptyLiveReadyWorld());
+                state.Preferences.Language = UiLanguage.Vietnamese;
+                state.Preferences.LanguageChosen = true;
+                state.Preferences.OnboardingCompleted = true;
+                state.Preferences.PersistToDisk = false;
+                state.SetEditionMode(FmEditionMode.Desktop, savePreference: false);
+
+                var shell = new MainShellWindow(state, suppressAutoOnboarding: false, autoConnectLive: true)
+                {
+                    Width = 1480,
+                    Height = 920,
+                };
+                shell.Show();
+                ForceLayout(shell);
+
+                // Start Hub must stay calmly open for mode/language choice — never auto-attached/dismissed
+                Assert.Empty(state.World.Players);
+                Assert.False(state.IsConnectingLive);
+                Assert.Null(shell.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagViBtn"));
+                Assert.Null(shell.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagEnBtn"));
+
+                static Button FindBtn(Window w, string name) =>
+                    w.GetVisualDescendants().OfType<Button>().First(b => b.Name == name && b.IsVisible);
+
+                var startLangVi = FindBtn(shell, "StartLangViBtn");
+                var startLangEn = FindBtn(shell, "StartLangEnBtn");
+                var footerLang = FindBtn(shell, "FooterLangBtn");
+                var desktopCard = FindBtn(shell, "StartModeDesktopBtn");
+                var touchCard = FindBtn(shell, "StartModeTouchBtn");
+                var connectBtn = FindBtn(shell, "StartConnectBtn");
+                Assert.True(startLangVi.IsEnabled);
+                Assert.True(startLangEn.IsEnabled);
+                Assert.True(footerLang.IsEnabled);
+                Assert.True(desktopCard.IsEnabled);
+                Assert.True(touchCard.IsEnabled);
+                Assert.True(connectBtn.IsEnabled);
+
+                // Switch to English inline on Start Hub
+                startLangEn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(UiLanguage.English, state.Preferences.Language);
+                Assert.False(Loc.IsVi);
+
+                // Switch back to Vietnamese inline on Start Hub
+                FindBtn(shell, "StartLangViBtn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(UiLanguage.Vietnamese, state.Preferences.Language);
+                Assert.True(Loc.IsVi);
+
+                // Mode cards stay interactive and never vanish when toggling Desktop <-> Touch
+                FindBtn(shell, "StartModeTouchBtn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(FmEditionMode.Touch, state.EditionMode);
+                Assert.Empty(state.World.Players);
+
+                FindBtn(shell, "StartModeDesktopBtn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(FmEditionMode.Desktop, state.EditionMode);
+                Assert.Empty(state.World.Players);
+
+                // Footer flag pill toggles VI <-> EN live
+                FindBtn(shell, "FooterLangBtn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Equal(UiLanguage.English, state.Preferences.Language);
+                Assert.False(Loc.IsVi);
+
+                // Returning user can re-open the full 2-Flag modal picker anytime
+                shell.ReopenLanguagePicker();
+                ForceLayout(shell);
+                var modalEn = FindBtn(shell, "LangFlagEnBtn");
+                modalEn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(shell);
+                Assert.Null(shell.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "LangFlagEnBtn"));
+                Assert.Equal(UiLanguage.English, state.Preferences.Language);
+
+                shell.Close();
+                HeadlessDispatcher.Pump();
+
+                // Part 2: First-time user (LanguageChosen = false, OnboardingCompleted = false) stays on Step 1 mode cards with inline VI/EN switcher
+                var firstState = new WorkspaceState(WorkspaceState.CreateEmptyLiveReadyWorld());
+                firstState.Preferences.Language = UiLanguage.English;
+                firstState.Preferences.LanguageChosen = false;
+                firstState.Preferences.OnboardingCompleted = false;
+                firstState.Preferences.PersistToDisk = false;
+                firstState.SetEditionMode(FmEditionMode.Desktop, savePreference: false);
+
+                var firstShell = new MainShellWindow(firstState, suppressAutoOnboarding: false, autoConnectLive: true)
+                {
+                    Width = 1480,
+                    Height = 920,
+                };
+                firstShell.Show();
+                ForceLayout(firstShell);
+
+                FindBtn(firstShell, "LangFlagViBtn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(firstShell);
+
+                Assert.True(Loc.IsVi);
+                Assert.Empty(firstState.World.Players);
+                Assert.False(firstState.IsConnectingLive);
+                Assert.Contains(firstShell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("HƯỚNG DẪN LẦN ĐẦU"));
+                var onbDesktop = FindBtn(firstShell, "OnboardingModeDesktopBtn");
+                var onbTouch = FindBtn(firstShell, "OnboardingModeTouchBtn");
+                Assert.True(onbDesktop.IsEnabled);
+                Assert.True(onbTouch.IsEnabled);
+                onbTouch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(firstShell);
+                Assert.Equal(FmEditionMode.Touch, firstState.EditionMode);
+                Assert.Empty(firstState.World.Players);
+
+                // Switch Onboarding header language VI -> EN cleanly in place
+                FindBtn(firstShell, "OnboardingLangEnBtn").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ForceLayout(firstShell);
+                Assert.False(Loc.IsVi);
+                Assert.Contains(firstShell.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("FIRST-TIME SETUP"));
+
+                firstShell.Close();
+                HeadlessDispatcher.Pump();
+            }
+            finally
+            {
+                Loc.SetLanguage(prevLang);
+                OriginTheme.SetMode(prevTheme);
+            }
+        });
     }
 
     static void SavePng(Window win, string path)

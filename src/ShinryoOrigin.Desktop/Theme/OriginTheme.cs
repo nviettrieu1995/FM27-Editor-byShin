@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -214,8 +215,16 @@ public static class OriginTheme
         styles.Add(accentBtn);
 
         var accentHover = new Style(x => x.OfType<Button>().Class("accent").Class(":pointerover"));
-        accentHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0EA5E9"))));
+        accentHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#0369A1"))));
+        accentHover.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new SolidColorBrush(Color.Parse("#38BDF8"))));
+        accentHover.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, Brushes.White));
         styles.Add(accentHover);
+
+        var accentHoverPresenter = new Style(x => x.OfType<Button>().Class("accent").Class(":pointerover").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"));
+        accentHoverPresenter.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new SolidColorBrush(Color.Parse("#0369A1"))));
+        accentHoverPresenter.Setters.Add(new Setter(ContentPresenter.BorderBrushProperty, new SolidColorBrush(Color.Parse("#38BDF8"))));
+        accentHoverPresenter.Setters.Add(new Setter(ContentPresenter.ForegroundProperty, Brushes.White));
+        styles.Add(accentHoverPresenter);
 
         var accentDisabled = new Style(x => x.OfType<Button>().Class("accent").Class(":disabled"));
         accentDisabled.Setters.Add(new Setter(Visual.OpacityProperty, 0.45));
@@ -230,8 +239,16 @@ public static class OriginTheme
         styles.Add(emeraldBtn);
 
         var emeraldHover = new Style(x => x.OfType<Button>().Class("primary-emerald").Class(":pointerover"));
-        emeraldHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#10B981"))));
+        emeraldHover.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.Parse("#047857"))));
+        emeraldHover.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new SolidColorBrush(Color.Parse("#34D399"))));
+        emeraldHover.Setters.Add(new Setter(TemplatedControl.ForegroundProperty, Brushes.White));
         styles.Add(emeraldHover);
+
+        var emeraldHoverPresenter = new Style(x => x.OfType<Button>().Class("primary-emerald").Class(":pointerover").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"));
+        emeraldHoverPresenter.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new SolidColorBrush(Color.Parse("#047857"))));
+        emeraldHoverPresenter.Setters.Add(new Setter(ContentPresenter.BorderBrushProperty, new SolidColorBrush(Color.Parse("#34D399"))));
+        emeraldHoverPresenter.Setters.Add(new Setter(ContentPresenter.ForegroundProperty, Brushes.White));
+        styles.Add(emeraldHoverPresenter);
 
         var emeraldDisabled = new Style(x => x.OfType<Button>().Class("primary-emerald").Class(":disabled"));
         emeraldDisabled.Setters.Add(new Setter(Visual.OpacityProperty, 0.45));
