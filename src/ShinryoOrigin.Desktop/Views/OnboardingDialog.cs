@@ -276,25 +276,25 @@ public sealed class OnboardingDialog : Window
         new(
             "11. FM Touch (USB)",
             "11. FM Touch (USB)",
-            "Desktop ↔ FM Touch Mode Switch & Live USB Editing (iOS & Android)",
-            "Chuyển chế độ Desktop ↔ FM Touch & Chỉnh Live qua cáp USB (iOS & Android)",
-            "Switch between PC/Mac Desktop and FM Touch Mobile just like Dark/Light mode, then edit over USB.",
-            "Bật/tắt giữa bản Desktop (PC/Mac) và FM Touch (Mobile) giống như đổi Dark/Light mode, cắm cáp USB chỉnh live trực tiếp.",
+            "FM Touch USB Live: Load Save, Edit & Save Game (iOS & Android)",
+            "FM Touch USB Live: Load Game, Sửa & Lưu Save (iOS & Android)",
+            "Switch Desktop ↔ FM Touch anytime, edit live RAM over USB, then save inside FM Touch.",
+            "Đổi Desktop ↔ FM Touch bất cứ lúc nào, chỉnh RAM trực tiếp qua USB rồi Save ngay trong FM Touch.",
             5,
             [
-                "Use the Desktop ↔ FM Touch switch right next to the Dark/Light button in the bottom status bar, in the top brand bar, or on the launch screen.",
-                "Android USB: Enable USB Debugging, plug in your cable, open FM Touch and load a save. In Live Tools → USB Mobile Hub, click Scan USB Devices and connect via Android USB (Root) or ADB Forward + GDB-RSP.",
-                "iOS / iPadOS USB: Plug in your Lightning/USB-C cable and tap Trust This Computer (ensure Apple Devices / usbmuxd is running on Windows). Start an authorized debugserver / pymobiledevice3 GDB-RSP session and click Connect iOS USB (usbmuxd) or Connect TCP / GDB-RSP.",
-                "All players, clubs, traits, tactics, Wonderkid Forge, and safe Diff/Undo/Save workflows work identically in FM Touch mode via ELF64 (Android) & Mach-O (iOS) auto-calibration.",
+                "1) Load Save First: Open FM Touch on Android or iPhone/iPad and enter your save game (not the Main Menu). Plug in USB — Android: enable USB Debugging + tap Allow (Root su, or gdbserver + adb forward); iOS: tap Trust + Apple Devices/usbmuxd + pymobiledevice3/iproxy.",
+                "2) Switch & Connect: Select FM Touch · USB Live on the Start Hub (or Desktop ↔ FM Touch switch). Check the 4 readiness lights or copy setup commands in Live Tools → USB Mobile Hub, then click Connect USB (auto-calibrates into touch-android-profile.json / touch-ios-profile.json).",
+                "3) Edit & Save to RAM: Edit players, clubs, traits, tactics, or Wonderkids on PC/Mac. Changes stay queued safely (Ctrl+Z to Undo, N unsaved patches to inspect) until you click Save to FM Touch (Ctrl+S), which writes asynchronously over USB without freezing the UI.",
+                "4) Save Game on Device: DO NOT reload an older save! Switch tabs inside FM Touch on your phone/iPad to see the new numbers immediately, then open the in-game Save Game menu and save to disk.",
             ],
             [
-                "Dùng công tắc Desktop ↔ FM Touch ngay cạnh nút Tối/Sáng ở thanh đáy, trên thanh tiêu đề hoặc ngay màn hình mở đầu.",
-                "Android qua USB: Bật Gỡ lỗi USB (USB Debugging), cắm cáp, mở FM Touch và vào sẵn file save. Tại Công cụ Live → Trung tâm USB, bấm Quét thiết bị USB rồi chọn Kết nối Android USB (Root) hoặc ADB Forward + GDB-RSP.",
-                "iOS / iPadOS qua USB: Cắm cáp Lightning/USB-C và bấm Tin cậy máy tính (trên Windows cần cài Apple Devices / iTunes để usbmuxd chạy). Mở phiên debugserver / pymobiledevice3 hợp lệ rồi bấm Kết nối iOS USB (usbmuxd) hoặc Kết nối Tunnel TCP / GDB-RSP.",
-                "Toàn bộ chức năng sửa cầu thủ, CLB, Traits, chiến thuật, tạo Wonderkid và kiểm soát Diff/Undo/Lưu an toàn đều dùng chung đồng nhất trên FM Touch nhờ bộ tự nhận diện ELF64 (Android) & Mach-O (iOS).",
+                "1) Mở & Load Save trước trên máy: Vào hẳn file save trong FM Touch trên Android / iPhone / iPad (không dừng ở Menu chính). Cắm cáp USB — Android: bật Gỡ lỗi USB + Cho phép (máy Root su, hoặc gdbserver + adb forward); iOS: bấm Tin cậy + Apple Devices/usbmuxd + pymobiledevice3/iproxy.",
+                "2) Chuyển chế độ & Kết nối: Chọn thẻ FM Touch · USB Live trên màn hình đầu (hoặc công tắc Desktop ↔ FM Touch). Xem 4 đèn kiểm tra / copy lệnh tại Công cụ Live → Trung tâm USB rồi bấm Kết nối USB (tự lưu cấu hình riêng touch-android-profile.json / touch-ios-profile.json).",
+                "3) Sửa & Ghi vào RAM: Chỉnh cầu thủ, CLB, Traits, chiến thuật, tạo Wonderkid ngay trên máy tính. Mọi thay đổi được xếp hàng chờ kiểm tra (Ctrl+Z hoàn tác, bấm N thay đổi chưa lưu để soi Diff) rồi bấm Lưu vào FM Touch (Ctrl+S) — ghi bất đồng bộ qua USB không đơ giao diện.",
+                "4) Lưu cứng Save ngay trong game: TUYỆT ĐỐI KHÔNG load lại save cũ! Chỉ cần chuyển sang tab khác rồi quay lại trong FM Touch trên điện thoại/iPad là thấy số liệu mới ngay, sau đó bấm Save Game (Lưu game) ngay trong FM Touch.",
             ],
-            "Switching between Desktop and FM Touch warns you first if you have unsaved edits so nothing is ever lost accidentally.",
-            "Khi chuyển giữa Desktop và FM Touch mà còn thay đổi chưa lưu, ứng dụng sẽ cảnh báo xác nhận trước để không bao giờ mất dữ liệu."),
+            "Live RAM editing does not open .fm/.fmt files on disk. After advancing days in FM Touch, press F5 to reload latest RAM before editing; if USB disconnects, replug cable and press F5.",
+            "Chế độ USB chỉnh trực tiếp RAM (không mở file .fm/.fmt trên đĩa). Khi chơi qua ngày mới trong FM Touch hãy bấm F5 để tải lại trước khi sửa tiếp; nếu tuột cáp chỉ cần cắm lại và bấm F5."),
     ];
 
     public OnboardingDialog(WorkspaceState state, Action<int> onJumpSection, int initialStep = 0, Action? onLanguageChanged = null)
@@ -597,8 +597,8 @@ public sealed class OnboardingDialog : Window
             {
                 Text = isTouch
                     ? Loc.T(
-                        $"⚠️ Important after clicking 'Save to FM Touch': DO NOT reload an old save! Simply switch tabs inside FM Touch to see updated stats, then use the in-game Save Game menu on your device.\nTip: Switch to tab '3. Screen Guide ({ScreenGuides.Count})' anytime for full USB Android / iOS setup and feature shortcuts.",
-                        $"⚠️ Lưu ý quan trọng khi nhấn 'Lưu vào FM Touch': KHÔNG load lại save cũ! Bạn chỉ cần chuyển màn hình trong FM Touch để thấy số liệu mới, sau đó bấm Lưu game (Save Game) ngay trong FM Touch trên điện thoại/iPad.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' bất cứ lúc nào để xem hướng dẫn chi tiết chế độ FM Touch USB iOS/Android.")
+                        $"⚠️ FM Touch Save & Load Workflow (RAM Live): 1) Load save in FM Touch → 2) Connect USB & edit → 3) Save to FM Touch ({saveShortcut}) → 4) Switch tabs inside FM Touch to refresh UI, then Save Game on your device (DO NOT reload an old save!). Press F5 after advancing days.\nTip: Open tab '3. Screen Guide ({ScreenGuides.Count})' → 11. FM Touch (USB) anytime for full Android / iOS setup.",
+                        $"⚠️ Quy trình Sửa & Lưu Save FM Touch (Chỉnh RAM Live): 1) Mở sẵn save trên điện thoại/iPad → 2) Nối USB & sửa trên máy tính → 3) Bấm Lưu vào FM Touch ({saveShortcut}) → 4) Chuyển tab trong FM Touch để thấy số mới rồi bấm Lưu game ngay trong FM Touch (TUYỆT ĐỐI KHÔNG load lại save cũ!). Sang ngày mới bấm F5 để tải lại.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' → 11. FM Touch (USB) để xem đủ hướng dẫn Android / iOS.")
                     : Loc.T(
                         $"⚠️ Important after clicking 'Save to FM27': DO NOT reload an old save! Simply switch screens inside FM27 to refresh the UI, then press {saveShortcut} inside FM27 to save permanently.\nTip: Switch to tab '3. Screen Guide ({ScreenGuides.Count})' anytime for full shortcuts (including Desktop ↔ FM Touch USB mode, Analytics & 1v1, and Tactics & Data Hub).",
                         $"⚠️ Lưu ý quan trọng khi nhấn 'Lưu vào FM27': KHÔNG load lại save cũ! Bạn chỉ cần chuyển sang tab khác trong FM27 để thấy số liệu mới, sau đó nhấn {saveShortcut} trong FM27 để lưu cứng.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' bất cứ lúc nào để xem hướng dẫn chi tiết từng thao tác (gồm chế độ FM Touch USB iOS/Android, Phân tích & 1v1, và bấm mã vị trí 20 ↔ 1)."),

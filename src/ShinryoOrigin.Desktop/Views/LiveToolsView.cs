@@ -1084,6 +1084,26 @@ public sealed class LiveToolsView : UserControl
             _usbGuideTabHost.Children.Add(MakeCopyCmdRow(Loc.T("iOS 17+ (pymobiledevice3)", "iOS 17+ (pymobiledevice3)"), UsbMobileDiscovery.BuildIosPymobileCommand(sel, port)));
             _usbGuideTabHost.Children.Add(MakeCopyCmdRow(Loc.T("Classic USB Tunnel (iproxy)", "Tunnel USB (iproxy)"), UsbMobileDiscovery.BuildIosIproxyCommand(sel, port)));
         }
+
+        string saveKey = OperatingSystem.IsMacOS() ? "⌘S" : "Ctrl+S";
+        string reloadKey = OperatingSystem.IsMacOS() ? "⌘R / F5" : "F5";
+        _usbGuideTabHost.Children.Add(new Border
+        {
+            Background = OriginTheme.CardBg,
+            BorderBrush = OriginTheme.AccentAmber,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 7),
+            Child = new TextBlock
+            {
+                Text = Loc.T(
+                    $"Save & Load Workflow (RAM Live — not disk .fm/.fmt): 1) Load your save in FM Touch → 2) Connect USB & edit on PC/Mac → 3) Click Save to FM Touch ({saveKey}) → 4) Switch tabs inside FM Touch to see changes, then Save Game inside FM Touch (DO NOT reload an old save!). Press {reloadKey} after advancing days.",
+                    $"Quy trình Sửa & Lưu Save (Chỉnh RAM Live — không mở file .fm/.fmt trên đĩa): 1) Vào sẵn save trong FM Touch → 2) Nối USB & sửa trên máy tính → 3) Bấm Lưu vào FM Touch ({saveKey}) → 4) Chuyển tab trong FM Touch để thấy số mới rồi bấm Save Game ngay trong game (KHÔNG load lại save cũ!). Sang ngày mới bấm {reloadKey} để tải lại."),
+                FontSize = 11.5,
+                Foreground = OriginTheme.TextPrimary,
+                TextWrapping = TextWrapping.Wrap,
+            },
+        });
     }
 
     async Task RunSmartUsbPrimaryActionAsync()

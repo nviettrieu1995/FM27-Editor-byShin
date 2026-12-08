@@ -1,16 +1,16 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.11.0`
+# ShinryoFM27-Origin `v3.11.1`
 
-**Clean-Room Windows x64 & macOS (Apple Silicon / Intel) Live Memory Editor, 3-Axis Tactical & Trait Advisor, Scouting Workbench, Data Hub & Interactive Bilingual Onboarding Suite for Football Manager 27**
+**Clean-Room Windows x64 & macOS (Apple Silicon / Intel) Live Memory Editor (Desktop + FM Touch USB), 3-Axis Tactical & Trait Advisor, Scouting Workbench, Data Hub & Interactive Bilingual Onboarding Suite for Football Manager 27**
 
-[![Download Latest Release](https://img.shields.io/badge/DOWNLOAD_LATEST-v3.11.0_(.exe_%2F_.app)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
+[![Download Latest Release](https://img.shields.io/badge/DOWNLOAD_LATEST-v3.11.1_(.exe_%2F_.app)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#quick-download-no-coding--no-net-required)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#for-developers-build-from-source)
 [![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#step-by-step-visual-screen-guide)
-[![Tests](https://img.shields.io/badge/Tests-100%20Passing-22C55E.svg)](#for-developers-build-from-source)
+[![Tests](https://img.shields.io/badge/Tests-101%20Passing-22C55E.svg)](#for-developers-build-from-source)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -27,9 +27,9 @@
 
 | Your Computer | Which File to Download | How to Run (30 Seconds) |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit PC / Laptop)** | **[`ShinryoFM27-Origin-v3.11.0-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-Windows-64bit.exe)** *(Recommended — Single `.exe`)*<br>or **[`ShinryoFM27-Origin-v3.11.0-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-Windows-Portable.zip)** *(ZIP archive)* | Double-click `.exe` to run immediately (no `.NET` install needed). If Windows SmartScreen appears, click **More info → Run anyway**. |
-| **MacBook Apple Silicon (M1 / M2 / M3 / M4, 2020+)** | **[`ShinryoFM27-Origin-v3.11.0-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Unzip → drag **`ShinryoFM27-Origin.app`** to **Applications**.<br>First-time unlock (unsigned app): run `xattr -cr /Applications/ShinryoFM27-Origin.app` in Terminal once. |
-| **MacBook Intel (2019 & older)** | **[`ShinryoFM27-Origin-v3.11.0-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-MacBook-Intel-OldMac.zip)** | Same steps: unzip → drag to **Applications** → run `xattr -cr /Applications/ShinryoFM27-Origin.app` once if macOS warns. |
+| **Windows 10 / 11 (64-bit PC / Laptop)** | **[`ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe)** *(Recommended — Single `.exe`)*<br>or **[`ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip)** *(ZIP archive)* | Double-click `.exe` to run immediately (no `.NET` install needed). If Windows SmartScreen appears, click **More info → Run anyway**. |
+| **MacBook Apple Silicon (M1 / M2 / M3 / M4, 2020+)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Unzip → drag **`ShinryoFM27-Origin.app`** to **Applications**.<br>First-time unlock (unsigned app): run `xattr -cr /Applications/ShinryoFM27-Origin.app` in Terminal once. |
+| **MacBook Intel (2019 & older)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip)** | Same steps: unzip → drag to **Applications** → run `xattr -cr /Applications/ShinryoFM27-Origin.app` once if macOS warns. |
 
 > **Not sure which MacBook file to pick?** Click the **Apple logo (``)** top-left → **About This Mac**: if **Chip** says `Apple M1 / M2 / M3 / M4` pick **AppleSilicon**; if **Processor** says `Intel` pick **Intel-OldMac**.
 
@@ -39,7 +39,7 @@
 
 Most conventional FM utilities behave like static spreadsheets—you tweak numbers blindly without knowing the CA impact, struggle to discover shortcuts, risk stale memory corruption when advancing in-game days, and jump between separate programs for editing, tactics, and scouting.
 
-**ShinryoFM27-Origin** brings a **fail-closed live RAM engine**, a **Pure-Editor Studio**, a **3-axis tactical & trait intelligence engine**, a **98-role Squad Builder with What-If Simulation**, a **league-wide Data Hub**, a **Moneyball Scouting Workbench**, a **Regen/Wonderkid Studio**, and an **in-app bilingual 10-Screen Step-by-Step Guide** into portable native executables for **Windows x64 (`.exe`) and macOS Apple Silicon / Intel (`.app`)**.
+**ShinryoFM27-Origin** brings a **fail-closed live RAM engine** (supporting both **FM27 Desktop** and **FM Touch USB**), a **Pure-Editor Studio**, a **3-axis tactical & trait intelligence engine**, a **98-role Squad Builder with What-If Simulation**, a **league-wide Data Hub**, a **Moneyball Scouting Workbench**, a **Regen/Wonderkid Studio**, and an **in-app bilingual 11-Screen Step-by-Step Guide** into portable native executables for **Windows x64 (`.exe`) and macOS Apple Silicon / Intel (`.app`)**.
 
 Built 100% from scratch under the MIT License with **zero bundled third-party offset tables** and an offline **20-club Sandbox Demo mode**.
 
@@ -47,9 +47,9 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ## What Sets It Apart from Conventional FM Utilities
 
-| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.11.0** |
+| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.11.1** |
 | :--- | :--- | :--- |
-| **Desktop ↔ FM Touch USB Mode** *(New in `v3.11.0`)* | Desktop-only tools with no iPad/Android workflow | **1-Click Desktop ↔ FM Touch Switch** (next to Dark/Light toggle) + **Guided USB Mobile Hub**: auto-detects plugged-in **Android** (ADB Root / ADB Forward + GDB-RSP, including Android 10–15 `extractNativeLibs="false"` APKs) & **iOS / iPadOS** (Apple `usbmuxd` / `pymobiledevice3` / `iproxy` with `jGetLoadedDynamicLibrariesInfos` JSON) with 4 live readiness lights, 1-click smart CTA, copyable setup commands, async non-blocking USB RAM writes, and isolated `touch-android-profile.json` / `touch-ios-profile.json` ABI profiles |
+| **Desktop ↔ FM Touch USB Mode** *(Improved in `v3.11.1`)* | Desktop-only tools with no iPad/Android workflow | **Non-hijacking Start Hub Mode Picker** (Desktop & FM Touch cards stay open until you choose) + **1-Click Desktop ↔ FM Touch Switch** + **Guided USB Mobile Hub**: auto-detects plugged-in **Android** (ADB Root / ADB Forward + GDB-RSP, including Android 10–15 `extractNativeLibs="false"` APKs) & **iOS / iPadOS** (Apple `usbmuxd` / `pymobiledevice3` / `iproxy` with `jGetLoadedDynamicLibrariesInfos` JSON) with 4 live readiness lights, 1-click smart CTA, copyable setup commands, async non-blocking USB RAM writes, and isolated `touch-android-profile.json` / `touch-ios-profile.json` ABI profiles *(see [Section 13](#13-fm-touch-usb-live--how-to-load-edit--save-game-android--ios) for save/load flow)* |
 | **Attribute Editing** | Edit raw 1–20 boxes blindly with no CA impact visibility | **Pure-Editor Studio**: live **Recommended CA (RCA)** estimator, **98-Role Budget Rebalancer** (shifts surplus points into core role primaries without inflating CA), **Surgical Clone DNA**, inline **`+N`/`-N` Delta Ghosting**, per-tab dirty counters (`•N`), and **Right-Click Field Revert** |
 | **Positions & Preferred Feet** | Type 14 numbers manually; basic Left/Right flag | **1-Click `20 ↔ 1` Position Code Toggles** (click any badge like `ST`, `AMC`, `DR` to flip between `20` and `1`), interactive **2D Pitch Map**, and **1–20 Left/Right Foot familiarity sliders** with 4 instant presets (`20/20 Either`, `20/12 Left`, `12/20 Right`, `Swap L ↔ R`) |
 | **Player Traits (63)** | Static checkboxes or generic textbook lists | **3-Axis Trait Engine**: auto-syncs to player's real **Active Tactics slot & role** (`Starter XI` / `Backup`), enforces **Attribute Gates & Foot Familiarity checks** (auto-demotes weak traits with reasons), scores **all 11 FM27 Presets + 7 Mentalities**, and sorts by **FitScore (0–99)** for 1-click `+ Add Top 4 Fitting` |
@@ -58,22 +58,22 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 | **Matchday Prep & Freeze** | Manual heal per player; freezes break after save reload/day pass | **Matchday Ready Top 18 + Self-Rebinding Freeze**: 1-click prepares Starting XI + 7 bench stars at 100% fitness/morale; pressing `F5` automatically rebinds freeze addresses via `PersonSubobjectAddress` without losing open Player Tabs |
 | **Memory Discovery** | Depends on static third-party pointer tables breaking every patch | Clean-room **PE32+ (MSVC x64) & Mach-O 64-bit (Itanium ABI)** RTTI & Vtable Auto-Calibrator + **self-healing live GameDate resolver** via contract timeline clustering |
 | **Tactics & Data Hub** | Separate third-party tactic planners or in-game-only charts | **98 unique FM27 roles**, 12 formations + `.fmf` detector, **4-Phase / 23-Instruction Deep Analysis**, `.md` Tactical Dossier export, **3 Hexagonal Team Radars vs League Avg**, and **Attack-vs-Defence League Scatter** |
-| **Bilingual Onboarding** | Steep learning curve with hidden features | **First-Launch Vietnam / USA Flag Picker** (`v3.9.6`) + Built-in **3-Step Bilingual Interactive Guide** (`VI` / `EN` live toggle) with step-by-step walkthroughs, pro tips & 1-click navigation for every workspace screen |
+| **Bilingual Onboarding** | Steep learning curve with hidden features | **First-Launch Vietnam / USA Flag Picker** + Always-accessible **Start Hub / Footer Flag Switcher** (`Tiếng Việt` / `English`, right-click / `F1` to re-open full flags) + Built-in **3-Step Bilingual 11-Screen Interactive Guide** |
 | **Distribution & License** | Closed-source, ad-supported, or paid tier locks | **100% Free & MIT Open Source**, self-contained portable **Windows `.exe` & macOS `.app`**, isolated vaults (`%LocalApplicationData%\ShinryoFM27-Origin\` / `~/Library/Application Support/ShinryoFM27-Origin/`) |
 
 ---
 
 ## Step-by-Step Visual Screen Guide
 
-*(All workspace screenshots below show the English UI of `v3.11.0`. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, or switch anytime between **EN** and **VI** from the bottom-right footer or inside the Interactive Guide.)*
+*(All workspace screenshots below show the English UI. On launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, on the Start Hub header, or anytime from the footer flag pill / `F1` menu.)*
 
-### 0. First-Launch Language Selection (Vietnam & USA Flags)
+### 0. Language Selection & Non-Hijacking Start Mode Picker
 ![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
 
 **Step-by-Step Walkthrough:**
-1. The very first time you open **ShinryoFM27-Origin**, a crisp two-flag overlay prompts you to pick **Vietnam (`Tiếng Việt`)** or **United States (`English (US)`)**.
-2. Clicking either flag immediately locks the UI, onboarding guide, tactical roles, and tooltips to your chosen language and persists `languageChosen` for future launches.
-3. Need to switch later? Click **`VI` / `EN`** in the bottom-right status bar anytime without restarting.
+1. On first launch, a two-flag modal prompts you to pick **Vietnam (`Tiếng Việt`)** or **United States (`English`)**.
+2. On every subsequent launch, the Start Hub calmly waits on screen with inline **`Tiếng Việt` | `English`** flag buttons and clickable **Desktop** / **FM Touch USB** cards showing live readiness pills (`✓ FM27 detected` / `USB Ready ✓`)—it never auto-dismisses before you pick your mode.
+3. Switch languages anytime without restarting via the **`Tiếng Việt` / `English`** flag pill in the bottom-right footer (right-click it or press **`F1`** to re-open the full 2-Flag picker).
 
 ---
 
@@ -187,13 +187,36 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ---
 
-### 12. Built-In Bilingual 10-Screen Step-by-Step Guide
+### 12. Built-In Bilingual 11-Screen Step-by-Step Guide
 ![Onboarding Screen Guide](docs/screenshots/12-onboarding-screen-guide.png)
 
 **Step-by-Step Walkthrough:**
-1. Click **Guide** (`Hướng dẫn`) in the bottom-right footer (or press **`F1` → Open Interactive Guide (10 Screens)**) anytime inside the app.
+1. Click **Guide** (`Hướng dẫn`) in the bottom-right footer (or press **`F1` → Open Interactive Guide (11 Screens)**) anytime inside the app.
 2. Toggle **`🌐 English → VI`** right inside the Guide header to switch walkthrough instructions between English and Vietnamese on the fly.
-3. Click any of the **10 Screen Pills**, read the numbered steps and **💡 Pro Tip**, then click **Open Screen →** to jump straight into that module.
+3. Click any of the **11 Screen Pills** (including **`11. FM Touch (USB)`**), read the numbered steps and **💡 Pro Tip**, then click **Open Screen →** to jump straight into that module.
+
+---
+
+### 13. FM Touch USB Live — How to Load, Edit & Save Game (Android & iOS)
+
+*(FM Touch USB mode edits **live RAM while FM Touch is running** — just like Desktop mode, it does **not** open `.fm` / `.fmt` files from disk.)*
+
+1. **Load Save First on Your Phone / iPad:**
+   - Open **FM Touch** on Android or iPhone/iPad and **load directly into your save game** *(do not stay on the Main Menu, which has 0 loaded players)*.
+   - Plug in your USB cable:
+     - **Android:** Enable **USB Debugging** and tap **Allow** on the device. Root (`su`) connects directly; non-root/GDB uses `adb forward` + `gdbserver` (ready-to-copy commands are shown inside **Live Tools → USB Mobile Hub**).
+     - **iOS / iPadOS:** Tap **Trust This Computer** (on Windows, ensure **Apple Devices / iTunes** is installed so `usbmuxd` runs), then start an authorized `debugserver` / `pymobiledevice3` / `iproxy` session.
+2. **Switch to FM Touch Mode & Connect:**
+   - Pick **FM Touch · USB Live** on the Start Hub (or use the **Desktop ↔ FM Touch** switch in the bottom footer / top bar).
+   - Click **Connect USB (FM Touch)** (or **Open USB Mobile Hub →** to verify the 4 readiness lights and connect in 1 click).
+   - First-time calibration builds an isolated ABI profile (`touch-android-profile.json` or `touch-ios-profile.json`) without affecting your Desktop profile.
+3. **Edit & Write to RAM (`Save to FM Touch`):**
+   - Edit players, attributes, positions, traits, clubs, tactics, or Wonderkids on your PC/Mac.
+   - Edits remain safely staged (`N unsaved patches`, atomic `Ctrl+Z` / `⌘Z` Undo) until you click **Save to FM Touch** (`Ctrl+S` / `⌘S`), which writes asynchronously over USB without freezing the UI.
+4. **Save Permanently Inside FM Touch (Crucial!):**
+   - **DO NOT reload an older save** on your phone/iPad after saving to RAM (reloading from disk overwrites RAM with old stats).
+   - Simply **switch tabs/screens inside FM Touch** (e.g., Profile → Squad → Profile) to see all edited stats updated immediately, then open FM Touch's in-game **Save Game** menu to write your updated save permanently to device storage.
+   - When you advance in-game days on your device, press **`F5`** (`⌘R` on macOS) in ShinryoFM27-Origin to reload fresh RAM before making more edits; if the cable disconnects, replug it and press **`F5`**.
 
 ---
 
@@ -201,10 +224,10 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 | Project | Responsibilities |
 | :--- | :--- |
-| `ShinryoOrigin.Core` | Domain entities (`PlayerEntity`, 54 `Attr`, 63 `TraitFlag`, 14 `PositionSlot`, 8 `PersonalityTrait`, `ContractClause`, `ClubEntity`, `StaffEntity`, `StadiumEntity`, `NationEntity`, `CompetitionEntity`), `Win32MemoryChannel` + `MacOsMemoryChannel` (Mach VM), clean-room `Fm27RuntimeScanner` (PE32+ MSVC x64 & Mach-O 64-bit Itanium ABI RTTI/Vtable resolver), `Fm27LiveSession` with fail-closed `MemoryTargetGuard`, `TransactionLedger` (Batch Undo/Redo, Diff staging, `MassEditEngine`), `FreezeRegistry`, and isolated cross-platform vaults (`%LocalApplicationData%` / `~/Library/Application Support`). |
+| `ShinryoOrigin.Core` | Domain entities (`PlayerEntity`, 54 `Attr`, 63 `TraitFlag`, 14 `PositionSlot`, 8 `PersonalityTrait`, `ContractClause`, `ClubEntity`, `StaffEntity`, `StadiumEntity`, `NationEntity`, `CompetitionEntity`), `Win32MemoryChannel` + `MacOsMemoryChannel` (Mach VM) + `AdbRootMemoryChannel` + `GdbRspMemoryChannel` + `UsbmuxdClient`, clean-room `Fm27RuntimeScanner` (PE32+ MSVC x64, Android ELF64 `extractNativeLibs="false"` APK probing, iOS Mach-O 64-bit Itanium ABI), `Fm27LiveSession` with fail-closed `MemoryTargetGuard`, `TransactionLedger` (async Batch Undo/Redo, Diff staging, `MassEditEngine`), `FreezeRegistry`, and isolated cross-platform vaults. |
 | `ShinryoOrigin.Analytics` | `RoleCatalog` (98 unique FM27 roles), `RoleEvaluator`, `TraitFitEngine` (3-axis attributes/foot + 11 presets + 7 mentalities + active tactics sync), `AttributeStudioEngine` (RCA estimator, role budget rebalancer, surgical Clone DNA), `FormationCatalog` (12 formations + `.fmf` probe), `TacticsEngine`, `LeagueDataHubEngine`, `TacticsDossierExporter`, and `ScoutingWorkbenchEngine`. |
-| `ShinryoOrigin.Desktop` | Cross-platform Avalonia 11.3 UI (`OriginTheme`, custom Skia/Drawing visuals `HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `MetricBar`, `DuelBar`, `PlayerPortraitControl`, `ClubCrestControl` with local facepack/logopack auto-resolver), multi-tab Player Studio, Diff Inspector, Live Tools diagnostics, bilingual 10-screen `OnboardingDialog`, and VI/EN localization. |
-| `ShinryoOrigin.Tests` | 67 xUnit unit, synthetic PE32+/Mach-O RAM safety, analytics, and headless Avalonia UI layout/visual verification tests. |
+| `ShinryoOrigin.Desktop` | Cross-platform Avalonia 11.3 UI (`OriginTheme`, custom Skia/Drawing visuals `HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `FlagBadgeControl`, `MetricBar`, `DuelBar`, `PlayerPortraitControl`, `ClubCrestControl` with local facepack/logopack auto-resolver), multi-tab Player Studio, Diff Inspector, Live Tools & Guided USB Mobile Hub, bilingual 11-screen `OnboardingDialog`, and VI/EN localization. |
+| `ShinryoOrigin.Tests` | 101 xUnit unit, synthetic PE32+/ELF64/Mach-O/GDB-RSP RAM safety, analytics, and headless Avalonia UI layout/visual verification tests. |
 
 ---
 
@@ -217,8 +240,8 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 | `Ctrl+Z` / `⌘Z` & `Ctrl+Y` / `⌘⇧Z` | Atomic **Undo / Redo** |
 | `Ctrl+D` / `⌘D` | **Pin / Compare** active player in Global A/B Compare Tray |
 | `Ctrl+1–7` / `⌘1–7` | Switch modules (`Players`, `Clubs`, `Squad Builder`, `Tactics & Data Hub`, `Scouting`, `Live Tools`, `Regen Studio`) |
-| `F5` / `⌘R` | **Reload live FM27** world while preserving current section & open player tabs |
-| `F1` | Open Help, Shortcuts & 10-Screen Interactive Guide |
+| `F5` / `⌘R` | **Reload live FM27 / FM Touch** world while preserving current section & open player tabs |
+| `F1` | Open Help, Shortcuts, Flag Language Picker & 11-Screen Interactive Guide |
 
 ---
 
@@ -228,7 +251,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ### Prerequisites
 - Windows 10 / 11 (x64) **or** macOS 12+ (Apple Silicon `arm64` / Intel `x64`)
-- [.NET 10 SDK](https://dotnet.microsoft.com/) (only required when building from source; packaged releases are self-contained)
+- [.NET 10 SDK](https://dotnet.microsoft.com/) *(only required when building from source; packaged releases are self-contained)*
 
 ### Build & Run Tests
 ```powershell
@@ -239,20 +262,20 @@ dotnet test ShinryoOrigin.slnx -c Release
 ### Package Standalone Portable Releases
 - **Windows x64:**
   ```powershell
-  .\scripts\build-release.ps1 -Version 3.11.0
+  .\scripts\build-release.ps1 -Version 3.11.1
   ```
-  Produces standalone `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-Windows-64bit.exe` and `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-Windows-Portable.zip`.
+  Produces standalone `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe` and `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`.
 - **macOS (`osx-arm64` Apple Silicon & `osx-x64` Intel `.app` Bundles):**
   - Cross-build from Windows:
     ```powershell
-    .\scripts\build-macos.ps1 -Version 3.11.0
+    .\scripts\build-macos.ps1 -Version 3.11.1
     ```
   - Native build on MacBook:
     ```bash
     chmod +x scripts/build-macos.sh
-    ./scripts/build-macos.sh 3.11.0
+    ./scripts/build-macos.sh 3.11.1
     ```
-  - Produces `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-MacBook-AppleSilicon-M1-M2-M3-M4.zip` and `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-MacBook-Intel-OldMac.zip`.
+  - Produces `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip` and `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`.
   - On macOS first launch (for unsigned/ad-hoc `.app` bundles), run once if Gatekeeper warns: `xattr -cr /Applications/ShinryoFM27-Origin.app`
   - **macOS Live Memory Note:** Live RAM reading/writing on macOS uses `Mach VM` (`task_for_pid` / `mach_vm_read_overwrite`). Desktop Steam builds may require debugger/task permission; sandboxed Apple Arcade builds block external `task_for_pid` by macOS design (Sandbox Demo mode always works out of the box).
 

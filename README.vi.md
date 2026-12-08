@@ -1,16 +1,16 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.11.0`
+# ShinryoFM27-Origin `v3.11.1`
 
-**Bộ công cụ Chỉnh sửa RAM Trực tiếp (Live Editor), Tư vấn Chiến thuật & Traits 3 Trục, Tuyển trạch, Data Hub & Hướng dẫn Từng bước Song ngữ (VI / EN) cho Football Manager 27 trên Windows x64 & macOS (Apple Silicon / Intel)**
+**Bộ công cụ Chỉnh sửa RAM Trực tiếp (Desktop + FM Touch USB), Tư vấn Chiến thuật & Traits 3 Trục, Tuyển trạch, Data Hub & Hướng dẫn Từng bước Song ngữ (VI / EN) cho Football Manager 27 trên Windows x64 & macOS (Apple Silicon / Intel)**
 
-[![Tải Bản Chạy Ngay](https://img.shields.io/badge/T%E1%BA%A2I_B%E1%BA%A2N_CH%E1%BA%A0Y_NGAY-v3.11.0_(.exe_%2F_MacBook)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
+[![Tải Bản Chạy Ngay](https://img.shields.io/badge/T%E1%BA%A2I_B%E1%BA%A2N_CH%E1%BA%A0Y_NGAY-v3.11.1_(.exe_%2F_MacBook)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#%EF%B8%8F-t%E1%BA%A3i-v%E1%BB%81-s%E1%BB%AD-d%E1%BB%A5ng-ngay-kh%C3%B4ng-c%E1%BA%A7n-c%C3%A0i-net--kh%C3%B4ng-c%E1%BA%A7n-code)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#d%C3%A0nh-cho-l%E1%BA%ADp-tr%C3%ACnh-vi%C3%AAn-t%E1%BB%B1-build-t%E1%BB%AB-m%C3%A3-ngu%E1%BB%93n)
-[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#h%C6%B0%E1%BB%9Bng-d%E1%BA%ABn-chi-ti%E1%BA%BFt-t%E1%BB%ABng-m%C3%A0n-h%C3%ACnh-v3110)
-[![Tests](https://img.shields.io/badge/Tests-100%20Passing-22C55E.svg)](#d%C3%A0nh-cho-l%E1%BA%ADp-tr%C3%ACnh-vi%C3%AAn-t%E1%BB%B1-build-t%E1%BB%AB-m%C3%A3-ngu%E1%BB%93n)
+[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#h%C6%B0%E1%BB%9Bng-d%E1%BA%ABn-chi-ti%E1%BA%BFt-t%E1%BB%ABng-m%C3%A0n-h%C3%ACnh-v3111)
+[![Tests](https://img.shields.io/badge/Tests-101%20Passing-22C55E.svg)](#d%C3%A0nh-cho-l%E1%BA%ADp-tr%C3%ACnh-vi%C3%AAn-t%E1%BB%B1-build-t%E1%BB%AB-m%C3%A3-ngu%E1%BB%93n)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -27,9 +27,9 @@
 
 | Bạn Đang Dùng Máy Nào? | Tải Đúng File Này | Cách Mở Nhanh (30 Giây) |
 | :--- | :--- | :--- |
-| **Máy Windows (PC / Laptop Win 10 & 11)** | **[`ShinryoFM27-Origin-v3.11.0-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-Windows-64bit.exe)** *(Khuyên dùng — bấm chạy thẳng)*<br>hoặc **[`ShinryoFM27-Origin-v3.11.0-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-Windows-Portable.zip)** *(bản nén ZIP)* | Bấm đúp file `.exe` để mở ngay (không cần cài thêm gì). Nếu Windows Defender hiện màn hình xanh chặn app mới, bấm **More info → Run anyway**. |
-| **MacBook chip Apple Silicon (M1 / M2 / M3 / M4 — 2020 trở lên)** | **[`ShinryoFM27-Origin-v3.11.0-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Giải nén → kéo **`ShinryoFM27-Origin.app`** vào thư mục **Applications**.<br>Lần đầu mở nếu macOS báo chưa xác minh nhà phát triển, mở **Terminal** chạy 1 dòng: `xattr -cr /Applications/ShinryoFM27-Origin.app` |
-| **MacBook chip Intel (đời cũ 2019 trở về trước)** | **[`ShinryoFM27-Origin-v3.11.0-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.0/ShinryoFM27-Origin-v3.11.0-MacBook-Intel-OldMac.zip)** | Giải nén → kéo vào **Applications** → chạy 1 lần `xattr -cr /Applications/ShinryoFM27-Origin.app` nếu macOS cảnh báo. |
+| **Máy Windows (PC / Laptop Win 10 & 11)** | **[`ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe)** *(Khuyên dùng — bấm chạy thẳng)*<br>hoặc **[`ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip)** *(bản nén ZIP)* | Bấm đúp file `.exe` để mở ngay (không cần cài thêm gì). Nếu Windows Defender hiện màn hình xanh chặn app mới, bấm **More info → Run anyway**. |
+| **MacBook chip Apple Silicon (M1 / M2 / M3 / M4 — 2020 trở lên)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Giải nén → kéo **`ShinryoFM27-Origin.app`** vào thư mục **Applications**.<br>Lần đầu mở nếu macOS báo chưa xác minh nhà phát triển, mở **Terminal** chạy 1 dòng: `xattr -cr /Applications/ShinryoFM27-Origin.app` |
+| **MacBook chip Intel (đời cũ 2019 trở về trước)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip)** | Giải nén → kéo vào **Applications** → chạy 1 lần `xattr -cr /Applications/ShinryoFM27-Origin.app` nếu macOS cảnh báo. |
 
 > **Cách kiểm tra MacBook chip gì trong 3 giây:** Bấm **Logo Táo (``)** góc trên trái → **Giới thiệu về máy Mac này (About This Mac)**: thấy **Apple M1/M2/M3/M4** chọn bản **AppleSilicon**; thấy **Intel** chọn bản **Intel-OldMac**.
 
@@ -39,15 +39,15 @@
 
 Phần lớn các công cụ hỗ trợ Football Manager truyền thống thường tách rời từng mảng (muốn soi cầu thủ dùng một phần mềm, muốn chỉnh chỉ số mở phần mềm khác, muốn thử chiến thuật phải tự tính ngoài), sửa chỉ số kiểu nhập tay rời rạc không kiểm soát CA, thiếu hướng dẫn trực quan cho người mới và tiềm ẩn rủi ro ghi nhầm vùng nhớ khi game qua ngày.
 
-**ShinryoFM27-Origin v3.11.0** được xây dựng **mới hoàn toàn 100% từ đầu** theo giấy phép **MIT**, gom toàn bộ quy trình **Chỉnh sửa Live RAM đóng-an-toàn – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Regen/Wonderkid – Chọn ngôn ngữ bằng 2 lá cờ Việt Nam / Mỹ ngay lần mở đầu – kèm Hướng dẫn tương tác từng bước 10 màn hình ngay trong app** vào bản chạy độc lập cho **Windows x64 (`.exe`) và macOS Apple Silicon / Intel (`.app`)** (kèm chế độ **Sandbox Demo 20 CLB** trải nghiệm ngay khi chưa mở game).
+**ShinryoFM27-Origin v3.11.1** được xây dựng **mới hoàn toàn 100% từ đầu** theo giấy phép **MIT**, gom toàn bộ quy trình **Chỉnh sửa Live RAM đóng-an-toàn (cả bản Desktop lẫn FM Touch USB iOS/Android) – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Regen/Wonderkid – Chọn ngôn ngữ bằng 2 lá cờ Việt Nam / Mỹ mọi lúc – kèm Hướng dẫn tương tác từng bước 11 màn hình ngay trong app** vào bản chạy độc lập cho **Windows x64 (`.exe`) và macOS Apple Silicon / Intel (`.app`)** (kèm chế độ **Sandbox Demo 20 CLB** trải nghiệm ngay khi chưa mở game).
 
 ---
 
 ## Những điểm khác biệt vượt trội so với các công cụ khác
 
-| Tiêu chí | Các công cụ chỉnh sửa / soi FM thông thường | **ShinryoFM27-Origin v3.11.0** |
+| Tiêu chí | Các công cụ chỉnh sửa / soi FM thông thường | **ShinryoFM27-Origin v3.11.1** |
 | :--- | :--- | :--- |
-| **Chế độ Desktop ↔ FM Touch USB** *(Mới ở `v3.11.0`)* | Chỉ chạy cho bản PC/Mac, không hỗ trợ chỉnh live điện thoại / iPad | **Nút chuyển nhanh Desktop ↔ FM Touch** (ngay cạnh nút Dark/Light) + **Trung tâm USB Mobile có đèn dẫn đường**: tự dò cáp **Android** (ADB Root / ADB Forward + GDB-RSP, hỗ trợ cả APK `extractNativeLibs="false"` Android 10–15) & **iOS / iPadOS** (Apple `usbmuxd` / `pymobiledevice3` / `iproxy`), 4 đèn kiểm tra môi trường, nút kết nối thông minh 1 chạm, lệnh copy sẵn theo thiết bị, ghi RAM USB bất đồng bộ không đứng UI, và cô lập riêng `touch-android-profile.json` / `touch-ios-profile.json` |
+| **Chế độ Desktop ↔ FM Touch USB** *(Cải tiến ở `v3.11.1`)* | Chỉ chạy cho bản PC/Mac, không hỗ trợ chỉnh live điện thoại / iPad | **Thẻ chọn chế độ không tự tắt khi mở app** (giữ nguyên bảng chọn Desktop & FM Touch để bạn bấm) + **Nút chuyển nhanh Desktop ↔ FM Touch** + **Trung tâm USB Mobile có đèn dẫn đường**: tự dò cáp **Android** (ADB Root / ADB Forward + GDB-RSP, hỗ trợ cả APK `extractNativeLibs="false"` Android 10–15) & **iOS / iPadOS** (Apple `usbmuxd` / `pymobiledevice3` / `iproxy`), 4 đèn kiểm tra môi trường, nút kết nối thông minh 1 chạm, lệnh copy sẵn theo thiết bị, ghi RAM USB bất đồng bộ không đứng UI, và cô lập riêng `touch-android-profile.json` / `touch-ios-profile.json` *(xem [Mục 13](#13-h%C6%B0%E1%BB%9Bng-d%E1%BA%ABn-d%C3%B9ng-fm-touch-usb--load-game-s%E1%BB%ADa--l%C6%B0u-save-android--ios) cho quy trình Sửa & Lưu save)* |
 | **Chỉnh chỉ số & Kiểm soát CA** | Nhập số từng ô thủ công, dễ làm lệch CA hoặc mất cân bằng vai trò | **Pure-Editor Studio**: có đồng hồ **CA gợi ý (RCA)** tính theo thời gian thực, **Dồn điểm chuẩn Role** (tối ưu đúng chỉ số chính của 1 trong 98 vai trò mà không đẩy lố CA), **Chép DNA thông minh**, hiển thị **Delta Ghosting (`+N`/`-N`)**, chấm số lượng thay đổi trên từng tab (`•N`) và **Chuột phải để khôi phục từng ô** |
 | **Vị trí & Chân Trái / Phải** | Gõ tay từng số cho 14 vị trí; chỉnh chân thuận sơ sài | **Bấm 1 chạm nút Mã vị trí (`ST`, `AMC`, `DR`…) để BẬT/TẮT tức thì `20 ↔ 1`**, bản đồ **Sân 2D tương tác**, và thanh **Chân Trái / Phải 1–20 riêng biệt** kèm 4 preset nhanh (`Thuận 2 chân 20/20`, `Chân trái 20/12`, `Chân phải 12/20`, `Đổi L ↔ R`) |
 | **Gợi ý 63 Tuyệt kỹ (Traits) 3 Trục** | Danh sách checkbox tĩnh hoặc gợi ý máy móc theo vị trí chung | **Tự động đồng bộ theo Tactics đang xếp** (`Đá chính XI` / `Dự bị` / `Khớp sơ đồ`), có **Cổng chỉ số (Attribute Gate)** & **Kiểm tra chân thuận** tự hạ hạng trait nếu cầu thủ thiếu lực (vd: `Ném biên xa căng` hạ nếu `Ném biên dài < 13`), chấm điểm theo **đủ 11 Lối đá + 7 Tâm lý**, sắp xếp theo **`FitScore` (0–99đ)** cho nút **`+ Gợi ý Top 4 hợp`** |
@@ -56,22 +56,22 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 | **Chuẩn bị Top 18 & Tự nối Freeze** | Hồi thể lực từng người; freeze hay hỏng sau khi qua ngày / F5 | **Sẵn sàng Top 18 + Đóng băng tự bắt lại địa chỉ**: 1 click hồi 100% Thể lực / Cảm giác bóng / Tinh thần cho 11 đá chính + 7 dự bị mạnh nhất; nhấn `F5` tự động nối lại địa chỉ freeze qua `PersonSubobjectAddress` và **không đá người dùng khỏi tab đang mở** |
 | **Tự dò bộ nhớ (Auto-Calibrator)** | Phụ thuộc bảng offset đóng gói cứng từ bên thứ ba | `Fm27RuntimeScanner` phân tích **PE32+ (MSVC x64) & Mach-O 64-bit (Itanium C++ ABI)** ngay lúc chạy + tự khôi phục `GameDate` theo cụm ngày hợp đồng, 0% bảng offset bên thứ ba |
 | **Tactics 98 Role + Data Hub + Regen** | Tách rời từng app hoặc thiếu biểu đồ tổng quan giải đấu | **98 vai trò FM27**, 12 sơ đồ + đọc `.fmf`, **4 Giai đoạn / 23 Chỉ đạo**, xuất `.md`, **3 Radar CLB vs Giải**, **Phân tán Công/Thủ toàn giải**, lọc **Tuyển trạch đa điều kiện**, sửa **CLB/Staff**, và **Lò Wonderkid** |
-| **Onboarding Từng bước Song ngữ** | Khó biết hết tính năng ẩn & phím tắt hữu ích | **Màn hình chọn 2 lá cờ Việt Nam / Mỹ ở lần mở đầu tiên** (`v3.9.6`) + tích hợp sẵn **Hướng dẫn Từng bước cho 10 Màn hình** ngay trong app (nút **Hướng dẫn** / `F1`), cho phép **đổi live VI ↔ EN**, kèm **Mẹo thao tác nhanh** và nút **Mở màn hình này →** |
+| **Onboarding Từng bước Song ngữ** | Khó biết hết tính năng ẩn & phím tắt hữu ích | **Màn hình chọn 2 lá cờ Việt Nam / Mỹ** + Nút đổi cờ **Tiếng Việt / English** ngay màn hình đầu & thanh đáy (chuột phải / `F1` mở lại bảng cờ lớn) + **Hướng dẫn 11 Màn hình** ngay trong app |
 | **Miễn phí 100%, Portable & MIT** | Khóa tính năng trả phí, gắn quảng cáo hoặc đóng mã nguồn | Chạy thẳng bằng **`.exe` (Windows x64) hoặc `.app` (macOS Apple Silicon / Intel)**, dữ liệu lưu riêng (`%LocalApplicationData%\ShinryoFM27-Origin\` hoặc `~/Library/Application Support/ShinryoFM27-Origin/`) |
 
 ---
 
-## Hướng dẫn Chi tiết Từng màn hình (`v3.11.0`)
+## Hướng dẫn Chi tiết Từng màn hình (`v3.11.1`)
 
-*(Toàn bộ ảnh giao diện dưới đây chụp trực tiếp từ bản **tiếng Anh** của `v3.11.0` để đồng bộ cho cộng đồng GitHub; ở lần mở tool đầu tiên bạn sẽ chọn **lá cờ Việt Nam (`Tiếng Việt`)** hoặc **lá cờ Mỹ (`English`)**, và vẫn có thể chuyển tự do **VI ↔ EN** ở góc dưới bên phải bất cứ lúc nào.)*
+*(Toàn bộ ảnh giao diện dưới đây chụp trực tiếp từ bản tiếng Anh để đồng bộ cho cộng đồng GitHub; ở lần mở đầu tiên bạn chọn **lá cờ Việt Nam (`Tiếng Việt`)** hoặc **lá cờ Mỹ (`English`)**, và ở những lần mở sau luôn có nút cờ chuyển **`Tiếng Việt` | `English`** ngay trên màn hình khởi động lẫn góc dưới bên phải.)*
 
-### 0. Màn hình Chọn Ngôn ngữ Lần đầu (2 Lá cờ Việt Nam & Mỹ)
+### 0. Chọn Ngôn ngữ & Thẻ Chọn Chế độ Desktop / FM Touch
 ![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
 
 **Hướng dẫn thao tác từng bước:**
-1. Ngay khi mở **ShinryoFM27-Origin** lần đầu tiên, cửa sổ nổi bật hiện ra 2 lá cờ **Việt Nam (`Tiếng Việt`)** và **Hoa Kỳ (`English (US)`)** để bạn chọn nhanh trước khi vào app.
-2. Bấm vào một trong hai lá cờ sẽ áp dụng ngôn ngữ tương ứng cho toàn bộ giao diện, hướng dẫn lần đầu (Onboarding) và tên vai trò/tuyệt kỹ, đồng thời lưu trạng thái `languageChosen` cho các lần mở sau.
-3. Sau này nếu muốn đổi ngôn ngữ, chỉ cần bấm nút **`VI` / `EN`** ở thanh trạng thái góc dưới bên phải.
+1. Lần mở **ShinryoFM27-Origin** đầu tiên, bảng chọn 2 lá cờ **Việt Nam (`Tiếng Việt`)** và **Hoa Kỳ (`English`)** hiện ra để bạn chọn trước khi vào app.
+2. Từ các lần mở sau, màn hình khởi động giữ nguyên **2 thẻ chọn chế độ `Football Manager 27 · Desktop` và `FM Touch · USB Live`** kèm cụm nút cờ **`Tiếng Việt` | `English`** ngay góc phải tiêu đề — không bao giờ tự động tắt mất trước khi bạn kịp bấm chọn!
+3. Bạn luôn có thể đổi ngôn ngữ bất cứ lúc nào ở pill cờ **`Tiếng Việt` / `English`** dưới thanh trạng thái (hoặc chuột phải / nhấn **`F1`** để mở lại bảng chọn 2 lá cờ lớn).
 
 ---
 
@@ -185,22 +185,45 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 
 ---
 
-### 12. Cửa sổ Hướng dẫn Từng bước Song ngữ (10 Màn hình) ngay trong App
+### 12. Cửa sổ Hướng dẫn Từng bước Song ngữ (11 Màn hình) ngay trong App
 ![Onboarding Screen Guide](docs/screenshots/12-onboarding-screen-guide.png)
 
 **Hướng dẫn thao tác từng bước:**
-1. Bấm nút **Hướng dẫn (`Guide`)** ở góc dưới phải (hoặc nhấn **`F1` → Mở Hướng dẫn 10 Màn hình**) bất cứ lúc nào khi đang dùng app.
+1. Bấm nút **Hướng dẫn (`Guide`)** ở góc dưới phải (hoặc nhấn **`F1` → Mở Hướng dẫn 11 Màn hình**) bất cứ lúc nào khi đang dùng app.
 2. Bấm nút **`🌐 Tiếng Việt → EN`** (hoặc **`🌐 English → VI`**) ngay trên tiêu đề cửa sổ Hướng dẫn để đọc hướng dẫn chi tiết bằng cả hai ngôn ngữ.
-3. Bấm chọn lần lượt **10 chip màn hình**, xem các bước đánh số `1-2-3-4` kèm **💡 Mẹo thao tác nhanh**, rồi bấm **Mở màn hình này →** để nhảy thẳng tới khu vực tương ứng.
+3. Bấm chọn lần lượt **11 chip màn hình** (gồm cả mục **`11. FM Touch (USB)`**), xem các bước đánh số `1-2-3-4` kèm **💡 Mẹo thao tác nhanh**, rồi bấm **Mở màn hình này →** để nhảy thẳng tới khu vực tương ứng.
+
+---
+
+### 13. Hướng dẫn Dùng FM Touch USB — Load Game, Sửa & Lưu Save (Android & iOS)
+
+*(Chế độ **FM Touch USB** chỉnh trực tiếp **RAM khi game đang chạy**, giống bản Desktop — **không** mở file `.fm` / `.fmt` ngoài đĩa.)*
+
+1. **Bước 1 — Mở game & Load Save trên điện thoại / iPad trước:**
+   - Trên **Android / iPhone / iPad**, mở **FM Touch** và **vào hẳn file save của bạn** *(không dừng ở Menu chính vì lúc đó game chưa nạp cầu thủ — 0 players)*.
+   - Cắm cáp USB vào PC/Mac:
+     - **Android:** Bật **USB Debugging (Gỡ lỗi USB)**, bấm **Cho phép (Allow)**. Máy có **Root (`su`)** kết nối thẳng; máy chưa Root dùng `adb forward` + `gdbserver` (app đã dựng sẵn lệnh copy theo đúng máy trong **Công cụ Live → Trung tâm USB**).
+     - **iOS / iPadOS:** Bấm **Tin cậy máy tính (Trust)** (trên Windows cần cài **Apple Devices / iTunes** để dịch vụ `usbmuxd` chạy), sau đó mở phiên `debugserver` / `pymobiledevice3` / `iproxy` theo lệnh copy sẵn trong app.
+2. **Bước 2 — Chuyển sang chế độ FM Touch & Kết nối:**
+   - Chọn thẻ **FM Touch · USB Live** ngay màn hình mở đầu (hoặc bấm công tắc **Desktop ↔ FM Touch** cạnh nút Tối/Sáng ở thanh đáy / thanh trên).
+   - Bấm **Kết nối USB (FM Touch)** (hoặc bấm **Mở Trung tâm USB →** để kiểm tra 4 đèn môi trường và kết nối 1 chạm).
+   - Lần đầu kết nối build mới, app tự quét cấu trúc ELF64 (Android) / Mach-O (iOS) và lưu riêng vào `touch-android-profile.json` / `touch-ios-profile.json` mà không đụng tới bản Desktop.
+3. **Bước 3 — Chỉnh sửa & Ghi vào RAM (`Lưu vào FM Touch`):**
+   - Sửa cầu thủ, chỉ số, vị trí, chân thuận, Traits, CLB, chiến thuật hoặc tạo Wonderkid ngay trên máy tính.
+   - Mọi thay đổi được xếp hàng an toàn (`N thay đổi chưa lưu`, hỗ trợ `Ctrl+Z` / `⌘Z` hoàn tác) cho tới khi bạn bấm **Lưu vào FM Touch** (`Ctrl+S` / `⌘S`) — ghi bất đồng bộ qua cáp USB không làm đơ giao diện.
+4. **Bước 4 — Lưu cứng File Save ngay trong FM Touch (Quan trọng!):**
+   - **TUYỆT ĐỐI KHÔNG Load lại save cũ** trên điện thoại/iPad sau khi bấm Lưu vào FM Touch (nếu load lại save cũ từ ổ đĩa, game sẽ ghi đè mất phần vừa sửa trong RAM).
+   - Chỉ cần **chuyển sang tab khác rồi quay lại** trong FM Touch (vd: Hồ sơ → Đội hình → Hồ sơ) là thấy toàn bộ số liệu mới cập nhật ngay, rồi vào menu **Save Game (Lưu game)** ngay trong FM Touch để lưu cứng xuống bộ nhớ máy.
+   - Sau khi chơi qua ngày mới trong FM Touch, bấm **`F5`** (`⌘R` trên macOS) trên tool để tải lại dữ liệu ngày mới trước khi sửa tiếp; nếu tuột cáp hoặc tắt game chỉ cần cắm lại cáp và bấm **`F5`**.
 
 ---
 
 ## Kiến trúc hệ thống
 
-- **`ShinryoOrigin.Core`**: Mô hình domain (54 chỉ số, 63 Traits, 14 vị trí, 8 chỉ số tính cách ẩn, điều khoản hợp đồng, CLB, Staff, SVĐ, Giải đấu), kênh đọc/ghi `Win32MemoryChannel` + `MacOsMemoryChannel` (Mach VM), `Fm27RuntimeScanner` tự dò **PE32+ (MSVC x64) & Mach-O 64-bit (Itanium ABI)** RTTI/Vtable, `Fm27LiveSession` kèm **`MemoryTargetGuard` đóng-an-toàn**, `TransactionLedger` (Hoàn tác/Làm lại theo Batch, Diff staging, `MassEditEngine`), `FreezeRegistry`, và kho lưu trữ cục bộ đa nền tảng.
+- **`ShinryoOrigin.Core`**: Mô hình domain (54 chỉ số, 63 Traits, 14 vị trí, 8 chỉ số tính cách ẩn, điều khoản hợp đồng, CLB, Staff, SVĐ, Giải đấu), kênh đọc/ghi `Win32MemoryChannel` + `MacOsMemoryChannel` (Mach VM) + `AdbRootMemoryChannel` + `GdbRspMemoryChannel` + `UsbmuxdClient`, `Fm27RuntimeScanner` tự dò **PE32+ (MSVC x64)**, **Android ELF64 (`extractNativeLibs="false"` APK)** & **iOS Mach-O 64-bit (Itanium C++ ABI)**, `Fm27LiveSession` kèm **`MemoryTargetGuard` đóng-an-toàn**, `TransactionLedger` (Hoàn tác/Làm lại bất đồng bộ theo Batch, Diff staging, `MassEditEngine`), `FreezeRegistry`, và kho lưu trữ cục bộ đa nền tảng.
 - **`ShinryoOrigin.Analytics`**: `RoleCatalog` (98 vai trò FM27 riêng biệt), `TraitFitEngine` (3 trục: chỉ số thật/chân thuận + 11 lối đá + 7 tâm lý + đồng bộ Tactics), `AttributeStudioEngine` (RCA, Dồn điểm Role, Chép DNA), `FormationCatalog` (12 sơ đồ + đọc `.fmf`), `TacticsEngine`, `LeagueDataHubEngine`, `TacticsDossierExporter` (`.md`), và `ScoutingWorkbenchEngine`.
-- **`ShinryoOrigin.Desktop`**: Ứng dụng đa nền tảng Windows x64 & macOS Avalonia 11.3, đồ họa vector gốc (`HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `MetricBar`, `DuelBar`), tự nhận diện bộ ảnh/logo FM tại máy người dùng, cửa sổ `OnboardingDialog` 10 màn hình song ngữ, và giao diện Dark/Light.
-- **`ShinryoOrigin.Tests`**: Bộ 67 bài test xUnit kiểm chứng logic phân tích, ghi/hoàn tác RAM giả lập PE32+/Mach-O và render giao diện headless.
+- **`ShinryoOrigin.Desktop`**: Ứng dụng đa nền tảng Windows x64 & macOS Avalonia 11.3, đồ họa vector gốc (`HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `FlagBadgeControl`, `MetricBar`, `DuelBar`), tự nhận diện bộ ảnh/logo FM tại máy người dùng, `LiveToolsView` tích hợp Trung tâm USB Mobile, cửa sổ `OnboardingDialog` 11 màn hình song ngữ, và giao diện Dark/Light.
+- **`ShinryoOrigin.Tests`**: Bộ 101 bài test xUnit kiểm chứng logic phân tích, ghi/hoàn tác RAM giả lập PE32+/ELF64/Mach-O/GDB-RSP và render giao diện headless.
 
 ---
 
@@ -209,12 +232,12 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 | Phím tắt (Windows / macOS) | Chức năng |
 | :--- | :--- |
 | `Ctrl+K` / `⌘K` | Mở bảng **Tìm nhanh Cầu thủ & CLB** |
-| `Ctrl+S` / `⌘S` | **Lưu các thay đổi đang chờ** xuống game (hoặc Sandbox) |
+| `Ctrl+S` / `⌘S` | **Lưu các thay đổi đang chờ** xuống game (Desktop / FM Touch / Sandbox) |
 | `Ctrl+Z` / `⌘Z` & `Ctrl+Y` / `⌘⇧Z` | **Hoàn tác / Làm lại** nguyên cụm thao tác |
 | `Ctrl+D` / `⌘D` | **Ghim / So sánh nhanh** cầu thủ đang xem vào Khay A/B |
 | `Ctrl+1–7` / `⌘1–7` | Chuyển nhanh giữa 7 màn hình chức năng |
-| `F5` / `⌘R` | **Tải lại dữ liệu FM27 sống** (giữ nguyên tab cầu thủ & màn hình hiện tại) |
-| `F1` | Mở hộp thoại Phím tắt & Hướng dẫn 10 Màn hình |
+| `F5` / `⌘R` | **Tải lại dữ liệu FM27 / FM Touch sống** (giữ nguyên tab cầu thủ & màn hình hiện tại) |
+| `F1` | Mở hộp thoại Phím tắt, Đổi cờ ngôn ngữ & Hướng dẫn 11 Màn hình |
 
 ---
 
@@ -226,7 +249,7 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 - Windows 10 / 11 (x64) **hoặc** macOS 12+ (Apple Silicon `arm64` / Intel `x64`)
 - [.NET 10 SDK](https://dotnet.microsoft.com/) *(bản `.exe` / `.app` phát hành sẵn là bản độc lập tự chứa runtime, người dùng cuối không cần cài thêm .NET)*
 
-### Chạy bộ kiểm thử Release (73 tests)
+### Chạy bộ kiểm thử Release (101 tests)
 ```powershell
 dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release
@@ -235,20 +258,20 @@ dotnet test ShinryoOrigin.slnx -c Release
 ### Đóng gói bản Portable phát hành (Windows & macOS)
 - **Windows x64:**
   ```powershell
-  .\scripts\build-release.ps1 -Version 3.11.0
+  .\scripts\build-release.ps1 -Version 3.11.1
   ```
-  Xuất ra bộ file dễ nhận diện tại `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-Windows-64bit.exe` và `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-Windows-Portable.zip`.
+  Xuất ra bộ file dễ nhận diện tại `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe` và `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`.
 - **macOS (`osx-arm64` Apple Silicon & `osx-x64` Intel `.app`):**
   - Cross-build ngay từ Windows:
     ```powershell
-    .\scripts\build-macos.ps1 -Version 3.11.0
+    .\scripts\build-macos.ps1 -Version 3.11.1
     ```
   - Hoặc build trực tiếp trên MacBook:
     ```bash
     chmod +x scripts/build-macos.sh
-    ./scripts/build-macos.sh 3.11.0
+    ./scripts/build-macos.sh 3.11.1
     ```
-  - Xuất ra `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-MacBook-AppleSilicon-M1-M2-M3-M4.zip` và `dist\release-v3.11.0\ShinryoFM27-Origin-v3.11.0-MacBook-Intel-OldMac.zip`.
+  - Xuất ra `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip` và `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`.
   - Lần đầu mở file `.app` chưa ký Apple Developer trên Mac, chạy 1 dòng Terminal để bỏ kiểm dịch Gatekeeper: `xattr -cr /Applications/ShinryoFM27-Origin.app`
   - **Lưu ý Live RAM trên macOS:** Kênh Mach VM (`task_for_pid` / `mach_vm_read_overwrite`) hỗ trợ build macOS Desktop (Steam) khi cấp đủ quyền debug/task; riêng bản Apple Arcade Touch bị macOS khóa App Sandbox & Hardened Runtime ở tầng hệ điều hành (chế độ **Sandbox Demo** vẫn chạy đầy đủ).
 
