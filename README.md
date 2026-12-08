@@ -2,14 +2,14 @@
 
 # ShinryoFM27-Origin `v3.11.1`
 
-**Clean-Room Windows x64 & macOS (Apple Silicon / Intel) Live Memory Editor (Desktop + FM Touch USB), 3-Axis Tactical & Trait Advisor, Scouting Workbench, Data Hub & Interactive Bilingual Onboarding Suite for Football Manager 27**
+**Live Memory Editor (PC/Mac & FM Touch USB), Tactical Analyzer, Scouting Hub & Bilingual Suite (EN / VI) for Football Manager 27 on Windows and macOS**
 
 [![Download Latest Release](https://img.shields.io/badge/DOWNLOAD_LATEST-v3.11.1_(.exe_%2F_.app)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#quick-download-no-coding--no-net-required)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#for-developers-build-from-source)
-[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#step-by-step-visual-screen-guide)
+[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#step-by-step-screen-guide)
 [![Tests](https://img.shields.io/badge/Tests-101%20Passing-22C55E.svg)](#for-developers-build-from-source)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
@@ -37,40 +37,37 @@
 
 ## Why ShinryoFM27-Origin?
 
-Most conventional FM utilities behave like static spreadsheets—you tweak numbers blindly without knowing the CA impact, struggle to discover shortcuts, risk stale memory corruption when advancing in-game days, and jump between separate programs for editing, tactics, and scouting.
+Traditional FM tools split scouting, editing, and tactic testing across separate windows—and let you tweak attributes without showing CA impact or protecting against stale memory writes.
 
-**ShinryoFM27-Origin** brings a **fail-closed live RAM engine** (supporting both **FM27 Desktop** and **FM Touch USB**), a **Pure-Editor Studio**, a **3-axis tactical & trait intelligence engine**, a **98-role Squad Builder with What-If Simulation**, a **league-wide Data Hub**, a **Moneyball Scouting Workbench**, a **Regen/Wonderkid Studio**, and an **in-app bilingual 11-Screen Step-by-Step Guide** into portable native executables for **Windows x64 (`.exe`) and macOS Apple Silicon / Intel (`.app`)**.
-
-Built 100% from scratch under the MIT License with **zero bundled third-party offset tables** and an offline **20-club Sandbox Demo mode**.
+**ShinryoFM27-Origin v3.11.1** brings **live editing (PC/Mac Desktop and FM Touch over USB)**, a **98-role Squad Builder**, **Deep Tactics & Data Hub**, **multi-filter Scouting**, and a **Wonderkid Studio** into a single portable executable for **Windows (`.exe`) and macOS (`.app`)**—100% free under MIT with a built-in **20-club Sandbox Demo**.
 
 ---
 
-## What Sets It Apart from Conventional FM Utilities
+## Key Highlights
 
-| Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.11.1** |
+| Feature | Conventional FM Tools | **ShinryoFM27-Origin v3.11.1** |
 | :--- | :--- | :--- |
-| **Desktop ↔ FM Touch USB Mode** | Desktop-only tools with no iPad/Android support | Switch freely between **FM27 Desktop** and **FM Touch · USB Live** right from the start screen or status bar. Connects over USB to **Android** (Root `su` or `adb forward` + `gdbserver`) and **iOS / iPadOS** (`usbmuxd` / `pymobiledevice3` / `iproxy`) with a guided USB Hub, copyable setup commands, and non-blocking async RAM writes *(see [Section 13](#13-how-to-use-fm-touch-usb-android--ios))* |
-| **Attribute Editing** | Edit raw 1–20 boxes blindly with no CA impact visibility | **Pure-Editor Studio**: live **Recommended CA (RCA)** estimator, **98-Role Budget Rebalancer** (shifts surplus points into core role primaries without inflating CA), **Surgical Clone DNA**, inline **`+N`/`-N` Delta Ghosting**, per-tab dirty counters (`•N`), and **Right-Click Field Revert** |
-| **Positions & Preferred Feet** | Type 14 numbers manually; basic Left/Right flag | **1-Click `20 ↔ 1` Position Code Toggles** (click any badge like `ST`, `AMC`, `DR` to flip between `20` and `1`), interactive **2D Pitch Map**, and **1–20 Left/Right Foot familiarity sliders** with 4 instant presets (`20/20 Either`, `20/12 Left`, `12/20 Right`, `Swap L ↔ R`) |
-| **Player Traits (63)** | Static checkboxes or generic textbook lists | **3-Axis Trait Engine**: auto-syncs to player's real **Active Tactics slot & role** (`Starter XI` / `Backup`), enforces **Attribute Gates & Foot Familiarity checks** (auto-demotes weak traits with reasons), scores **all 11 FM27 Presets + 7 Mentalities**, and sorts by **FitScore (0–99)** for 1-click `+ Add Top 4 Fitting` |
-| **Squad What-If Testing** | Commit real transfers/edits just to see XI impact | **"Test in XI" Simulation**: drop any club or scouted target into your live formation without touching RAM, inspect exact **Overall / Attack / Midfield / Defence delta**, and keep a **Global 2-Slot Compare Tray (`Pin A/B`, `Ctrl+D`)** everywhere |
-| **Memory Write Safety** | Direct overwrite on edit; fragile undo; risk of stale pointer corruption or false saves after game closes | **Staging Ledger + Live Diff Inspector**: inspect every byte before `Ctrl+S`, **fail-closed `MemoryTargetGuard`** entity-ID verification on every write, explicit refusal of RAM false-commits if FM27 closes, and **atomic Batch Undo/Redo (`Ctrl+Z` / `Ctrl+Y`)** across attributes, feet, traits, contracts, and club finances |
-| **Matchday Prep & Freeze** | Manual heal per player; freezes break after save reload/day pass | **Matchday Ready Top 18 + Self-Rebinding Freeze**: 1-click prepares Starting XI + 7 bench stars at 100% fitness/morale; pressing `F5` automatically rebinds freeze addresses via `PersonSubobjectAddress` without losing open Player Tabs |
-| **Memory Discovery** | Depends on static third-party pointer tables breaking every patch | Clean-room **PE32+ (MSVC x64) & Mach-O 64-bit (Itanium ABI)** RTTI & Vtable Auto-Calibrator + **self-healing live GameDate resolver** via contract timeline clustering |
-| **Tactics & Data Hub** | Separate third-party tactic planners or in-game-only charts | **98 unique FM27 roles**, 12 formations + `.fmf` detector, **4-Phase / 23-Instruction Deep Analysis**, `.md` Tactical Dossier export, **3 Hexagonal Team Radars vs League Avg**, and **Attack-vs-Defence League Scatter** |
-| **Bilingual Onboarding** | Steep learning curve with hidden features | **First-Launch Vietnam / USA Flag Picker** + Always-accessible **Start Hub / Footer Flag Switcher** (`Tiếng Việt` / `English`, right-click / `F1` to re-open full flags) + Built-in **3-Step Bilingual 11-Screen Interactive Guide** |
-| **Distribution & License** | Closed-source, ad-supported, or paid tier locks | **100% Free & MIT Open Source**, self-contained portable **Windows `.exe` & macOS `.app`**, isolated vaults (`%LocalApplicationData%\ShinryoFM27-Origin\` / `~/Library/Application Support/ShinryoFM27-Origin/`) |
+| **Desktop ↔ FM Touch USB** | PC/Mac only | Switch between **FM27 Desktop** and **FM Touch · USB Live** anytime. Connects via USB to **Android** & **iOS / iPadOS** with a built-in USB Hub and ready-to-copy setup commands *(see [Section 13](#13-how-to-use-fm-touch-usb-android--ios))* |
+| **Attributes & CA Control** | Blind numeric edits with no CA visibility | Live **Recommended CA (RCA)** gauge, **Role Budget Rebalancer** (shifts surplus points to core role attributes without inflating CA), **Clone DNA**, and **Right-Click Field Revert** |
+| **Positions & Feet** | Manual 1–20 typing for 14 positions | **1-Click `20 ↔ 1` toggles** on any position code (`ST`, `AMC`, `DR`…), **2D Pitch Map**, and **Left/Right Foot (1–20)** sliders with quick presets |
+| **63 Traits by Active Tactics** | Static checklist unlinked to tactics | Syncs with your active formation & role, flags missing attribute prerequisites, and ranks traits for 1-click **`+ Add Top 4 Fitting`** |
+| **"Test in XI" & 1v1 Compare** | Edit transfers manually just to test fit | Drop any player into your formation without touching your save to preview line deltas, plus global **`Pin A/B` (`Ctrl+D`)** 1v1 comparison |
+| **Safe Editing & Undo** | Direct overwrite on every click | Changes only write when you press **`Ctrl+S`**; inspect or discard items individually, guarded by entity ID checks and batch **`Ctrl+Z` / `Ctrl+Y`** Undo/Redo |
+| **Top 18 Match Prep & Freeze** | Heal players one by one; freezes break after save reload | **Matchday Top 18** heals 18 squad players in 1 click; press **`F5`** after advancing days to resync & keep active freezes working |
+| **Auto Memory Discovery** | Relies on static offset tables that break every patch | Scans game memory structure dynamically on attach with zero bundled third-party offset tables |
+| **Tactics, Data Hub & Regen** | Separate tools or bare charts | **98 FM27 roles**, 12 formations + `.fmf` loader, **4 Phases / 23 Instructions**, `.md` reports, **3 Team Radars**, **League Scatter**, deep Scouting, Club Editor & Wonderkid Studio |
+| **Bilingual (EN / VI)** | English-only | First-launch flag picker + anytime **`Tiếng Việt` / `English`** switcher and built-in **11-Screen Interactive Guide** |
+| **Free & Portable (MIT)** | Paid tiers, ads, or installers required | 100% free & MIT open source; standalone `.exe` and `.app` with zero `.NET` installation required |
 
 ---
 
-## Step-by-Step Visual Screen Guide
+## Step-by-Step Screen Guide
 
-*(All workspace screenshots below show the English UI. On launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, on the Start Hub header, or anytime from the footer flag pill / `F1` menu.)*
+*(Screenshots show the English UI. Pick **English** or **Tiếng Việt** on launch or switch anytime from the bottom-right footer.)*
 
 ### 0. Language Selection & Desktop / FM Touch Mode Switch
 ![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
 
-**Quick Steps:**
 1. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** from the two-flag picker.
 2. On every launch, pick **Football Manager 27 · Desktop** or **FM Touch · USB Live** directly on the start screen alongside the inline **`Tiếng Việt` | `English`** flag buttons.
 3. Switch languages anytime via the footer **`Tiếng Việt` / `English`** pill (right-click it or press **`F1`** to reopen the full two-flag picker).
@@ -80,120 +77,108 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 ### 1. Players Browser, Smart Search & Batch Mass Edit
 ![Players Browser](docs/screenshots/01-players-browser.png)
 
-**Step-by-Step Walkthrough:**
-1. Type smart multi-condition queries into the search bar (e.g. `st u21 ca>140 milan`) or click instant chips (**U21 Wonderkids**, **Superstars CA ≥ 165**, **PA ≥ 175**).
-2. **Single-click** any row to view its live **6-axis Spotlight Radar**, Top 3 FM27 Role gauges, and quick actions on the right panel.
-3. **Double-click** any row (or click **Open Profile**) to launch a dedicated Player Studio Tab—and hold `Ctrl` / `Shift` on multiple rows to apply Batch Mass Edits (**Heal + 100%**, **Match CA = PA**, **+2 All Attributes**).
+1. Type search queries (e.g. `st u21 ca>140 milan`) or click filter chips (**U21 Wonderkids**, **CA ≥ 165**, **PA ≥ 175**).
+2. **Single-click** any player to preview their **6-axis Radar** and **Top 3 Roles** on the right.
+3. **Double-click** (or click **Open Profile**) to edit; hold `Ctrl` / `Shift` across rows for batch actions (**Heal 100%**, **Match CA = PA**, **+2 Attributes**).
 
 ---
 
-### 2. Pure-Editor Studio (`Attributes`, `Recommended CA`, `Rebalance` & `Clone DNA`)
+### 2. Attributes, Recommended CA & Clone DNA
 ![Player Studio Editor](docs/screenshots/02-player-studio-editor.png)
 
-**Step-by-Step Walkthrough:**
-1. Adjust attributes directly on screen and watch **Rec CA** update live; click **Sync CA → Rec** to match official CA to true attribute strength without guesswork.
-2. Click the role button (e.g. **Focus Role Budget (AF (A))**) to automatically trim surplus off-role points (like excess Long Throws) and funnel them into core role primaries.
-3. Every staged edit displays **`+N` / `-N` Delta Ghosting** and increments the tab dirty badge (`•1`). **Right-click any attribute row** and choose **Revert Field** to undo just that stat, or click **Clone DNA…** to copy role DNA from a mentor safely.
+1. Watch **Rec CA** update as you edit attributes; click **Sync CA → Rec** to align CA with true strength.
+2. Click **Focus Role Budget** to shift surplus points from minor stats into core role attributes without inflating CA.
+3. Edited stats show **`+N` / `-N`** deltas and a tab badge (`•1`). **Right-click any row** → **Revert Field** to undo one stat, or click **Clone DNA…** to copy a mentor template.
 
 ---
 
-### 3. Interactive 14-Position Pitch Map & 1–20 Left / Right Foot Editor
+### 3. 14-Position Pitch Map & Preferred Feet (1–20)
 ![Positions and Feet](docs/screenshots/03-positions-and-feet.png)
 
-**Step-by-Step Walkthrough:**
-1. **Click any Position Code button (`ST`, `AMC`, `DR`, `WBR`, `MC`…)** to instant-toggle **`20 ↔ 1`** (`Natural ↔ Unfamiliar`) — click a `20` position once to turn it off to `1`, or click it again to flip right back to `20`!
-2. You can also click nodes directly on the **2D Pitch Map**, type `1–20` values manually, or click quick presets (**Front 3**, **Midfield Trio**, **Back Line**, **Wingbacks**, **All 14 = 20**).
-3. In **PREFERRED FEET (1–20)** above the grid, tune Left/Right foot familiarity individually (live 5x RAM scale) or click the 4 quick presets (**Both Feet 20/20**, **Left 20/12**, **Right 12/20**, **Swap L ↔ R**)—all atomically undoable via **`Ctrl+Z`**.
+1. **Click any Position Code (`ST`, `AMC`, `DR`, `MC`…)** to toggle **`20 ↔ 1`** (`Natural ↔ Unfamiliar`) instantly.
+2. You can also click nodes on the **2D Pitch Map**, type `1–20`, or apply presets (**Front 3**, **Midfield Trio**, **Back Line**, **All 14 = 20**).
+3. Under **PREFERRED FEET (1–20)**, tune Left/Right ratings or use quick presets (**20/20**, **Left 20/12**, **Right 12/20**, **Swap L ↔ R**)—all undoable with `Ctrl+Z`.
 
 ---
 
-### 4. 3-Axis Trait Intelligence (`Player Attributes + 11 Presets/Mentality + Active Tactics Sync`)
+### 4. 63 Player Traits & Tactics Sync
 ![3-Axis Trait Advisor](docs/screenshots/04-traits-3axis-advisor.png)
 
-**Step-by-Step Walkthrough:**
-1. Read the green **`⚡ Synced Tactics`** banner—the workbench automatically locks onto the player's real active formation slot, Role, Tactical Style, and Mentality (e.g. `4-2-3-1 · Starter XI · DR · FB (S) · Gegenpress · Positive`).
-2. Inspect each card's composite **`FitScore` (0–99)** and attribute readiness explanations (traits missing prerequisite stats or weak foot automatically show an amber **`↓ Attribute gate`** note instead of being blindly recommended).
-3. Click **`+ Add Top 4 Fitting`** to equip the top 4 non-conflicting traits by `FitScore`, click **Remove Conflicts** to strip clashing traits, or override dropdowns manually and click **`↺ Sync Active Tactics`** to snap back.
+1. **`⚡ Synced Tactics`** automatically reads the player's slot, Role, Preset, and Mentality from your active formation.
+2. Each trait displays a **FitScore (0–99)** and warns if key prerequisite stats or weak foot ratings are too low.
+3. Click **`+ Add Top 4 Fitting`** to equip top matching traits, **Remove Conflicts** to clear clashes, or click **`↺ Sync Active Tactics`** after testing custom filters.
 
 ---
 
-### 5. Squad Builder (98 Roles) & "Test in XI" What-If Simulation
+### 5. Squad Builder (98 Roles) & "Test in XI"
 ![Squad Builder Sim](docs/screenshots/05-squad-builder-sim.png)
 
-**Step-by-Step Walkthrough:**
-1. Click any player token on the 2D pitch to view ranked replacements, Trait Synergy pills, and customize that exact slot's Role & Duty from **98 distinct FM27 roles**.
-2. Switch to **Squad Depth Matrix (11 Slots)** at top-right to audit starter vs backup strength across every position, or load `.fmf` files from your computer.
-3. Click **Matchday Top 18** before key fixtures, or click **Test in XI** from any player/scout report to trigger the top **WHAT-IF XI SIM** banner showing exact `+Δ Overall` impact without altering your save.
+1. Click any starter on the **2D Pitch** to browse ranked replacements and assign any of **98 FM27 roles**.
+2. Switch to **Squad Depth Matrix** (top-right) to check Starter + Backup coverage across all 11 positions, or load **`.fmf`** tactic files.
+3. Click **Test in XI** on any player to preview line and overall `+Δ` impact in the **WHAT-IF XI SIM** banner without modifying your save.
 
 ---
 
-### 6. Tactics Rating & Deep FM27 Analysis (4 Phases & 23 Instructions)
+### 6. Tactics Rating & Deep Analysis (4 Phases & 23 Instructions)
 ![Tactics Deep Analysis](docs/screenshots/06-tactics-deep-analysis.png)
 
-**Step-by-Step Walkthrough:**
-1. Select **Your XI** formation/preset/mentality and any **Opponent** club in the header bar to compare line ratings and radar shapes in **Head to Head**.
-2. Inspect **Improvements** & **Full XI & Bench** (every slot runs a style- + mentality-aware Traits Audit, and missing backups link directly to Scouting via `+ Find backup →`).
-3. Drill into **FM27 Deep Analysis** for **4 Phases** (Build-up, Progression, Final Third, Out of Possession) + interactive **23 Tactical Instructions**, then click **Export Dossier (`.md`)** at top-right.
+1. Pick your Club, Formation, Preset, Mentality, and any **Opponent** to compare lines in **Head to Head**.
+2. Review **Improvements** & **Full XI & Bench**—thin positions link straight to Scouting via **`+ Find backup →`**.
+3. Open **FM27 Deep Analysis** for **4 Phases** and **23 Tactical Instructions**, then click **Export Dossier (`.md`)** to save a full report.
 
 ---
 
-### 7. FM27 Data Hub — Team Hex Radars & League Attack-vs-Defence Scatter
+### 7. Data Hub — Team Radars & League Scatter
 ![Data Hub League Visuals](docs/screenshots/07-datahub-league-visuals.png)
 
-**Step-by-Step Walkthrough:**
-1. Inside **Tactics & Data Hub**, open **FM27 Deep Analysis & Data Hub → Data Hub · League Visuals**.
-2. Review **Team Overview**, **Team Attack**, and **Team Defence** hexagonal radars comparing your active XI directly against the League Average.
-3. Inspect the **Attack-vs-Defence Scatter Plot** below to see how every club in the division ranks, or click **Data Hub · Player Analysis** to compare individual stars against positional league peers.
+1. In **Tactics & Data Hub**, open **FM27 Deep Analysis & Data Hub → Data Hub · League Visuals**.
+2. Compare **Team Overview**, **Team Attack**, and **Team Defence** hexagonal radars against the League Average.
+3. Check the **Attack-vs-Defence Scatter Plot** below or switch to **Data Hub · Player Analysis** to benchmark individual players.
 
 ---
 
-### 8. Scouting Hub & Global 1v1 Compare Tray (`Pin A/B`, `Ctrl+D`)
+### 8. Scouting Hub & 1v1 Compare (`Pin A/B`, `Ctrl+D`)
 ![Scouting Workbench](docs/screenshots/08-scouting-workbench.png)
 
-**Step-by-Step Walkthrough:**
-1. Use 1-click presets (**U21 Wonderkids**, **Expiring ≤ 6m**, **Pressing Monsters**, **Big Match Stars**) or expand **Advanced Filters** to query real attrs, hidden **Consistency / Big Matches / Injury Proneness**, all **63 Traits**, and contracts.
-2. Click any target to inspect the right-hand **FM27 Scout Report** graded directly against your active starter (`+Δ score`, Pros & Cons).
-3. Switch tabs for **Squad Planner**, **Analytics & Scatter**, and **Shortlists**, or click **Pin A/B** (`Ctrl+D`) anywhere to launch the global 1v1 duel comparison modal.
+1. Filter using 1-click presets (**U21 Wonderkids**, **Expiring ≤ 6m**, **Pressing Monsters**, **Big Match Stars**) or expand **Advanced Filters** (Consistency, Big Matches, Injury Proneness, Traits, contracts).
+2. Click any target to compare them head-to-head against your current starter on the right.
+3. Explore **Squad Planner**, **Analytics & Scatter**, and **Shortlists**, or click **Pin A/B** (`Ctrl+D`) anywhere for a 1v1 duel modal.
 
 ---
 
-### 9. Clubs, Finances, Facilities, Contracts & Staff Editor
+### 9. Clubs, Finances, Facilities & Staff
 ![Clubs and World](docs/screenshots/09-clubs-and-world.png)
 
-**Step-by-Step Walkthrough:**
-1. Pick any club from the left selector (or press `Ctrl+K` to jump straight to a club) to inspect financial health, wage payroll, and expiring contracts.
-2. Edit Balance, Transfer Budget, Wage Budget, Matchday Ticket Price, and **1–20 Facilities / Youth Coaching / Recruitment** ratings directly.
-3. Use club-wide mass tools (**Heal Whole Squad**, **Max Morale Squad (20)**, **Extend Expiring (+2y)**, **Match CA = PA (U21)**)—all fully synced with open player tabs and Tactical ratings.
+1. Select any club on the left (or press `Ctrl+K`) to inspect finances, wage bill, and expiring contracts.
+2. Edit Balance, Transfer/Wage Budgets, Ticket Price, and **1–20 Facilities / Youth / Recruitment** ratings directly.
+3. Run club-wide tools (**Heal Whole Squad**, **Max Morale Squad**, **Extend Expiring (+2y)**, **Match CA = PA (U21)**)—all synced with open player tabs.
 
 ---
 
 ### 10. Regen / Newgen & Make Wonderkid Studio
 ![Regen Wonderkid Studio](docs/screenshots/10-regen-wonderkid-studio.png)
 
-**Step-by-Step Walkthrough:**
-1. Track global **U18 / U21 intakes** or run a **Golden Generation** preview scan on any club's youth ranks.
-2. Switch to **Make Wonderkid…** (or open it directly from any Player Profile header) to apply tiered potential/legendary DNA templates cleanly.
-3. Review every staged attribute, foot, position, contract, and trait edit in the bottom **`N unsaved patch(es) ▴` Live Diff Inspector** before committing with **`Ctrl+S`**.
+1. Track global **U18 / U21** intakes or run a **Golden Generation** scan for any club.
+2. Open **Make Wonderkid…** (or click it in any Player Profile header) to apply potential and DNA templates cleanly.
+3. Click **`N unsaved patch(es) ▴`** bottom-left to review staged edits in **Live Diff Inspector** before saving with **`Ctrl+S`**.
 
 ---
 
-### 11. Accessible WCAG Light Theme & Seamless `EN / VI` Switcher
+### 11. Light / Dark Theme & Instant `EN / VI` Switcher
 ![Light Theme](docs/screenshots/11-light-theme.png)
 
-**Step-by-Step Walkthrough:**
-1. Click **Dark / Light** in the bottom-right footer to toggle between high-clarity **Dark Tactical** and **WCAG Light** themes cleanly with zero visual artifacts.
-2. Click **EN / VI** right beside it to switch the entire app (including all 98 role names, 63 traits, tooltips, and Tactical Dossier exports) between English and Vietnamese immediately.
-3. Click **Faces/Logos…** to point to your local FM graphics pack—auto-indexed instantly across all pitches, lists, and Scout Reports.
+1. Click **Dark / Light** in the bottom-right footer to switch themes anytime.
+2. Click the **`English` / `Tiếng Việt`** flag pill right beside it to switch the full app language immediately.
+3. Click **Faces/Logos…** to link your local FM graphics folder across pitches, lists, and Scout Reports.
 
 ---
 
-### 12. Built-In Bilingual 11-Screen Step-by-Step Guide
+### 12. Built-In 11-Screen Interactive Guide
 ![Onboarding Screen Guide](docs/screenshots/12-onboarding-screen-guide.png)
 
-**Step-by-Step Walkthrough:**
-1. Click **Guide** (`Hướng dẫn`) in the bottom-right footer (or press **`F1` → Open Interactive Guide (11 Screens)**) anytime inside the app.
-2. Toggle **`🌐 English → VI`** right inside the Guide header to switch walkthrough instructions between English and Vietnamese on the fly.
-3. Click any of the **11 Screen Pills** (including **`11. FM Touch (USB)`**), read the numbered steps and **💡 Pro Tip**, then click **Open Screen →** to jump straight into that module.
+1. Click **Guide** in the bottom-right footer (or press **`F1`**) anytime.
+2. Toggle **`🌐 English → VI`** in the Guide header to switch walkthroughs on the fly.
+3. Click any of the **11 Screen Pills** (including **`11. FM Touch (USB)`**), read the numbered steps and pro tips, and click **Open Screen →** to jump there directly.
 
 ---
 
