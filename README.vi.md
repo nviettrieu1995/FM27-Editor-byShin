@@ -204,7 +204,7 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
    - **iOS / iPadOS:** Chọn **Tin cậy máy tính** (Windows cần cài **Apple Devices / iTunes** để chạy `usbmuxd`), rồi mở `pymobiledevice3` / `iproxy` theo lệnh gợi ý trong app.
 2. **Mở tool & kết nối:** Mở **ShinryoFM27-Origin**, chuyển sang chế độ **FM Touch · USB Live**, rồi bấm **Kết nối USB** (hoặc vào **Trung tâm USB** để xem trạng thái kết nối).
 3. **Sửa & ghi vào game:** Chỉnh cầu thủ, chỉ số, CLB, chiến thuật trên máy tính. Xem trước hoặc hoàn tác (`Ctrl+Z` / `⌘Z`) nếu cần, rồi bấm **Lưu vào FM Touch** (`Ctrl+S` / `⌘S`).
-4. **Lưu save trong FM Touch:** **Không load lại save cũ!** Chỉ cần chuyển sang màn hình khác trong FM Touch để thấy số liệu mới, rồi bấm **Save Game (Lưu game)** ngay trong FM Touch. Khi chơi qua ngày mới hoặc cắm lại cáp, bấm **`F5`** (`⌘R`) trên tool để tải lại dữ liệu trước khi sửa tiếp.
+4. **Save game ngay trong FM Touch:** **Không load lại game** vì đây là chỉnh trực tiếp khi game đang chạy. Sau khi bấm lưu chỉnh sửa ở tool, chỉ cần chuyển màn hình trong FM Touch để thấy chỉ số mới rồi bấm **Save Game**. Khi chơi qua ngày mới, bấm **`F5`** (`⌘R`) trên tool để cập nhật dữ liệu mới trước khi sửa tiếp.
 
 ---
 

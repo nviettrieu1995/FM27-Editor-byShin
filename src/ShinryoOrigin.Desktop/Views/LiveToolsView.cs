@@ -1097,8 +1097,8 @@ public sealed class LiveToolsView : UserControl
             Child = new TextBlock
             {
                 Text = Loc.T(
-                    $"Save & Load (Live RAM — not .fm/.fmt files): 1) Load save in FM Touch → 2) Connect USB & edit → 3) Save to FM Touch ({saveKey}) → 4) Switch screens in FM Touch & Save Game (do NOT reload an old save!). Press {reloadKey} after advancing days.",
-                    $"Sửa & Lưu Save (RAM trực tiếp — không mở file .fm/.fmt): 1) Vào sẵn save trong FM Touch → 2) Nối USB & sửa trên máy tính → 3) Bấm Lưu vào FM Touch ({saveKey}) → 4) Chuyển màn hình trong FM Touch rồi bấm Save Game (không load lại save cũ!). Qua ngày mới bấm {reloadKey}."),
+                    $"Live Edit Workflow: 1) Load save in FM Touch → 2) Connect USB & edit → 3) Save in tool ({saveKey}) → 4) Do not reload the game; switch screens and Save Game in FM Touch. Press {reloadKey} on a new day.",
+                    $"Cách chỉnh trực tiếp: 1) Vào sẵn save trong FM Touch → 2) Nối USB & chỉnh trên tool → 3) Bấm lưu ở tool ({saveKey}) → 4) Không load lại game; chuyển màn hình rồi save game ngay trong FM Touch. Sang ngày mới bấm {reloadKey}."),
                 FontSize = 11.5,
                 Foreground = OriginTheme.TextPrimary,
                 TextWrapping = TextWrapping.Wrap,

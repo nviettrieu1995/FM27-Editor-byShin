@@ -268,11 +268,11 @@ public sealed class OnboardingDialog : Window
                 "Ở mục CLB & Thế giới (Ctrl+2), chỉnh số dư, quỹ chuyển nhượng/lương, giá vé, cơ sở tập luyện/đào tạo trẻ, Staff và các quốc gia.",
                 "Ở mục Lò Đào tạo & Regen (Ctrl+7), theo dõi lứa trẻ U18/U21 toàn cầu hoặc dùng Biến thành Wonderkid… cho cầu thủ tiềm năng.",
                 "Bấm vào dòng N thay đổi chưa lưu ▴ ở thanh đáy để mở Live Diff Inspector — xem từng địa chỉ RAM và có thể bấm × hủy lẻ từng dòng trước khi nhấn Ctrl+S (Lưu vào FM27).",
-                "⚠️ QUAN TRỌNG SAU KHI BẤM 'Lưu vào FM27': TUYỆT ĐỐI KHÔNG load lại save cũ hay thoát FM27 mà chưa save — chỉ cần chuyển sang màn hình khác trong FM27 để xem thay đổi cập nhật ngay, rồi nhấn Ctrl+S trong game.",
+                "⚠️ Quan trọng: Không load lại game vì đây là chỉnh trực tiếp — sau khi bấm Lưu vào FM27 ở tool, chuyển màn hình trong game để thấy chỉ số mới rồi nhấn Ctrl+S để save game.",
                 "Sau khi qua ngày trong FM27, nhấn F5 (Tải lại FM27): ứng dụng giữ nguyên các tab cầu thủ đang mở, tự nối lại các cầu thủ đang đóng băng và chặn ghi nếu ID bộ nhớ bị lệch.",
             ],
-            "Matchday Ready Top 18 (100% fitness + sharpness + morale) lives in Live Tools. Never reload an older save after clicking Save to FM27 — switch screen in FM27 and Ctrl+S inside FM27!",
-            "Nút Sẵn sàng Top 18 (hồi 100% thể lực/tinh thần/cảm giác) nằm ở Công cụ Live. Nhớ: sau khi Lưu vào FM27 KHÔNG được load save cũ — chỉ cần chuyển màn hình trong FM27 rồi nhấn Ctrl+S!"),
+            "Matchday Ready Top 18 (100% fitness + sharpness + morale) lives in Live Tools. Do not reload the game after saving in the tool — switch screens in FM27 and press Ctrl+S to save your game!",
+            "Nút Sẵn sàng Top 18 (hồi 100% thể lực/tinh thần/cảm giác) nằm ở Công cụ Live. Không load lại game sau khi bấm lưu ở tool — chuyển màn hình trong FM27 rồi nhấn Ctrl+S để save game!"),
         new(
             "11. FM Touch (USB)",
             "11. FM Touch (USB)",
@@ -285,13 +285,13 @@ public sealed class OnboardingDialog : Window
                 "1) Prepare on Phone / iPad: Open FM Touch, load your save (not the Main Menu), and plug in USB (Android: enable USB Debugging → Allow; iOS: tap Trust + Apple Devices/usbmuxd).",
                 "2) Open Tool & Connect: Open ShinryoFM27-Origin, switch to FM Touch · USB Live, then click Connect USB (or open USB Mobile Hub to check status & copy Android/iOS setup commands).",
                 "3) Edit & Apply: Edit players, attributes, clubs, or tactics on PC/Mac. Review or Undo (Ctrl+Z) anytime, then click Save to FM Touch (Ctrl+S) to write into the running game.",
-                "4) Save Inside FM Touch: Do NOT reload an older save! Switch screens in FM Touch to see the updated stats, then use FM Touch's Save Game menu.",
+                "4) Save Game in FM Touch: Do not reload the game—edits apply live while running. After saving in the tool, switch screens in FM Touch to see the changes and save your game.",
             ],
             [
                 "1) Chuẩn bị trên điện thoại / iPad: Mở FM Touch, vào sẵn file save (không dừng ở Menu chính) rồi cắm cáp USB (Android: bật Gỡ lỗi qua USB → Cho phép; iOS: chọn Tin cậy + cài Apple Devices/usbmuxd trên Windows).",
                 "2) Mở tool & kết nối: Mở ShinryoFM27-Origin, chuyển sang chế độ FM Touch · USB Live rồi bấm Kết nối USB (hoặc mở Trung tâm USB để kiểm tra kết nối và sao chép lệnh ghép nối).",
                 "3) Sửa & áp dụng: Chỉnh cầu thủ, chỉ số, CLB, chiến thuật ngay trên máy tính. Xem trước hoặc hoàn tác (Ctrl+Z) nếu cần, rồi bấm Lưu vào FM Touch (Ctrl+S) để ghi vào game đang chạy.",
-                "4) Lưu save trong FM Touch: Không load lại save cũ! Chuyển sang màn hình khác trong FM Touch để thấy số liệu mới, sau đó bấm Save Game ngay trong FM Touch.",
+                "4) Save game trong FM Touch: Không load lại game vì đây là chỉnh trực tiếp. Sau khi bấm lưu chỉnh sửa ở tool, chuyển màn hình trong FM Touch để thấy số mới rồi save game.",
             ],
             "USB mode edits live RAM (not .fm/.fmt files on disk). After advancing days or reconnecting the cable, press F5 to reload fresh data before editing.",
             "Chế độ USB chỉnh trực tiếp RAM (không mở file .fm/.fmt từ ổ đĩa). Khi chơi qua ngày mới hoặc cắm lại cáp, bấm F5 để tải lại dữ liệu trước khi sửa tiếp."),
@@ -597,11 +597,11 @@ public sealed class OnboardingDialog : Window
             {
                 Text = isTouch
                     ? Loc.T(
-                        $"⚠️ FM Touch USB (Live RAM): 1) Load your save on phone/iPad → 2) Open tool, switch to FM Touch & connect USB → 3) Edit & Save to FM Touch ({saveShortcut}) → 4) Switch screens in FM Touch & Save Game (do NOT reload an old save!). Press F5 on a new day.\nTip: Open tab '3. Screen Guide ({ScreenGuides.Count})' → 11. FM Touch (USB) for full setup.",
-                        $"⚠️ FM Touch USB (Chỉnh RAM trực tiếp): 1) Mở sẵn save trên điện thoại/iPad → 2) Mở tool, chuyển sang FM Touch & kết nối USB → 3) Sửa & bấm Lưu vào FM Touch ({saveShortcut}) → 4) Chuyển màn hình trong FM Touch rồi bấm Save Game (không load lại save cũ!). Sang ngày mới bấm F5.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' → 11. FM Touch (USB) để xem hướng dẫn chi tiết.")
+                        $"⚠️ FM Touch USB (Live Edit): 1) Load save on phone/iPad → 2) Open tool, switch to FM Touch & connect USB → 3) Edit & Save in tool ({saveShortcut}) → 4) Do not reload the game; just switch screens and Save Game in FM Touch. Press F5 on a new day.\nTip: Open tab '3. Screen Guide ({ScreenGuides.Count})' → 11. FM Touch (USB) for full setup.",
+                        $"⚠️ FM Touch USB (Chỉnh trực tiếp): 1) Mở sẵn save trên điện thoại/iPad → 2) Mở tool, chuyển sang FM Touch & kết nối USB → 3) Chỉnh sửa & bấm lưu ở tool ({saveShortcut}) → 4) Không load lại game; chỉ cần chuyển màn hình rồi save game ngay trong FM Touch. Sang ngày mới bấm F5.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' → 11. FM Touch (USB) để xem hướng dẫn chi tiết.")
                     : Loc.T(
-                        $"⚠️ Important after clicking 'Save to FM27': DO NOT reload an old save! Simply switch screens inside FM27 to refresh the UI, then press {saveShortcut} inside FM27 to save permanently.\nTip: Switch to tab '3. Screen Guide ({ScreenGuides.Count})' anytime for full shortcuts (including Desktop ↔ FM Touch USB mode, Analytics & 1v1, and Tactics & Data Hub).",
-                        $"⚠️ Lưu ý quan trọng khi nhấn 'Lưu vào FM27': KHÔNG load lại save cũ! Bạn chỉ cần chuyển sang tab khác trong FM27 để thấy số liệu mới, sau đó nhấn {saveShortcut} trong FM27 để lưu game.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' bất cứ lúc nào để xem hướng dẫn chi tiết từng thao tác (gồm chế độ FM Touch USB iOS/Android, Phân tích & 1v1, và bấm mã vị trí 20 ↔ 1)."),
+                        $"⚠️ Live Edit Tip: Do not reload the game after clicking 'Save to FM27'—just switch screens inside FM27 to see the changes, then press {saveShortcut} in FM27 to save your game.\nTip: Open tab '3. Screen Guide ({ScreenGuides.Count})' anytime for full shortcuts and Desktop ↔ FM Touch USB setup.",
+                        $"⚠️ Lưu ý chỉnh trực tiếp: Không load lại game sau khi bấm 'Lưu vào FM27' ở tool — chỉ cần chuyển màn hình trong FM27 để thấy chỉ số mới, rồi nhấn {saveShortcut} trong game để save game.\nMẹo: Mở tab '3. Từng màn hình ({ScreenGuides.Count})' bất cứ lúc nào để xem hướng dẫn chi tiết."),
                 FontSize = 12,
                 Foreground = OriginTheme.TextPrimary,
                 TextWrapping = TextWrapping.Wrap,

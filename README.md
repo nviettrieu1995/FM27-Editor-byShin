@@ -206,7 +206,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
    - **iOS / iPadOS:** Tap **Trust This Computer** (on Windows, install **Apple Devices / iTunes** so `usbmuxd` runs), then start `pymobiledevice3` / `iproxy` using the command in the app.
 2. **Open Tool & Connect:** Open **ShinryoFM27-Origin**, switch to **FM Touch · USB Live**, and click **Connect USB** (or open **USB Mobile Hub** to check readiness).
 3. **Edit & Apply:** Edit players, attributes, clubs, or tactics on PC/Mac. Review or Undo (`Ctrl+Z` / `⌘Z`) anytime, then click **Save to FM Touch** (`Ctrl+S` / `⌘S`).
-4. **Save Inside FM Touch:** **Do NOT reload an older save!** Switch screens inside FM Touch to see the updated numbers, then open FM Touch's in-game **Save Game** menu. When advancing in-game days or reconnecting the cable, press **`F5`** (`⌘R`) in the tool before editing again.
+4. **Save Game in FM Touch:** **Do not reload the game**—edits apply live while the game is running. After clicking Save in the tool, switch screens in FM Touch to see the updated stats and save your game. When advancing days, press **`F5`** (`⌘R`) in the tool before editing again.
 
 ---
 
