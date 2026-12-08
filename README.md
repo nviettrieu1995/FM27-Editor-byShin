@@ -49,7 +49,7 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 | Dimension | Conventional FM Editors & Scouters | **ShinryoFM27-Origin v3.11.1** |
 | :--- | :--- | :--- |
-| **Desktop ↔ FM Touch USB Mode** *(Improved in `v3.11.1`)* | Desktop-only tools with no iPad/Android workflow | **Non-hijacking Start Hub Mode Picker** (Desktop & FM Touch cards stay open until you choose) + **1-Click Desktop ↔ FM Touch Switch** + **Guided USB Mobile Hub**: auto-detects plugged-in **Android** (ADB Root / ADB Forward + GDB-RSP, including Android 10–15 `extractNativeLibs="false"` APKs) & **iOS / iPadOS** (Apple `usbmuxd` / `pymobiledevice3` / `iproxy` with `jGetLoadedDynamicLibrariesInfos` JSON) with 4 live readiness lights, 1-click smart CTA, copyable setup commands, async non-blocking USB RAM writes, and isolated `touch-android-profile.json` / `touch-ios-profile.json` ABI profiles *(see [Section 13](#13-fm-touch-usb-live--how-to-load-edit--save-game-android--ios) for save/load flow)* |
+| **Desktop ↔ FM Touch USB Mode** | Desktop-only tools with no iPad/Android support | Switch freely between **FM27 Desktop** and **FM Touch · USB Live** right from the start screen or status bar. Connects over USB to **Android** (Root `su` or `adb forward` + `gdbserver`) and **iOS / iPadOS** (`usbmuxd` / `pymobiledevice3` / `iproxy`) with a guided USB Hub, copyable setup commands, and non-blocking async RAM writes *(see [Section 13](#13-how-to-use-fm-touch-usb-android--ios))* |
 | **Attribute Editing** | Edit raw 1–20 boxes blindly with no CA impact visibility | **Pure-Editor Studio**: live **Recommended CA (RCA)** estimator, **98-Role Budget Rebalancer** (shifts surplus points into core role primaries without inflating CA), **Surgical Clone DNA**, inline **`+N`/`-N` Delta Ghosting**, per-tab dirty counters (`•N`), and **Right-Click Field Revert** |
 | **Positions & Preferred Feet** | Type 14 numbers manually; basic Left/Right flag | **1-Click `20 ↔ 1` Position Code Toggles** (click any badge like `ST`, `AMC`, `DR` to flip between `20` and `1`), interactive **2D Pitch Map**, and **1–20 Left/Right Foot familiarity sliders** with 4 instant presets (`20/20 Either`, `20/12 Left`, `12/20 Right`, `Swap L ↔ R`) |
 | **Player Traits (63)** | Static checkboxes or generic textbook lists | **3-Axis Trait Engine**: auto-syncs to player's real **Active Tactics slot & role** (`Starter XI` / `Backup`), enforces **Attribute Gates & Foot Familiarity checks** (auto-demotes weak traits with reasons), scores **all 11 FM27 Presets + 7 Mentalities**, and sorts by **FitScore (0–99)** for 1-click `+ Add Top 4 Fitting` |
@@ -67,13 +67,13 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 *(All workspace screenshots below show the English UI. On launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** directly from the two-flag selector, on the Start Hub header, or anytime from the footer flag pill / `F1` menu.)*
 
-### 0. Language Selection & Non-Hijacking Start Mode Picker
+### 0. Language Selection & Desktop / FM Touch Mode Switch
 ![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
 
-**Step-by-Step Walkthrough:**
-1. On first launch, a two-flag modal prompts you to pick **Vietnam (`Tiếng Việt`)** or **United States (`English`)**.
-2. On every subsequent launch, the Start Hub calmly waits on screen with inline **`Tiếng Việt` | `English`** flag buttons and clickable **Desktop** / **FM Touch USB** cards showing live readiness pills (`✓ FM27 detected` / `USB Ready ✓`)—it never auto-dismisses before you pick your mode.
-3. Switch languages anytime without restarting via the **`Tiếng Việt` / `English`** flag pill in the bottom-right footer (right-click it or press **`F1`** to re-open the full 2-Flag picker).
+**Quick Steps:**
+1. On first launch, choose **Vietnam (`Tiếng Việt`)** or **United States (`English`)** from the two-flag picker.
+2. On every launch, pick **Football Manager 27 · Desktop** or **FM Touch · USB Live** directly on the start screen alongside the inline **`Tiếng Việt` | `English`** flag buttons.
+3. Switch languages anytime via the footer **`Tiếng Việt` / `English`** pill (right-click it or press **`F1`** to reopen the full two-flag picker).
 
 ---
 
@@ -197,26 +197,16 @@ Built 100% from scratch under the MIT License with **zero bundled third-party of
 
 ---
 
-### 13. FM Touch USB Live — How to Load, Edit & Save Game (Android & iOS)
+### 13. How to Use FM Touch USB (Android & iOS)
 
-*(FM Touch USB mode edits **live RAM while FM Touch is running** — just like Desktop mode, it does **not** open `.fm` / `.fmt` files from disk.)*
+*(FM Touch USB mode edits **live RAM while the game is running**, not `.fm` / `.fmt` files on disk.)*
 
-1. **Load Save First on Your Phone / iPad:**
-   - Open **FM Touch** on Android or iPhone/iPad and **load directly into your save game** *(do not stay on the Main Menu, which has 0 loaded players)*.
-   - Plug in your USB cable:
-     - **Android:** Enable **USB Debugging** and tap **Allow** on the device. Root (`su`) connects directly; non-root/GDB uses `adb forward` + `gdbserver` (ready-to-copy commands are shown inside **Live Tools → USB Mobile Hub**).
-     - **iOS / iPadOS:** Tap **Trust This Computer** (on Windows, ensure **Apple Devices / iTunes** is installed so `usbmuxd` runs), then start an authorized `debugserver` / `pymobiledevice3` / `iproxy` session.
-2. **Switch to FM Touch Mode & Connect:**
-   - Pick **FM Touch · USB Live** on the Start Hub (or use the **Desktop ↔ FM Touch** switch in the bottom footer / top bar).
-   - Click **Connect USB (FM Touch)** (or **Open USB Mobile Hub →** to verify the 4 readiness lights and connect in 1 click).
-   - First-time calibration builds an isolated ABI profile (`touch-android-profile.json` or `touch-ios-profile.json`) without affecting your Desktop profile.
-3. **Edit & Write to RAM (`Save to FM Touch`):**
-   - Edit players, attributes, positions, traits, clubs, tactics, or Wonderkids on your PC/Mac.
-   - Edits remain safely staged (`N unsaved patches`, atomic `Ctrl+Z` / `⌘Z` Undo) until you click **Save to FM Touch** (`Ctrl+S` / `⌘S`), which writes asynchronously over USB without freezing the UI.
-4. **Save Permanently Inside FM Touch (Crucial!):**
-   - **DO NOT reload an older save** on your phone/iPad after saving to RAM (reloading from disk overwrites RAM with old stats).
-   - Simply **switch tabs/screens inside FM Touch** (e.g., Profile → Squad → Profile) to see all edited stats updated immediately, then open FM Touch's in-game **Save Game** menu to write your updated save permanently to device storage.
-   - When you advance in-game days on your device, press **`F5`** (`⌘R` on macOS) in ShinryoFM27-Origin to reload fresh RAM before making more edits; if the cable disconnects, replug it and press **`F5`**.
+1. **Prepare on Phone / iPad:** Open **FM Touch**, load into your save game (not the Main Menu), and plug in your USB cable:
+   - **Android:** Enable **USB Debugging** and tap **Allow**. Root (`su`) connects directly; non-root devices use `adb forward` + `gdbserver` (ready-to-copy commands are shown in **Live Tools → USB Mobile Hub**).
+   - **iOS / iPadOS:** Tap **Trust This Computer** (on Windows, install **Apple Devices / iTunes** so `usbmuxd` runs), then start `pymobiledevice3` / `iproxy` using the command in the app.
+2. **Open Tool & Connect:** Open **ShinryoFM27-Origin**, switch to **FM Touch · USB Live**, and click **Connect USB** (or open **USB Mobile Hub** to check readiness).
+3. **Edit & Apply:** Edit players, attributes, clubs, or tactics on PC/Mac. Review or Undo (`Ctrl+Z` / `⌘Z`) anytime, then click **Save to FM Touch** (`Ctrl+S` / `⌘S`).
+4. **Save Inside FM Touch:** **Do NOT reload an older save!** Switch screens inside FM Touch to see the updated numbers, then open FM Touch's in-game **Save Game** menu. When advancing in-game days or reconnecting the cable, press **`F5`** (`⌘R`) in the tool before editing again.
 
 ---
 

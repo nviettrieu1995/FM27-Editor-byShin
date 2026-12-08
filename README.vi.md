@@ -39,7 +39,7 @@
 
 Phần lớn các công cụ hỗ trợ Football Manager truyền thống thường tách rời từng mảng (muốn soi cầu thủ dùng một phần mềm, muốn chỉnh chỉ số mở phần mềm khác, muốn thử chiến thuật phải tự tính ngoài), sửa chỉ số kiểu nhập tay rời rạc không kiểm soát CA, thiếu hướng dẫn trực quan cho người mới và tiềm ẩn rủi ro ghi nhầm vùng nhớ khi game qua ngày.
 
-**ShinryoFM27-Origin v3.11.1** được xây dựng **mới hoàn toàn 100% từ đầu** theo giấy phép **MIT**, gom toàn bộ quy trình **Chỉnh sửa Live RAM đóng-an-toàn (cả bản Desktop lẫn FM Touch USB iOS/Android) – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Regen/Wonderkid – Chọn ngôn ngữ bằng 2 lá cờ Việt Nam / Mỹ mọi lúc – kèm Hướng dẫn tương tác từng bước 11 màn hình ngay trong app** vào bản chạy độc lập cho **Windows x64 (`.exe`) và macOS Apple Silicon / Intel (`.app`)** (kèm chế độ **Sandbox Demo 20 CLB** trải nghiệm ngay khi chưa mở game).
+**ShinryoFM27-Origin v3.11.1** được xây dựng mới 100% theo giấy phép **MIT**, gộp trọn bộ công cụ **Chỉnh sửa RAM trực tiếp (cả bản Desktop lẫn FM Touch qua USB trên iOS/Android) – Xếp đội hình 98 Role – Phân tích Chiến thuật & Data Hub – Tuyển trạch đa điều kiện – Lò Đào tạo Wonderkid** trong file chạy độc lập cho **Windows x64 (`.exe`) và macOS (`.app`)**, hỗ trợ song ngữ Việt / Anh và kèm chế độ **Sandbox Demo 20 CLB** để dùng thử ngay không cần mở game.
 
 ---
 
@@ -47,7 +47,7 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 
 | Tiêu chí | Các công cụ chỉnh sửa / soi FM thông thường | **ShinryoFM27-Origin v3.11.1** |
 | :--- | :--- | :--- |
-| **Chế độ Desktop ↔ FM Touch USB** *(Cải tiến ở `v3.11.1`)* | Chỉ chạy cho bản PC/Mac, không hỗ trợ chỉnh live điện thoại / iPad | **Thẻ chọn chế độ không tự tắt khi mở app** (giữ nguyên bảng chọn Desktop & FM Touch để bạn bấm) + **Nút chuyển nhanh Desktop ↔ FM Touch** + **Trung tâm USB Mobile có đèn dẫn đường**: tự dò cáp **Android** (ADB Root / ADB Forward + GDB-RSP, hỗ trợ cả APK `extractNativeLibs="false"` Android 10–15) & **iOS / iPadOS** (Apple `usbmuxd` / `pymobiledevice3` / `iproxy`), 4 đèn kiểm tra môi trường, nút kết nối thông minh 1 chạm, lệnh copy sẵn theo thiết bị, ghi RAM USB bất đồng bộ không đứng UI, và cô lập riêng `touch-android-profile.json` / `touch-ios-profile.json` *(xem [Mục 13](#13-h%C6%B0%E1%BB%9Bng-d%E1%BA%ABn-d%C3%B9ng-fm-touch-usb--load-game-s%E1%BB%ADa--l%C6%B0u-save-android--ios) cho quy trình Sửa & Lưu save)* |
+| **Chế độ Desktop ↔ FM Touch USB** | Chỉ hỗ trợ bản PC/Mac | Chọn chế độ **FM27 Desktop** hoặc **FM Touch · USB Live** ngay màn hình đầu và đổi nhanh bất cứ lúc nào. Hỗ trợ kết nối cáp USB **Android** (Root `su` hoặc `adb forward` + `gdbserver`) và **iOS / iPadOS** (`usbmuxd` / `pymobiledevice3` / `iproxy`), kèm Trung tâm USB kiểm tra kết nối, sao chép sẵn lệnh ghép nối và ghi RAM bất đồng bộ không đơ giao diện *(xem [Mục 13](#13-cách-dùng-fm-touch-usb-android--ios))* |
 | **Chỉnh chỉ số & Kiểm soát CA** | Nhập số từng ô thủ công, dễ làm lệch CA hoặc mất cân bằng vai trò | **Pure-Editor Studio**: có đồng hồ **CA gợi ý (RCA)** tính theo thời gian thực, **Dồn điểm chuẩn Role** (tối ưu đúng chỉ số chính của 1 trong 98 vai trò mà không đẩy lố CA), **Chép DNA thông minh**, hiển thị **Delta Ghosting (`+N`/`-N`)**, chấm số lượng thay đổi trên từng tab (`•N`) và **Chuột phải để khôi phục từng ô** |
 | **Vị trí & Chân Trái / Phải** | Gõ tay từng số cho 14 vị trí; chỉnh chân thuận sơ sài | **Bấm 1 chạm nút Mã vị trí (`ST`, `AMC`, `DR`…) để BẬT/TẮT tức thì `20 ↔ 1`**, bản đồ **Sân 2D tương tác**, và thanh **Chân Trái / Phải 1–20 riêng biệt** kèm 4 preset nhanh (`Thuận 2 chân 20/20`, `Chân trái 20/12`, `Chân phải 12/20`, `Đổi L ↔ R`) |
 | **Gợi ý 63 Tuyệt kỹ (Traits) 3 Trục** | Danh sách checkbox tĩnh hoặc gợi ý máy móc theo vị trí chung | **Tự động đồng bộ theo Tactics đang xếp** (`Đá chính XI` / `Dự bị` / `Khớp sơ đồ`), có **Cổng chỉ số (Attribute Gate)** & **Kiểm tra chân thuận** tự hạ hạng trait nếu cầu thủ thiếu lực (vd: `Ném biên xa căng` hạ nếu `Ném biên dài < 13`), chấm điểm theo **đủ 11 Lối đá + 7 Tâm lý**, sắp xếp theo **`FitScore` (0–99đ)** cho nút **`+ Gợi ý Top 4 hợp`** |
@@ -65,13 +65,13 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 
 *(Toàn bộ ảnh giao diện dưới đây chụp trực tiếp từ bản tiếng Anh để đồng bộ cho cộng đồng GitHub; ở lần mở đầu tiên bạn chọn **lá cờ Việt Nam (`Tiếng Việt`)** hoặc **lá cờ Mỹ (`English`)**, và ở những lần mở sau luôn có nút cờ chuyển **`Tiếng Việt` | `English`** ngay trên màn hình khởi động lẫn góc dưới bên phải.)*
 
-### 0. Chọn Ngôn ngữ & Thẻ Chọn Chế độ Desktop / FM Touch
+### 0. Chọn Ngôn ngữ & Chế độ Desktop / FM Touch
 ![First-Launch Language Picker](docs/screenshots/00-language-picker.png)
 
-**Hướng dẫn thao tác từng bước:**
-1. Lần mở **ShinryoFM27-Origin** đầu tiên, bảng chọn 2 lá cờ **Việt Nam (`Tiếng Việt`)** và **Hoa Kỳ (`English`)** hiện ra để bạn chọn trước khi vào app.
-2. Từ các lần mở sau, màn hình khởi động giữ nguyên **2 thẻ chọn chế độ `Football Manager 27 · Desktop` và `FM Touch · USB Live`** kèm cụm nút cờ **`Tiếng Việt` | `English`** ngay góc phải tiêu đề — không bao giờ tự động tắt mất trước khi bạn kịp bấm chọn!
-3. Bạn luôn có thể đổi ngôn ngữ bất cứ lúc nào ở pill cờ **`Tiếng Việt` / `English`** dưới thanh trạng thái (hoặc chuột phải / nhấn **`F1`** để mở lại bảng chọn 2 lá cờ lớn).
+**Hướng dẫn nhanh:**
+1. Lần mở đầu tiên, chọn **Việt Nam (`Tiếng Việt`)** hoặc **Hoa Kỳ (`English`)** từ màn hình 2 lá cờ.
+2. Từ các lần mở sau, màn hình khởi động hiển thị sẵn 2 thẻ chọn chế độ **Football Manager 27 · Desktop** / **FM Touch · USB Live** cùng nút đổi cờ **`Tiếng Việt` | `English`** ở góc phải.
+3. Trong quá trình sử dụng, có thể đổi ngôn ngữ bất cứ lúc nào ở nút **`Tiếng Việt` / `English`** dưới góc phải (chuột phải hoặc bấm **`F1`** để mở lại bảng chọn 2 lá cờ lớn).
 
 ---
 
@@ -195,26 +195,16 @@ Phần lớn các công cụ hỗ trợ Football Manager truyền thống thư�
 
 ---
 
-### 13. Hướng dẫn Dùng FM Touch USB — Load Game, Sửa & Lưu Save (Android & iOS)
+### 13. Cách dùng FM Touch USB (Android & iOS)
 
-*(Chế độ **FM Touch USB** chỉnh trực tiếp **RAM khi game đang chạy**, giống bản Desktop — **không** mở file `.fm` / `.fmt` ngoài đĩa.)*
+*(Chế độ **FM Touch USB** chỉnh trực tiếp trong **RAM khi game đang chạy**, không mở file `.fm` / `.fmt` từ ổ đĩa.)*
 
-1. **Bước 1 — Mở game & Load Save trên điện thoại / iPad trước:**
-   - Trên **Android / iPhone / iPad**, mở **FM Touch** và **vào hẳn file save của bạn** *(không dừng ở Menu chính vì lúc đó game chưa nạp cầu thủ — 0 players)*.
-   - Cắm cáp USB vào PC/Mac:
-     - **Android:** Bật **USB Debugging (Gỡ lỗi USB)**, bấm **Cho phép (Allow)**. Máy có **Root (`su`)** kết nối thẳng; máy chưa Root dùng `adb forward` + `gdbserver` (app đã dựng sẵn lệnh copy theo đúng máy trong **Công cụ Live → Trung tâm USB**).
-     - **iOS / iPadOS:** Bấm **Tin cậy máy tính (Trust)** (trên Windows cần cài **Apple Devices / iTunes** để dịch vụ `usbmuxd` chạy), sau đó mở phiên `debugserver` / `pymobiledevice3` / `iproxy` theo lệnh copy sẵn trong app.
-2. **Bước 2 — Chuyển sang chế độ FM Touch & Kết nối:**
-   - Chọn thẻ **FM Touch · USB Live** ngay màn hình mở đầu (hoặc bấm công tắc **Desktop ↔ FM Touch** cạnh nút Tối/Sáng ở thanh đáy / thanh trên).
-   - Bấm **Kết nối USB (FM Touch)** (hoặc bấm **Mở Trung tâm USB →** để kiểm tra 4 đèn môi trường và kết nối 1 chạm).
-   - Lần đầu kết nối build mới, app tự quét cấu trúc ELF64 (Android) / Mach-O (iOS) và lưu riêng vào `touch-android-profile.json` / `touch-ios-profile.json` mà không đụng tới bản Desktop.
-3. **Bước 3 — Chỉnh sửa & Ghi vào RAM (`Lưu vào FM Touch`):**
-   - Sửa cầu thủ, chỉ số, vị trí, chân thuận, Traits, CLB, chiến thuật hoặc tạo Wonderkid ngay trên máy tính.
-   - Mọi thay đổi được xếp hàng an toàn (`N thay đổi chưa lưu`, hỗ trợ `Ctrl+Z` / `⌘Z` hoàn tác) cho tới khi bạn bấm **Lưu vào FM Touch** (`Ctrl+S` / `⌘S`) — ghi bất đồng bộ qua cáp USB không làm đơ giao diện.
-4. **Bước 4 — Lưu cứng File Save ngay trong FM Touch (Quan trọng!):**
-   - **TUYỆT ĐỐI KHÔNG Load lại save cũ** trên điện thoại/iPad sau khi bấm Lưu vào FM Touch (nếu load lại save cũ từ ổ đĩa, game sẽ ghi đè mất phần vừa sửa trong RAM).
-   - Chỉ cần **chuyển sang tab khác rồi quay lại** trong FM Touch (vd: Hồ sơ → Đội hình → Hồ sơ) là thấy toàn bộ số liệu mới cập nhật ngay, rồi vào menu **Save Game (Lưu game)** ngay trong FM Touch để lưu cứng xuống bộ nhớ máy.
-   - Sau khi chơi qua ngày mới trong FM Touch, bấm **`F5`** (`⌘R` trên macOS) trên tool để tải lại dữ liệu ngày mới trước khi sửa tiếp; nếu tuột cáp hoặc tắt game chỉ cần cắm lại cáp và bấm **`F5`**.
+1. **Chuẩn bị trên điện thoại / iPad:** Mở **FM Touch** và **vào sẵn file save** (không dừng ở Menu chính), sau đó cắm cáp USB vào máy tính:
+   - **Android:** Bật **Gỡ lỗi qua USB** và bấm **Cho phép**. Máy có **Root (`su`)** kết nối thẳng; máy chưa Root dùng `adb forward` + `gdbserver` theo lệnh copy sẵn trong **Công cụ Live → Trung tâm USB**.
+   - **iOS / iPadOS:** Chọn **Tin cậy máy tính** (Windows cần cài **Apple Devices / iTunes** để chạy `usbmuxd`), rồi mở `pymobiledevice3` / `iproxy` theo lệnh gợi ý trong app.
+2. **Mở tool & kết nối:** Mở **ShinryoFM27-Origin**, chuyển sang chế độ **FM Touch · USB Live**, rồi bấm **Kết nối USB** (hoặc vào **Trung tâm USB** để xem trạng thái kết nối).
+3. **Sửa & ghi vào game:** Chỉnh cầu thủ, chỉ số, CLB, chiến thuật trên máy tính. Xem trước hoặc hoàn tác (`Ctrl+Z` / `⌘Z`) nếu cần, rồi bấm **Lưu vào FM Touch** (`Ctrl+S` / `⌘S`).
+4. **Lưu cứng save trong FM Touch:** **Không load lại save cũ!** Chỉ cần chuyển sang màn hình khác trong FM Touch để thấy số liệu mới, rồi bấm **Save Game (Lưu game)** ngay trong FM Touch. Khi chơi qua ngày mới hoặc cắm lại cáp, bấm **`F5`** (`⌘R`) trên tool để tải lại dữ liệu trước khi sửa tiếp.
 
 ---
 

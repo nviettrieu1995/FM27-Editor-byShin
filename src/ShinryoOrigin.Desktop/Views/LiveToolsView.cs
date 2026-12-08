@@ -1062,7 +1062,7 @@ public sealed class LiveToolsView : UserControl
             {
                 Text = Loc.T(
                     "1) On Android: Settings → Developer Options → enable USB Debugging, plug in USB, and tap Allow.\n2) Open FM Touch and load your save.\n3) If your device has ADB Root (su), just click Connect above! Otherwise run gdbserver + adb forward below:",
-                    "1) Trên Android: Cài đặt → Tùy chọn nhà phát triển → bật Gỡ lỗi USB, cắm cáp và bấm Cho phép.\n2) Mở FM Touch và vào sẵn file save.\n3) Nếu máy đã có quyền Root (su), chỉ cần bấm nút Kết nối ở trên! Nếu dùng GDB Bridge, chạy 2 lệnh sẵn bên dưới:"),
+                    "1) Trên Android: Cài đặt → Tùy chọn nhà phát triển → bật Gỡ lỗi qua USB, cắm cáp và bấm Cho phép.\n2) Mở FM Touch và vào sẵn file save.\n3) Nếu máy đã có quyền Root (su), chỉ cần bấm nút Kết nối ở trên! Nếu dùng GDB Bridge, chạy 2 lệnh sẵn bên dưới:"),
                 FontSize = 12,
                 Foreground = OriginTheme.TextSecondary,
                 TextWrapping = TextWrapping.Wrap,
@@ -1097,8 +1097,8 @@ public sealed class LiveToolsView : UserControl
             Child = new TextBlock
             {
                 Text = Loc.T(
-                    $"Save & Load Workflow (RAM Live — not disk .fm/.fmt): 1) Load your save in FM Touch → 2) Connect USB & edit on PC/Mac → 3) Click Save to FM Touch ({saveKey}) → 4) Switch tabs inside FM Touch to see changes, then Save Game inside FM Touch (DO NOT reload an old save!). Press {reloadKey} after advancing days.",
-                    $"Quy trình Sửa & Lưu Save (Chỉnh RAM Live — không mở file .fm/.fmt trên đĩa): 1) Vào sẵn save trong FM Touch → 2) Nối USB & sửa trên máy tính → 3) Bấm Lưu vào FM Touch ({saveKey}) → 4) Chuyển tab trong FM Touch để thấy số mới rồi bấm Save Game ngay trong game (KHÔNG load lại save cũ!). Sang ngày mới bấm {reloadKey} để tải lại."),
+                    $"Save & Load (Live RAM — not .fm/.fmt files): 1) Load save in FM Touch → 2) Connect USB & edit → 3) Save to FM Touch ({saveKey}) → 4) Switch screens in FM Touch & Save Game (do NOT reload an old save!). Press {reloadKey} after advancing days.",
+                    $"Sửa & Lưu Save (RAM trực tiếp — không mở file .fm/.fmt): 1) Vào sẵn save trong FM Touch → 2) Nối USB & sửa trên máy tính → 3) Bấm Lưu vào FM Touch ({saveKey}) → 4) Chuyển màn hình trong FM Touch rồi bấm Save Game (không load lại save cũ!). Qua ngày mới bấm {reloadKey}."),
                 FontSize = 11.5,
                 Foreground = OriginTheme.TextPrimary,
                 TextWrapping = TextWrapping.Wrap,
