@@ -1345,7 +1345,7 @@ public sealed class LiveToolsView : UserControl
                     _usbSmartConnectBtn.Content = Loc.T("Recheck Authorization", "Kiểm tra lại quyền USB");
                     ShowUsbCallout(
                         Loc.T($"Tap 'Allow USB Debugging' on {sel.DisplayName}, then click Recheck Authorization (or wait 2.5s).",
-                              $"Hãy bấm 'Cho phép gỡ lỗi USB' trên màn hình {sel.DisplayName}, rồi chờ 2.5 giây hoặc bấm Kiểm tra lại."),
+                              $"Hãy bấm 'Cho phép gỡ lỗi qua USB' trên màn hình {sel.DisplayName}, rồi chờ 2.5 giây hoặc bấm Kiểm tra lại."),
                         OriginTheme.AccentAmber);
                 }
                 else if (sel.HasRootOrDebugBridge)
