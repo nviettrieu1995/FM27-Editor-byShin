@@ -1944,4 +1944,81 @@ public class MemoryEngineTests
         public IReadOnlyList<MemoryRegionInfo> EnumerateReadableRegions() => inner.EnumerateReadableRegions();
         public void Dispose() { }
     }
+
+    [Fact]
+    public void SiBinaryCodecAndProfileHealthRejectHeapPointerMojibake()
+    {
+        // 1. A 64-bit Windows heap pointer (0x0000_00E0_5546_AFC0) at obj+0x10 reads as "꿀商à" in UTF-16LE — must be rejected
+        using var ram = new SyntheticMemoryChannel(0x1_4000_0000UL, 0x100000, 0x6B132166u);
+        ulong fakeObj = 0x3000_0000UL;
+        ram.AllocateRegion(fakeObj, 0x100);
+        ram.WriteUInt64(fakeObj + 0x10, 0x0000_00E0_5546_AFC0UL);
+        Assert.Equal("", SiBinaryCodec.ReadSiString(ram, fakeObj));
+
+        // 2. Plausible name validation rejects pointer mojibake while keeping valid Latin, Vietnamese, and East Asian names
+        Assert.False(SiBinaryCodec.IsPlausibleEntityName("꿀商à"));
+        Assert.False(SiBinaryCodec.IsPlausibleEntityName("荫啊à"));
+        Assert.False(SiBinaryCodec.IsPlausibleEntityName("攀啊à"));
+        Assert.False(SiBinaryCodec.IsPlausibleEntityName("□□à"));
+
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("Chelsea"));
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("Real Madrid"));
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("Bayern München"));
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("Hà Nội FC"));
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("Ẩn Thế Ốc"));
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("FC 서울"));
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("横浜F・マリノス"));
+        Assert.True(SiBinaryCodec.IsPlausibleEntityName("上海海港"));
+
+        // 3. Health check flags cached profile when ClubName points to heap-pointer sub-objects (0x18), passes when pointing to UTF-8 strings (0xC0)
+        ulong modBase = ram.ModuleBase;
+        ram.AllocateRegion(modBase, 0x1000);
+        ulong clubTbl = 0x3100_0000UL;
+        ulong vecObj = 0x3100_1000UL;
+        ulong ptrArr = 0x3100_2000UL;
+        ulong clubsBase = 0x3101_0000UL;
+        ulong heapSubsBase = 0x3102_0000UL;
+        ulong stringsBase = 0x3103_0000UL;
+        ram.AllocateRegion(clubTbl, 0x100);
+        ram.AllocateRegion(vecObj, 0x40);
+        ram.AllocateRegion(ptrArr, 0x100);
+        ram.AllocateRegion(clubsBase, 0x2000);
+        ram.AllocateRegion(heapSubsBase, 0x1000);
+        ram.AllocateRegion(stringsBase, 0x1000);
+
+        ram.WriteUInt64(modBase + 0x200, clubTbl);
+        ram.WriteUInt64(clubTbl + 0x80, vecObj);
+        ram.WriteUInt64(vecObj + 0x00, ptrArr);
+        ram.WriteUInt64(vecObj + 0x08, ptrArr + 6 * 8);
+
+        string[] clubNames = ["Chelsea", "Arsenal", "Liverpool", "Man City", "Real Madrid", "Barcelona"];
+        for (int i = 0; i < clubNames.Length; i++)
+        {
+            ulong club = clubsBase + (ulong)(i * 0x200);
+            ulong badSub = heapSubsBase + (ulong)(i * 0x40);
+            ulong goodStr = stringsBase + (ulong)(i * 0x80);
+
+            ram.WriteUInt64(ptrArr + (ulong)(i * 8), club);
+            ram.WriteInt32(club + 0x0C, 100 + i);
+            ram.WriteUInt64(club + 0x18, badSub);
+            ram.WriteUInt64(badSub + 0x10, 0x0000_00E0_5546_AFC0UL + (ulong)(i * 0x20));
+
+            byte[] utf8 = Encoding.UTF8.GetBytes(clubNames[i] + "\0");
+            ram.WriteUInt32(goodStr, (uint)(utf8.Length - 1));
+            ram.TryWriteBytes(goodStr + 4, utf8);
+            ram.WriteUInt64(club + 0xC0, goodStr);
+        }
+
+        var testProfile = new Fm27BuildProfile(
+            "test", "Local", "game_plugin.dll", 0x6B132166u, 0x100000u,
+            0, 0, 0, 0, 0, [], 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ClubTableRva: 0x200u, TableVectorPtrOffset: 0x80u);
+
+        var defaultAbi = Fm27BuildCatalog.LoadDefault().Abi;
+        var badAbi = defaultAbi with { ClubId = 0x0Cu, ClubName = 0x18u, ClubShortName = 0x48u };
+        var goodAbi = defaultAbi with { ClubId = 0x0Cu, ClubName = 0xC0u, ClubShortName = 0xC8u };
+
+        Assert.False(Fm27LiveSession.AreCachedEntityNameOffsetsHealthy(ram, testProfile, badAbi));
+        Assert.True(Fm27LiveSession.AreCachedEntityNameOffsetsHealthy(ram, testProfile, goodAbi));
+    }
 }

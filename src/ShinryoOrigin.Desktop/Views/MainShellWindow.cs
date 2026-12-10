@@ -453,7 +453,7 @@ public sealed class MainShellWindow : Window
             {
                 _modeDot,
                 brandTitle,
-                OriginTheme.Pill("v3.11.1", OriginTheme.AccentCyan, 10.5),
+                OriginTheme.Pill("v3.11.2", OriginTheme.AccentCyan, 10.5),
                 _topEditionBtn,
             },
         };
@@ -2975,7 +2975,7 @@ public sealed class MainShellWindow : Window
             ? $"{MediaAssetResolver.CustomDirectory} ({MediaAssetResolver.SummaryText(Loc.IsVi)})"
             : MediaAssetResolver.SummaryText(Loc.IsVi);
 
-        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.11.1", new StackPanel
+        var aboutHero = OriginTheme.HeroCard("SHINRYO FM27 · ORIGIN v3.11.2", new StackPanel
         {
             Spacing = 6,
             Children =

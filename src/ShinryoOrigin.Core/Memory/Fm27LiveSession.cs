@@ -91,7 +91,8 @@ public sealed class Fm27LiveSession : IDisposable
                                     (matched.PersonTableRva == 0 && matched.PlayerListRva == 0) ||
                                     (matched.PersonTableRva != 0 && catalog.Abi.PlayerCa == 0) ||
                                     (!isTouchChannel && matched.PersonTableRva != 0 && catalog.Abi.PlayerPreferredMoves == 0) ||
-                                    (!isTouchChannel && matched.PersonTableRva != 0 && (matched.TacticsManagerRva == 0 || matched.PlayFixtureManagerRva == 0));
+                                    (!isTouchChannel && matched.PersonTableRva != 0 && (matched.TacticsManagerRva == 0 || matched.PlayFixtureManagerRva == 0)) ||
+                                    (!isTouchChannel && matched is not null && !AreCachedEntityNameOffsetsHealthy(channel, matched, catalog.Abi));
 
             if (needsCalibration && autoCalibrate)
             {
@@ -1473,24 +1474,72 @@ public sealed class Fm27LiveSession : IDisposable
         });
     }
 
-    IReadOnlyList<ulong> ReadDatabaseTablePointers(uint tableRva, uint vecOff, int maxCount)
+    internal static bool AreCachedEntityNameOffsetsHealthy(IMemoryChannel channel, Fm27BuildProfile profile, Fm27Win64Abi abi)
+    {
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(channel);
+        uint vecOff = profile.TableVectorPtrOffset > 0 ? profile.TableVectorPtrOffset : 0x80u;
+
+        bool CheckTable(uint tableRva, uint idOff, uint nameOff)
+        {
+            if (tableRva == 0) return true;
+            var ptrs = ReadDatabaseTablePointers(channel, tableRva, vecOff, 16, isItanium);
+            if (ptrs.Count == 0) return true;
+            byte[] buf = new byte[Math.Max(0x140, (int)Math.Max(idOff + 4, nameOff + 8))];
+            int validIds = 0;
+            int validNames = 0;
+            foreach (ulong addr in ptrs)
+            {
+                if (!channel.TryReadBytes(addr, buf)) continue;
+                int id = BinaryPrimitives.ReadInt32LittleEndian(buf.AsSpan((int)idOff, 4));
+                if (id <= 0) continue;
+                validIds++;
+                ulong namePtr = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)nameOff, 8));
+                if (isItanium) namePtr &= 0x0000_FFFF_FFFF_FFFFUL;
+                string decoded = namePtr >= 0x10000 ? SiBinaryCodec.ReadSiString(channel, namePtr, 64) : "";
+                if (SiBinaryCodec.IsPlausibleEntityName(decoded))
+                    validNames++;
+            }
+            if (validIds < 4) return true;
+            return validNames >= Math.Max(2, validIds / 3);
+        }
+
+        uint clubIdOff = abi.ClubId > 0 ? abi.ClubId : 0x0Cu;
+        uint clubNameOff = abi.ClubName > 0 ? abi.ClubName : 0xC0u;
+        if (!CheckTable(profile.ClubTableRva, clubIdOff, clubNameOff))
+            return false;
+
+        uint natIdOff = abi.NationId > 0 ? abi.NationId : 0x0Cu;
+        uint natNameOff = abi.NationName > 0 ? abi.NationName : 0x18u;
+        if (!CheckTable(profile.NationTableRva, natIdOff, natNameOff))
+            return false;
+
+        return true;
+    }
+
+    static IReadOnlyList<ulong> ReadDatabaseTablePointers(IMemoryChannel mem, uint tableRva, uint vecOff, int maxCount, bool isItanium)
     {
         if (tableRva == 0) return [];
-        ulong tbl = ReadMemPtr(Memory.ModuleBase + tableRva);
-        if (!IsValidPtr(tbl)) return [];
-        ulong vec = ReadMemPtr(tbl + vecOff);
-        if (!IsValidPtr(vec)) return [];
-        ulong begin = ReadMemPtr(vec);
-        ulong end = ReadMemPtr(vec + 8);
-        if (!IsValidPtr(begin) || end <= begin) return [];
+        ulong CleanPtr(ulong p) => isItanium ? (p & 0x0000_FFFF_FFFF_FFFFUL) : p;
+        static bool ValidAddr(ulong p) => p >= 0x10000UL && p <= 0x7FFF_FFFF_FFFFUL;
+
+        ulong tbl = CleanPtr(mem.ReadUInt64(mem.ModuleBase + tableRva));
+        if (!ValidAddr(tbl)) return [];
+        ulong vec = CleanPtr(mem.ReadUInt64(tbl + vecOff));
+        if (!ValidAddr(vec)) return [];
+        ulong begin = CleanPtr(mem.ReadUInt64(vec));
+        ulong end = CleanPtr(mem.ReadUInt64(vec + 8));
+        if (!ValidAddr(begin) || end <= begin) return [];
         int count = (int)Math.Min((ulong)maxCount, (end - begin) / 8UL);
         byte[] raw = new byte[count * 8];
-        if (!Memory.TryReadBytes(begin, raw)) return [];
+        if (!mem.TryReadBytes(begin, raw)) return [];
         var list = new ulong[count];
         for (int i = 0; i < count; i++)
-            list[i] = NormalizePtr(BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8)));
+            list[i] = CleanPtr(BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8)));
         return list;
     }
+
+    IReadOnlyList<ulong> ReadDatabaseTablePointers(uint tableRva, uint vecOff, int maxCount) =>
+        ReadDatabaseTablePointers(Memory, tableRva, vecOff, maxCount, _isItanium);
 
     WorldSnapshot ReadLegacyVectorWorldSnapshot(int maxPlayers)
     {

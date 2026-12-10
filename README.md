@@ -1,16 +1,16 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.11.1`
+# ShinryoFM27-Origin `v3.11.2`
 
 **Live Memory Editor (PC/Mac & FM Touch USB), Tactical Analyzer, Scouting Hub & Bilingual Suite (EN / VI) for Football Manager 27 on Windows and macOS**
 
-[![Download Latest Release](https://img.shields.io/badge/DOWNLOAD_LATEST-v3.11.1_(.exe_%2F_.app)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
+[![Download Latest Release](https://img.shields.io/badge/DOWNLOAD_LATEST-v3.11.2_(.exe_%2F_.app)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#quick-download-no-coding--no-net-required)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#for-developers-build-from-source)
 [![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#step-by-step-screen-guide)
-[![Tests](https://img.shields.io/badge/Tests-101%20Passing-22C55E.svg)](#for-developers-build-from-source)
+[![Tests](https://img.shields.io/badge/Tests-102%20Passing-22C55E.svg)](#for-developers-build-from-source)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -27,9 +27,9 @@
 
 | Your Computer | Which File to Download | How to Run (30 Seconds) |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit PC / Laptop)** | **[`ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe)** *(Recommended — Single `.exe`)*<br>or **[`ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip)** *(ZIP archive)* | Double-click `.exe` to run immediately (no `.NET` install needed). If Windows SmartScreen appears, click **More info → Run anyway**. |
-| **MacBook Apple Silicon (M1 / M2 / M3 / M4, 2020+)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Unzip → drag **`ShinryoFM27-Origin.app`** to **Applications**.<br>First-time unlock (unsigned app): run `xattr -cr /Applications/ShinryoFM27-Origin.app` in Terminal once. |
-| **MacBook Intel (2019 & older)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip)** | Same steps: unzip → drag to **Applications** → run `xattr -cr /Applications/ShinryoFM27-Origin.app` once if macOS warns. |
+| **Windows 10 / 11 (64-bit PC / Laptop)** | **[`ShinryoFM27-Origin-v3.11.2-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-Windows-64bit.exe)** *(Recommended — Single `.exe`)*<br>or **[`ShinryoFM27-Origin-v3.11.2-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-Windows-Portable.zip)** *(ZIP archive)* | Double-click `.exe` to run immediately (no `.NET` install needed). If Windows SmartScreen appears, click **More info → Run anyway**. |
+| **MacBook Apple Silicon (M1 / M2 / M3 / M4, 2020+)** | **[`ShinryoFM27-Origin-v3.11.2-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Unzip → drag **`ShinryoFM27-Origin.app`** to **Applications**.<br>First-time unlock (unsigned app): run `xattr -cr /Applications/ShinryoFM27-Origin.app` in Terminal once. |
+| **MacBook Intel (2019 & older)** | **[`ShinryoFM27-Origin-v3.11.2-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-MacBook-Intel-OldMac.zip)** | Same steps: unzip → drag to **Applications** → run `xattr -cr /Applications/ShinryoFM27-Origin.app` once if macOS warns. |
 
 > **Not sure which MacBook file to pick?** Click the **Apple logo (``)** top-left → **About This Mac**: if **Chip** says `Apple M1 / M2 / M3 / M4` pick **AppleSilicon**; if **Processor** says `Intel` pick **Intel-OldMac**.
 
@@ -39,13 +39,13 @@
 
 Traditional FM tools split scouting, editing, and tactic testing across separate windows—and let you tweak attributes without showing CA impact or protecting against stale memory writes.
 
-**ShinryoFM27-Origin v3.11.1** brings **live editing (PC/Mac Desktop and FM Touch over USB)**, a **98-role Squad Builder**, **Deep Tactics & Data Hub**, **multi-filter Scouting**, and a **Wonderkid Studio** into a single portable executable for **Windows (`.exe`) and macOS (`.app`)**—100% free under MIT with a built-in **20-club Sandbox Demo**.
+**ShinryoFM27-Origin v3.11.2** brings **live editing (PC/Mac Desktop and FM Touch over USB)**, a **98-role Squad Builder**, **Deep Tactics & Data Hub**, **multi-filter Scouting**, and a **Wonderkid Studio** into a single portable executable for **Windows (`.exe`) and macOS (`.app`)**—100% free under MIT with a built-in **20-club Sandbox Demo**.
 
 ---
 
 ## Key Highlights
 
-| Feature | Conventional FM Tools | **ShinryoFM27-Origin v3.11.1** |
+| Feature | Conventional FM Tools | **ShinryoFM27-Origin v3.11.2** |
 | :--- | :--- | :--- |
 | **Desktop ↔ FM Touch USB** | PC/Mac only | Switch between **FM27 Desktop** and **FM Touch · USB Live** anytime. Connects via USB to **Android** & **iOS / iPadOS** with a built-in USB Hub and ready-to-copy setup commands *(see [Section 13](#13-how-to-use-fm-touch-usb-android--ios))* |
 | **Attributes & CA Control** | Blind numeric edits with no CA visibility | Live **Recommended CA (RCA)** gauge, **Role Budget Rebalancer** (shifts surplus points to core role attributes without inflating CA), **Clone DNA**, and **Right-Click Field Revert** |
@@ -202,7 +202,7 @@ Traditional FM tools split scouting, editing, and tactic testing across separate
 | `ShinryoOrigin.Core` | Domain entities (`PlayerEntity`, 54 `Attr`, 63 `TraitFlag`, 14 `PositionSlot`, 8 `PersonalityTrait`, `ContractClause`, `ClubEntity`, `StaffEntity`, `StadiumEntity`, `NationEntity`, `CompetitionEntity`), `Win32MemoryChannel` + `MacOsMemoryChannel` (Mach VM) + `AdbRootMemoryChannel` + `GdbRspMemoryChannel` + `UsbmuxdClient`, clean-room `Fm27RuntimeScanner` (PE32+ MSVC x64, Android ELF64 `extractNativeLibs="false"` APK probing, iOS Mach-O 64-bit Itanium ABI), `Fm27LiveSession` with fail-closed `MemoryTargetGuard`, `TransactionLedger` (async Batch Undo/Redo, Diff staging, `MassEditEngine`), `FreezeRegistry`, and isolated cross-platform vaults. |
 | `ShinryoOrigin.Analytics` | `RoleCatalog` (98 unique FM27 roles), `RoleEvaluator`, `TraitFitEngine` (3-axis attributes/foot + 11 presets + 7 mentalities + active tactics sync), `AttributeStudioEngine` (RCA estimator, role budget rebalancer, surgical Clone DNA), `FormationCatalog` (12 formations + `.fmf` probe), `TacticsEngine`, `LeagueDataHubEngine`, `TacticsDossierExporter`, and `ScoutingWorkbenchEngine`. |
 | `ShinryoOrigin.Desktop` | Cross-platform Avalonia 11.3 UI (`OriginTheme`, custom Skia/Drawing visuals `HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `FlagBadgeControl`, `MetricBar`, `DuelBar`, `PlayerPortraitControl`, `ClubCrestControl` with local facepack/logopack auto-resolver), multi-tab Player Studio, Diff Inspector, Live Tools & Guided USB Mobile Hub, bilingual 11-screen `OnboardingDialog`, and VI/EN localization. |
-| `ShinryoOrigin.Tests` | 101 xUnit unit, synthetic PE32+/ELF64/Mach-O/GDB-RSP RAM safety, analytics, and headless Avalonia UI layout/visual verification tests. |
+| `ShinryoOrigin.Tests` | 102 xUnit unit, synthetic PE32+/ELF64/Mach-O/GDB-RSP RAM safety, analytics, and headless Avalonia UI layout/visual verification tests. |
 
 ---
 
@@ -237,20 +237,20 @@ dotnet test ShinryoOrigin.slnx -c Release
 ### Package Standalone Portable Releases
 - **Windows x64:**
   ```powershell
-  .\scripts\build-release.ps1 -Version 3.11.1
+  .\scripts\build-release.ps1 -Version 3.11.2
   ```
-  Produces standalone `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe` and `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`.
+  Produces standalone `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-Windows-64bit.exe` and `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-Windows-Portable.zip`.
 - **macOS (`osx-arm64` Apple Silicon & `osx-x64` Intel `.app` Bundles):**
   - Cross-build from Windows:
     ```powershell
-    .\scripts\build-macos.ps1 -Version 3.11.1
+    .\scripts\build-macos.ps1 -Version 3.11.2
     ```
   - Native build on MacBook:
     ```bash
     chmod +x scripts/build-macos.sh
-    ./scripts/build-macos.sh 3.11.1
+    ./scripts/build-macos.sh 3.11.2
     ```
-  - Produces `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip` and `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`.
+  - Produces `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-MacBook-AppleSilicon-M1-M2-M3-M4.zip` and `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-MacBook-Intel-OldMac.zip`.
   - On macOS first launch (for unsigned/ad-hoc `.app` bundles), run once if Gatekeeper warns: `xattr -cr /Applications/ShinryoFM27-Origin.app`
   - **macOS Live Memory Note:** Live RAM reading/writing on macOS uses `Mach VM` (`task_for_pid` / `mach_vm_read_overwrite`). Desktop Steam builds may require debugger/task permission; sandboxed Apple Arcade builds block external `task_for_pid` by macOS design (Sandbox Demo mode always works out of the box).
 

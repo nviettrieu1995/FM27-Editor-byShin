@@ -1,6 +1,6 @@
 param(
     [switch]$SkipTests,
-    [string]$Version = "3.11.1",
+    [string]$Version = "3.11.2",
     [string[]]$Rids = @("osx-arm64", "osx-x64")
 )
 

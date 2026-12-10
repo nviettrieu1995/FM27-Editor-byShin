@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 
 namespace ShinryoOrigin.Core.Memory;
@@ -143,6 +144,77 @@ public static class SiBinaryCodec
         return day | ((uint)year << 16);
     }
 
+    static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>Validates that a decoded string is a plausible FM entity name rather than a raw 64-bit heap pointer misread as UTF-16.</summary>
+    public static bool IsPlausibleEntityName(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        if (text.Length < 2 || text.Length > 128) return false;
+
+        bool hasLetter = false;
+        bool hasCjk = false;
+        bool hasHangul = false;
+        bool hasLatinExtNonAscii = false;
+
+        foreach (char ch in text)
+        {
+            if (ch < 0x20 || (ch >= 0x007F && ch <= 0x009F) || char.IsSurrogate(ch) || (ch >= 0xE000 && ch <= 0xF8FF) || ch == '\uFFFD')
+                return false;
+            var cat = CharUnicodeInfo.GetUnicodeCategory(ch);
+            if (cat == UnicodeCategory.OtherNotAssigned)
+                return false;
+
+            if (char.IsLetter(ch)) hasLetter = true;
+            if (ch >= 0x3400 && ch <= 0x9FFF) hasCjk = true;
+            if (ch >= 0xAC00 && ch <= 0xD7A3) hasHangul = true;
+            if (ch >= 0x0080 && ch <= 0x024F && char.IsLetter(ch)) hasLatinExtNonAscii = true;
+        }
+
+        if (!hasLetter) return false;
+
+        // 64-bit Windows ASLR heap pointers (e.g. 0x0000_00E0_5546_AFC0) misread as 3 UTF-16LE words
+        // routinely produce CJK/Hangul words + a Latin-1 byte (e.g. "꿀商à", "荫啊à") or mix Hangul+CJK in <=4 chars.
+        if (text.Length <= 4)
+        {
+            if ((hasCjk || hasHangul) && hasLatinExtNonAscii)
+                return false;
+            if (hasCjk && hasHangul)
+                return false;
+            if (text.Length == 3 && text[0] >= 0x1000 && text[1] >= 0x1000 && text[2] >= 0x0080 && text[2] <= 0x02FF)
+                return false;
+        }
+
+        return true;
+    }
+
+    public static bool TryReadStrictUtf8String(IMemoryChannel mem, ulong stringObjAddress, int maxChars, out string text)
+    {
+        text = "";
+        stringObjAddress &= 0x0000_FFFF_FFFF_FFFFUL;
+        if (stringObjAddress < 0x10000) return false;
+        int bufLen = Math.Min(512, 4 + maxChars * 4 + 4);
+        Span<byte> buf = stackalloc byte[bufLen];
+        return TryReadLengthPrefixedUtf8(mem, stringObjAddress, buf, maxChars, out text);
+    }
+
+    public static bool TryReadStrictUtf8NameField(IMemoryChannel mem, ulong targetAddress, int maxChars, out string text)
+    {
+        text = "";
+        targetAddress &= 0x0000_FFFF_FFFF_FFFFUL;
+        if (targetAddress < 0x10000) return false;
+        int bufLen = Math.Min(512, 4 + maxChars * 4 + 4);
+        Span<byte> buf = stackalloc byte[bufLen];
+        if (TryReadLengthPrefixedUtf8(mem, targetAddress, buf, maxChars, out text))
+            return true;
+
+        ulong innerPtr = mem.ReadUInt64(targetAddress) & 0x0000_FFFF_FFFF_FFFFUL;
+        if (innerPtr >= 0x10000 && innerPtr <= 0x7FFF_FFFF_FFFFUL)
+            return TryReadLengthPrefixedUtf8(mem, innerPtr, buf, maxChars, out text);
+
+        return false;
+    }
+
     /// <summary>Reads an SI string object (FM27 UTF-8 [uint32 len][bytes\0] or UTF-16LE pointer/inline record).</summary>
     public static string ReadSiString(IMemoryChannel mem, ulong stringObjAddress, int maxChars = 96)
     {
@@ -156,13 +228,29 @@ public static class SiBinaryCodec
         // Fallback: SI StringRecord (pointer -> UTF-16LE buffer or +0x08 -> UTF-16LE buffer or inline +0x10)
         ulong firstQword = mem.ReadUInt64(stringObjAddress) & 0x0000_FFFF_FFFF_FFFFUL;
         if (firstQword >= 0x10000 && mem.ReadByte(firstQword + 1) == 0 && mem.ReadByte(firstQword) >= 0x20)
-            return ReadNullTerminatedUtf16(mem, firstQword, maxChars);
+        {
+            string s = ReadNullTerminatedUtf16(mem, firstQword, maxChars);
+            if (IsPlausibleEntityName(s) || (s.Length == 1 && s[0] >= 0x20 && s[0] < 0x7F))
+                return s;
+        }
 
         ulong secondQword = mem.ReadUInt64(stringObjAddress + 8) & 0x0000_FFFF_FFFF_FFFFUL;
         if (secondQword >= 0x10000 && mem.ReadByte(secondQword + 1) == 0 && mem.ReadByte(secondQword) >= 0x20)
-            return ReadNullTerminatedUtf16(mem, secondQword, maxChars);
+        {
+            string s = ReadNullTerminatedUtf16(mem, secondQword, maxChars);
+            if (IsPlausibleEntityName(s) || (s.Length == 1 && s[0] >= 0x20 && s[0] < 0x7F))
+                return s;
+        }
 
-        return ReadNullTerminatedUtf16(mem, stringObjAddress + 0x10, maxChars);
+        ulong inlineAddr = stringObjAddress + 0x10;
+        string inlineStr = ReadNullTerminatedUtf16(mem, inlineAddr, maxChars);
+        if (inlineStr.Length > 0
+            && IsPlausibleEntityName(inlineStr)
+            && (inlineStr.Length >= 4 || (mem.ReadByte(inlineAddr + 1) == 0 && mem.ReadByte(inlineAddr) >= 0x20)))
+        {
+            return inlineStr;
+        }
+        return "";
     }
 
     /// <summary>Reads an SI name pointer that may target either a direct SI string or an indirect NAME_ENTRY* pointing to one.</summary>
@@ -208,11 +296,26 @@ public static class SiBinaryCodec
         var payload = scratch.Slice(4, (int)len);
         for (int i = 0; i < payload.Length; i++)
         {
-            if (payload[i] < 0x20) return false;
+            if (payload[i] < 0x20 || payload[i] == 0x7F) return false;
         }
 
-        text = Encoding.UTF8.GetString(payload);
-        return true;
+        try
+        {
+            string decoded = StrictUtf8.GetString(payload);
+            foreach (char ch in decoded)
+            {
+                if (ch < 0x20 || (ch >= 0x007F && ch <= 0x009F) || char.IsSurrogate(ch) || (ch >= 0xE000 && ch <= 0xF8FF) || ch == '\uFFFD')
+                    return false;
+                if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.OtherNotAssigned)
+                    return false;
+            }
+            text = decoded;
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
+        }
     }
 
     public static string ReadNullTerminatedUtf16(IMemoryChannel mem, ulong address, int maxChars = 96)

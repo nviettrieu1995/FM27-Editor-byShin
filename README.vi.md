@@ -1,16 +1,16 @@
 <div align="center">
 
-# ShinryoFM27-Origin `v3.11.1`
+# ShinryoFM27-Origin `v3.11.2`
 
 **Công cụ chỉnh sửa trực tiếp, phân tích chiến thuật, tuyển trạch và Data Hub song ngữ (Việt / Anh) cho Football Manager 27 & FM Touch (iOS/Android) trên Windows và macOS**
 
-[![Tải Bản Chạy Ngay](https://img.shields.io/badge/T%E1%BA%A2I_B%E1%BA%A2N_CH%E1%BA%A0Y_NGAY-v3.11.1_(.exe_%2F_MacBook)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
+[![Tải Bản Chạy Ngay](https://img.shields.io/badge/T%E1%BA%A2I_B%E1%BA%A2N_CH%E1%BA%A0Y_NGAY-v3.11.2_(.exe_%2F_MacBook)-22C55E?style=for-the-badge)](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/latest)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20arm64%2Fx64-0EA5E9.svg)](#%EF%B8%8F-t%E1%BA%A3i-v%E1%BB%81-s%E1%BB%AD-d%E1%BB%A5ng-ngay-kh%C3%B4ng-c%E1%BA%A7n-c%C3%A0i-net--kh%C3%B4ng-c%E1%BA%A7n-code)
 [![Runtime](https://img.shields.io/badge/.NET-10.0-6366F1.svg)](#d%C3%A0nh-cho-l%E1%BA%ADp-tr%C3%ACnh-vi%C3%AAn-t%E1%BB%B1-build-t%E1%BB%AB-m%C3%A3-ngu%E1%BB%93n)
-[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#h%C6%B0%E1%BB%9Bng-d%E1%BA%ABn-t%E1%BB%ABng-m%C3%A0n-h%C3%ACnh-v3111)
-[![Tests](https://img.shields.io/badge/Tests-101%20Passing-22C55E.svg)](#d%C3%A0nh-cho-l%E1%BA%ADp-tr%C3%ACnh-vi%C3%AAn-t%E1%BB%B1-build-t%E1%BB%AB-m%C3%A3-ngu%E1%BB%93n)
+[![UI](https://img.shields.io/badge/UI-Avalonia%2011.3-38BDF8.svg)](#h%C6%B0%E1%BB%9Bng-d%E1%BA%ABn-t%E1%BB%ABng-m%C3%A0n-h%C3%ACnh-v3112)
+[![Tests](https://img.shields.io/badge/Tests-102%20Passing-22C55E.svg)](#d%C3%A0nh-cho-l%E1%BA%ADp-tr%C3%ACnh-vi%C3%AAn-t%E1%BB%B1-build-t%E1%BB%AB-m%C3%A3-ngu%E1%BB%93n)
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -27,9 +27,9 @@
 
 | Bạn Đang Dùng Máy Nào? | Tải Đúng File Này | Cách Mở Nhanh (30 Giây) |
 | :--- | :--- | :--- |
-| **Máy Windows (PC / Laptop Win 10 & 11)** | **[`ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe)** *(Khuyên dùng — bấm chạy thẳng)*<br>hoặc **[`ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip)** *(bản nén ZIP)* | Bấm đúp file `.exe` để mở ngay (không cần cài thêm gì). Nếu Windows Defender hiện màn hình xanh chặn app mới, bấm **More info → Run anyway**. |
-| **MacBook chip Apple Silicon (M1 / M2 / M3 / M4 — 2020 trở lên)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Giải nén → kéo **`ShinryoFM27-Origin.app`** vào thư mục **Applications**.<br>Lần đầu mở nếu macOS báo chưa xác minh nhà phát triển, mở **Terminal** chạy 1 dòng: `xattr -cr /Applications/ShinryoFM27-Origin.app` |
-| **MacBook chip Intel (đời cũ 2019 trở về trước)** | **[`ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.1/ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip)** | Giải nén → kéo vào **Applications** → chạy 1 lần `xattr -cr /Applications/ShinryoFM27-Origin.app` nếu macOS cảnh báo. |
+| **Máy Windows (PC / Laptop Win 10 & 11)** | **[`ShinryoFM27-Origin-v3.11.2-Windows-64bit.exe`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-Windows-64bit.exe)** *(Khuyên dùng — bấm chạy thẳng)*<br>hoặc **[`ShinryoFM27-Origin-v3.11.2-Windows-Portable.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-Windows-Portable.zip)** *(bản nén ZIP)* | Bấm đúp file `.exe` để mở ngay (không cần cài thêm gì). Nếu Windows Defender hiện màn hình xanh chặn app mới, bấm **More info → Run anyway**. |
+| **MacBook chip Apple Silicon (M1 / M2 / M3 / M4 — 2020 trở lên)** | **[`ShinryoFM27-Origin-v3.11.2-MacBook-AppleSilicon-M1-M2-M3-M4.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-MacBook-AppleSilicon-M1-M2-M3-M4.zip)** | Giải nén → kéo **`ShinryoFM27-Origin.app`** vào thư mục **Applications**.<br>Lần đầu mở nếu macOS báo chưa xác minh nhà phát triển, mở **Terminal** chạy 1 dòng: `xattr -cr /Applications/ShinryoFM27-Origin.app` |
+| **MacBook chip Intel (đời cũ 2019 trở về trước)** | **[`ShinryoFM27-Origin-v3.11.2-MacBook-Intel-OldMac.zip`](https://github.com/nviettrieu1995/FM27-Editor-byShin/releases/download/v3.11.2/ShinryoFM27-Origin-v3.11.2-MacBook-Intel-OldMac.zip)** | Giải nén → kéo vào **Applications** → chạy 1 lần `xattr -cr /Applications/ShinryoFM27-Origin.app` nếu macOS cảnh báo. |
 
 > **Cách kiểm tra MacBook chip gì trong 3 giây:** Bấm **Logo Táo (``)** góc trên trái → **Giới thiệu về máy Mac này (About This Mac)**: thấy **Apple M1/M2/M3/M4** chọn bản **AppleSilicon**; thấy **Intel** chọn bản **Intel-OldMac**.
 
@@ -39,13 +39,13 @@
 
 Các công cụ hỗ trợ Football Manager trước đây thường tách rời từng phần (soi cầu thủ riêng, sửa chỉ số riêng, thử chiến thuật riêng), nhập tay thiếu kiểm soát CA và dễ lỗi khi game qua ngày.
 
-**ShinryoFM27-Origin v3.11.1** gom toàn bộ quy trình **chỉnh sửa trực tiếp khi game đang chạy (bản PC/Mac lẫn FM Touch qua USB) – xếp đội hình 98 vai trò – phân tích chiến thuật & Data Hub – tuyển trạch – đào tạo Wonderkid – hướng dẫn 11 màn hình ngay trong app** vào một file chạy độc lập cho **Windows (`.exe`) và macOS (`.app`)**. Miễn phí, mã nguồn mở MIT, có sẵn chế độ **Sandbox Demo 20 CLB** để thử ngay không cần mở game.
+**ShinryoFM27-Origin v3.11.2** gom toàn bộ quy trình **chỉnh sửa trực tiếp khi game đang chạy (bản PC/Mac lẫn FM Touch qua USB) – xếp đội hình 98 vai trò – phân tích chiến thuật & Data Hub – tuyển trạch – đào tạo Wonderkid – hướng dẫn 11 màn hình ngay trong app** vào một file chạy độc lập cho **Windows (`.exe`) và macOS (`.app`)**. Miễn phí, mã nguồn mở MIT, có sẵn chế độ **Sandbox Demo 20 CLB** để thử ngay không cần mở game.
 
 ---
 
 ## Điểm nổi bật so với công cụ thông thường
 
-| Tiêu chí | Công cụ FM thông thường | **ShinryoFM27-Origin v3.11.1** |
+| Tiêu chí | Công cụ FM thông thường | **ShinryoFM27-Origin v3.11.2** |
 | :--- | :--- | :--- |
 | **Desktop ↔ FM Touch USB** | Chỉ hỗ trợ bản PC/Mac | Chọn **FM27 Desktop** hoặc **FM Touch · USB Live** ngay màn hình đầu và đổi bất cứ lúc nào. Hỗ trợ kết nối cáp USB **Android** & **iOS / iPadOS**, có Trung tâm USB kiểm tra kết nối và lệnh ghép nối sẵn *(xem [Mục 13](#13-cách-dùng-fm-touch-usb-android--ios))* |
 | **Chỉnh chỉ số & CA** | Nhập số thủ công, dễ làm lệch CA hoặc mất cân bằng vai trò | Hiển thị **CA gợi ý (RCA)** theo thời gian thực, **Dồn điểm chuẩn Role** (chuyển điểm thừa sang chỉ số chính mà không đẩy lố CA), **Chép DNA**, và chuột phải để hoàn tác từng ô |
@@ -61,7 +61,7 @@ Các công cụ hỗ trợ Football Manager trước đây thường tách rời
 
 ---
 
-## Hướng dẫn từng màn hình (`v3.11.1`)
+## Hướng dẫn từng màn hình (`v3.11.2`)
 
 *(Ảnh minh họa chụp từ bản tiếng Anh. Bạn có thể chọn **Tiếng Việt** hoặc **English** ở màn hình đầu, hoặc bấm đổi cờ ở góc dưới phải bất cứ lúc nào.)*
 
@@ -200,7 +200,7 @@ Các công cụ hỗ trợ Football Manager trước đây thường tách rời
 - **`ShinryoOrigin.Core`**: Mô hình domain (54 chỉ số, 63 Traits, 14 vị trí, 8 chỉ số tính cách ẩn, điều khoản hợp đồng, CLB, Staff, SVĐ, Giải đấu), kênh đọc/ghi `Win32MemoryChannel` + `MacOsMemoryChannel` (Mach VM) + `AdbRootMemoryChannel` + `GdbRspMemoryChannel` + `UsbmuxdClient`, `Fm27RuntimeScanner` tự dò **PE32+ (MSVC x64)**, **Android ELF64 (`extractNativeLibs="false"` APK)** & **iOS Mach-O 64-bit (Itanium C++ ABI)**, `Fm27LiveSession` kèm kiểm tra ID trước khi ghi (`MemoryTargetGuard`), `TransactionLedger` (Hoàn tác/Làm lại theo nhóm, xem trước thay đổi, `MassEditEngine`), `FreezeRegistry`, và kho lưu trữ cục bộ đa nền tảng.
 - **`ShinryoOrigin.Analytics`**: `RoleCatalog` (98 vai trò FM27 riêng biệt), `TraitFitEngine` (3 trục: chỉ số thật/chân thuận + 11 lối đá + 7 tâm lý + đồng bộ Tactics), `AttributeStudioEngine` (RCA, Dồn điểm Role, Chép DNA), `FormationCatalog` (12 sơ đồ + đọc `.fmf`), `TacticsEngine`, `LeagueDataHubEngine`, `TacticsDossierExporter` (`.md`), và `ScoutingWorkbenchEngine`.
 - **`ShinryoOrigin.Desktop`**: Ứng dụng đa nền tảng Windows x64 & macOS Avalonia 11.3, đồ họa vector gốc (`HexRadarChart`, `LeagueScatterChart`, `TacticalPitchControl`, `PositionMapControl`, `FlagBadgeControl`, `MetricBar`, `DuelBar`), tự nhận diện bộ ảnh/logo FM tại máy người dùng, `LiveToolsView` tích hợp Trung tâm USB Mobile, cửa sổ `OnboardingDialog` 11 màn hình song ngữ, và giao diện Dark/Light.
-- **`ShinryoOrigin.Tests`**: Bộ 101 bài test xUnit kiểm chứng logic phân tích, ghi/hoàn tác RAM giả lập PE32+/ELF64/Mach-O/GDB-RSP và render giao diện headless.
+- **`ShinryoOrigin.Tests`**: Bộ 102 bài test xUnit kiểm chứng logic phân tích, ghi/hoàn tác RAM giả lập PE32+/ELF64/Mach-O/GDB-RSP và render giao diện headless.
 
 ---
 
@@ -226,7 +226,7 @@ Các công cụ hỗ trợ Football Manager trước đây thường tách rời
 - Windows 10 / 11 (x64) **hoặc** macOS 12+ (Apple Silicon `arm64` / Intel `x64`)
 - [.NET 10 SDK](https://dotnet.microsoft.com/) *(bản `.exe` / `.app` phát hành sẵn là bản độc lập tự chứa runtime, người dùng cuối không cần cài thêm .NET)*
 
-### Chạy bộ kiểm thử Release (101 tests)
+### Chạy bộ kiểm thử Release (102 tests)
 ```powershell
 dotnet restore ShinryoOrigin.slnx
 dotnet test ShinryoOrigin.slnx -c Release
@@ -235,20 +235,20 @@ dotnet test ShinryoOrigin.slnx -c Release
 ### Đóng gói bản Portable phát hành (Windows & macOS)
 - **Windows x64:**
   ```powershell
-  .\scripts\build-release.ps1 -Version 3.11.1
+  .\scripts\build-release.ps1 -Version 3.11.2
   ```
-  Xuất ra bộ file dễ nhận diện tại `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-64bit.exe` và `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-Windows-Portable.zip`.
+  Xuất ra bộ file dễ nhận diện tại `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-Windows-64bit.exe` và `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-Windows-Portable.zip`.
 - **macOS (`osx-arm64` Apple Silicon & `osx-x64` Intel `.app`):**
   - Cross-build ngay từ Windows:
     ```powershell
-    .\scripts\build-macos.ps1 -Version 3.11.1
+    .\scripts\build-macos.ps1 -Version 3.11.2
     ```
   - Hoặc build trực tiếp trên MacBook:
     ```bash
     chmod +x scripts/build-macos.sh
-    ./scripts/build-macos.sh 3.11.1
+    ./scripts/build-macos.sh 3.11.2
     ```
-  - Xuất ra `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-AppleSilicon-M1-M2-M3-M4.zip` và `dist\release-v3.11.1\ShinryoFM27-Origin-v3.11.1-MacBook-Intel-OldMac.zip`.
+  - Xuất ra `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-MacBook-AppleSilicon-M1-M2-M3-M4.zip` và `dist\release-v3.11.2\ShinryoFM27-Origin-v3.11.2-MacBook-Intel-OldMac.zip`.
   - Lần đầu mở file `.app` chưa ký Apple Developer trên Mac, chạy 1 dòng Terminal để bỏ kiểm dịch Gatekeeper: `xattr -cr /Applications/ShinryoFM27-Origin.app`
   - **Lưu ý Live RAM trên macOS:** Kênh Mach VM (`task_for_pid` / `mach_vm_read_overwrite`) hỗ trợ build macOS Desktop (Steam) khi cấp đủ quyền debug/task; riêng bản Apple Arcade Touch bị macOS khóa App Sandbox & Hardened Runtime ở tầng hệ điều hành (chế độ **Sandbox Demo** vẫn chạy đầy đủ).
 

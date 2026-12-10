@@ -1449,11 +1449,26 @@ public static class Fm27AutoCalibrator
             int hits = 0;
             foreach (var x in playerSubs.Take(40))
             {
-                ulong p = BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan((int)(subOff + off), 8));
-                string s = SiBinaryCodec.ReadSiNameField(mem, p, 48);
-                if (s.Length >= 2 && s.Any(char.IsLetter)) hits++;
+                ulong p = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan((int)(subOff + off), 8)), isItanium);
+                if (IsValidCalPtr(p, isItanium) && SiBinaryCodec.TryReadStrictUtf8NameField(mem, p, 48, out string s) && SiBinaryCodec.IsPlausibleEntityName(s))
+                    hits++;
             }
             if (hits >= 30) namePtrOffs.Add(off);
+        }
+        if (namePtrOffs.Count < 2)
+        {
+            namePtrOffs.Clear();
+            for (uint off = 0x38; off <= 0x78; off += 8)
+            {
+                int hits = 0;
+                foreach (var x in playerSubs.Take(40))
+                {
+                    ulong p = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(x.FullBuf.AsSpan((int)(subOff + off), 8)), isItanium);
+                    string s = IsValidCalPtr(p, isItanium) ? SiBinaryCodec.ReadSiNameField(mem, p, 48) : "";
+                    if (SiBinaryCodec.IsPlausibleEntityName(s)) hits++;
+                }
+                if (hits >= 30) namePtrOffs.Add(off);
+            }
         }
         if (namePtrOffs.Count >= 2)
         {
@@ -1869,20 +1884,72 @@ public static class Fm27AutoCalibrator
 
     static List<uint> FindDirectStringOffsets(IMemoryChannel mem, IReadOnlyList<byte[]> bufs, int minOff, int maxOff)
     {
-        var list = new List<uint>();
+        bool isItanium = Fm27RuntimeScanner.IsItaniumAbiModule(mem);
+        int sampleCount = Math.Min(40, bufs.Count);
+        int minHits = sampleCount >= 35 ? 25 : Math.Max(3, (sampleCount * 6) / 10);
+
+        // Pass 1: strictly match SI length-prefixed UTF-8 strings to prevent internal heap-pointer sub-objects from posing as UTF-16 strings
+        var utf8List = new List<uint>();
         for (int off = minOff; off <= maxOff; off += 8)
         {
             int hits = 0;
+            var distinct = new HashSet<string>(StringComparer.Ordinal);
             foreach (var b in bufs.Take(40))
             {
                 if (off + 8 > b.Length) continue;
-                ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8));
-                string s = SiBinaryCodec.ReadSiString(mem, ptr, 64);
-                if (s.Length >= 2 && s.Any(char.IsLetter)) hits++;
+                ulong ptr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8)), isItanium);
+                if (!IsValidCalPtr(ptr, isItanium)) continue;
+                if (SiBinaryCodec.TryReadStrictUtf8String(mem, ptr, 64, out string s) && SiBinaryCodec.IsPlausibleEntityName(s))
+                {
+                    hits++;
+                    distinct.Add(s);
+                }
             }
-            if (hits >= 25) list.Add((uint)off);
+            if (hits >= minHits && distinct.Count >= Math.Min(5, hits))
+                utf8List.Add((uint)off);
         }
-        return list;
+        if (utf8List.Count > 0)
+            return utf8List;
+
+        // Pass 2: UTF-16 fallback (rejecting x64-pointer-mojibake batches where most entries are 3-char strings sharing the same trailing ASLR high word)
+        var fallbackList = new List<uint>();
+        for (int off = minOff; off <= maxOff; off += 8)
+        {
+            int hits = 0;
+            var distinct = new HashSet<string>(StringComparer.Ordinal);
+            var matched = new List<string>(40);
+            foreach (var b in bufs.Take(40))
+            {
+                if (off + 8 > b.Length) continue;
+                ulong ptr = CleanCalPtr(BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(off, 8)), isItanium);
+                if (!IsValidCalPtr(ptr, isItanium)) continue;
+                string s = SiBinaryCodec.ReadSiString(mem, ptr, 64);
+                if (SiBinaryCodec.IsPlausibleEntityName(s))
+                {
+                    hits++;
+                    distinct.Add(s);
+                    matched.Add(s);
+                }
+            }
+            if (hits < minHits || distinct.Count < Math.Min(5, hits))
+                continue;
+
+            int len3SameNonAsciiTail = 0;
+            var len3TailCounts = new Dictionary<char, int>();
+            foreach (string m in matched)
+            {
+                if (m.Length == 3 && m[2] > 0x7F)
+                {
+                    len3TailCounts[m[2]] = len3TailCounts.TryGetValue(m[2], out int cur) ? cur + 1 : 1;
+                    len3SameNonAsciiTail = Math.Max(len3SameNonAsciiTail, len3TailCounts[m[2]]);
+                }
+            }
+            if (len3SameNonAsciiTail * 10 >= matched.Count * 8)
+                continue;
+
+            fallbackList.Add((uint)off);
+        }
+        return fallbackList;
     }
 
     static uint FindPersonalityOffset(List<(ulong SubAddr, ulong FullAddr, byte[] FullBuf)> samples, int baseOff)
